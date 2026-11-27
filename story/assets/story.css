@@ -77,10 +77,11 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .top-tools { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
 .api-chip {
   display: inline-flex; align-items: center; gap: 8px;
-  padding: 7px 14px; border-radius: 999px;
+  padding: 7px 14px; border: 1px solid transparent; border-radius: 999px;
   background: var(--surface-raised); color: var(--text-soft);
   font-size: 12px; font-weight: 600; max-width: 260px;
 }
+.api-chip:hover { border-color: var(--primary); color: var(--primary); }
 .api-chip .api-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-deep); flex: 0 0 auto; }
 .api-chip.is-ready .api-dot { background: var(--success); }
 .api-chip.is-error .api-dot { background: var(--danger); }

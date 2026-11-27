@@ -5,7 +5,7 @@
 > 定位：**项目/剧集管理 + 剧本专用查看**，不重实现写作——生成能力（小说→剧本、剧本→分镜、资产提取）归 `liang-drama-prompts` 等 skills 与后续「生成」批次，本域只读写文件、渲染、组织。
 
 ## 组成
-- `story/index.html`：骨架（`#storyBody`/`#backBtn`/`#topTitle`/`#storyToast`/`#apiChip`）+ 图标 sprite + 版本守卫（`20261126-2`）。脚本顺序：`canvas/skill-templates-data.js` → `story-fs.js` → `story-render.js` → `story-gen.js` → `story.js`（defer）。**顺序不能乱**：story-gen.templates() 读 `__MS_SKILL_TEMPLATES_BUILTIN__`，story.js 的 boot 检查 FS/RENDER 且流水线要用 GEN。
+- `story/index.html`：骨架（`#storyBody`/`#backBtn`/`#topTitle`/`#storyToast`/`#apiChip`）+ 图标 sprite + 版本守卫（`20261127-1`）。脚本顺序：`canvas/skill-templates-data.js` → `story-fs.js` → `story-render.js` → `story-gen.js` → `story.js`（defer）。**顺序不能乱**：story-gen.templates() 读 `__MS_SKILL_TEMPLATES_BUILTIN__`，story.js 的 boot 检查 FS/RENDER 且流水线要用 GEN。
 - `story/assets/story-fs.js`：文件层。直连共享 IndexedDB `manshiguang-canvas-bridge`/`directoryHandles`（同 game.js 先例，**不加载 web-bridge.js**，避免画布 fetch/图片 src 补丁副作用）。挂 `window.__MS_STORY_FS__`。
 - `story/assets/story-render.js`：专用解析器。挂 `window.__MS_STORY_RENDER__`：`parseScreenplay`/`speakerColors`/`countStats`/`parseH3`/`parseVisualAssets`/`parseAssetPrompts`。
 - `story/assets/story.js`：外壳路由与视图（项目卡片 → 剧集树 + 三阶段 tab）。
@@ -14,7 +14,7 @@
 
 ## 导演台布局（`20261123-5`，参考桶老师 H3 导演台重做）
 项目内不再是「卡片列表点进项目」，而是**单页工作台**：
-- **顶栏 `#apiChip`**：文本 API 配置/模型/缺项。
+- **顶栏 `#apiChip`**：文本 API 配置/模型/缺项（`<button>`，点击直达设置：嵌入态 postMessage `open-settings` 让外壳切「设置」并定位文本 API 分区，独立标签页 `window.open` 设置页）。
 - **`.desk-bar`**：项目下拉（`projectSelect()`，含「＋ 添加项目…」）+ 刷新 + 删除项目。一个授权目录＝一部剧＝下拉一项。`20261126-1` 起整条做成卡片（边框/圆角/阴影），下拉自绘箭头（`appearance:none` + 内联 SVG chevron），右侧用 `.db-spacer` 把操作按钮推到尾部。
 - **未选项目时**：`renderEmptyState()` 渲染 `.desk-intro`（标题「选择一个项目继续」+ 提示 + `.project-grid` 项目卡，卡名带紫色圆点 `::before`），不再用旧的「从上方下拉选择项目，或：」一行字。
 - **`.phase-cards`**：01 剧本创作 / 02 资产提炼 / 03 分镜制作 三张大卡（`PHASES`），卡上显示「本集已就绪/等待产出」（`phaseReady()` 看本集该阶段视图文件是否存在）。
@@ -42,6 +42,7 @@
 
 ## 消息契约
 - story iframe → 外壳：`{source:"manshiguang-story-embed",type:"request-directory",requestId}`（iframe 内点「添加项目」时，`showDirectoryPicker` 必须顶层窗口，同资产授权先例）。
+- story iframe → 外壳：`{source:"manshiguang-story-embed",type:"open-settings"}`（点顶栏 `#apiChip` 文本 API 徽标）。外壳 `focusSettingsSection("text-api")` 切到「设置」工作区，再向设置 frame 转发 `{source:"manshiguang-studio",type:"focus-section",section:"text-api"}`；设置页 `settings-page-patch` 收到后 `selectTopTab("api")` + 轮询调 `__MS_TEXT_API_PATCH__.open()` 定位文本 API tab。story 独立标签页（非嵌入）时不走 postMessage，直接 `window.open("../canvas/settings.html")`。
 - 外壳 → story：`{source:"manshiguang-story-host",type:"directory-result",requestId,ok,token,name|error}`；取消回 `ok:false,cancelled:true`，story 侧静默返回。外壳处理器在 `studio/assets/studio.js` `handleStoryDirectoryRequest()`。
 - story 独立标签页打开时不走 postMessage，直接顶层 `showDirectoryPicker`（`FS.isEmbedded()` 判别）。
 

@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261126-2";
+  const VERSION = "20261127-1";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -560,6 +560,14 @@
       handleStoryDirectoryRequest(data.requestId, event.source);
       return;
     }
+    // 剧情导演台点顶栏文本 API 徽标：切到「设置」工作区并定位文本 API 分区。
+    if (
+      data.source === "manshiguang-story-embed" &&
+      data.type === "open-settings"
+    ) {
+      focusSettingsSection("text-api");
+      return;
+    }
     if (data.source !== "manshiguang-asset-embed") return;
     if (data.type === "directory-changed") {
       refreshDirChip();
@@ -571,6 +579,29 @@
       deliverToCanvas(data.asset);
     }
   });
+
+  // 剧情导演台点顶栏文本 API 徽标：切到「设置」工作区，再让设置页定位文本 API 分区。
+  // 设置 frame 可能还没建/没就绪：先 activate 建 frame，就绪后再转发，未就绪按 load 重试一次。
+  function focusSettingsSection(section) {
+    activate("settings");
+    const entry = frames.get("settings");
+    if (!entry) return;
+    const send = () => {
+      const win = entry.iframe.contentWindow;
+      if (!entry.ready || !win) return false;
+      try {
+        win.postMessage(
+          { source: "manshiguang-studio", type: "focus-section", section },
+          window.location.origin,
+        );
+        return true;
+      } catch (_) {
+        return false;
+      }
+    };
+    if (send()) return;
+    entry.iframe.addEventListener("load", () => window.setTimeout(send, 300), { once: true });
+  }
 
   // 复用 refreshBtn 的重载写法：只重置画布 iframe 的 src，不销毁、不动设置页自身。
   function applyCanvasSettings() {

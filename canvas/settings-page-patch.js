@@ -322,6 +322,29 @@
     trimSections();
   }
 
+  // 工作台转发的「定位某分区」请求（剧情导演台点顶栏文本 API 徽标）：
+  // 先切到 API设置 顶栏分区（从 SKILL 分区让位），再开文本 API tab。
+  // 文本补丁可能尚未加载（设置 frame 刚建），短轮询兜时序，最多 ~3s。
+  function focusSection(section) {
+    if (section !== "text-api") return;
+    if (topTab !== "api") selectTopTab("api");
+    let tries = 0;
+    const attempt = () => {
+      const patch = window.__MS_TEXT_API_PATCH__;
+      if (patch && typeof patch.open === "function" && patch.open()) return;
+      if (++tries >= 15) return;
+      window.setTimeout(attempt, 200);
+    };
+    attempt();
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || data.source !== "manshiguang-studio" || data.type !== "focus-section") return;
+    focusSection(data.section);
+  });
+
   let observer = null;
   function boot() {
     installStyles();

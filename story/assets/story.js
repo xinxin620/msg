@@ -947,6 +947,21 @@
     renderDesk();
   });
 
+  // 顶栏文本 API 徽标：嵌入工作台时请外壳切到「设置」并定位文本 API 分区，
+  // 独立标签页直接开设置页。外壳/设置补丁未就绪时不报错（用户仍看得见徽标信息）。
+  apiChip?.addEventListener("click", () => {
+    if (FS.isEmbedded()) {
+      try {
+        window.parent.postMessage(
+          { source: "manshiguang-story-embed", type: "open-settings" },
+          window.location.origin,
+        );
+      } catch (_) { /* iframe 已卸载 */ }
+      return;
+    }
+    window.open("../canvas/settings.html", "_blank", "noopener");
+  });
+
   async function boot() {
     if (!FS || !RENDER) {
       body.replaceChildren(el("div", "wrap", '<div class="pc-empty"><strong>导演台脚本未加载</strong>请通过本地静态服务器（start.bat）打开本页。</div>'));
