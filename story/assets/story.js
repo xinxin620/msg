@@ -421,9 +421,11 @@
     const tabPaste = el("button", "import-tab", "粘贴文本");
     [tabFile, tabPaste].forEach((b) => { b.type = "button"; tabs.appendChild(b); });
     row.appendChild(tabs);
-    const splitToggle = el("button", "import-split-toggle", "按章拆分多集");
+    const splitToggle = el("button", "import-split-toggle is-active", "按章拆分多集");
     splitToggle.type = "button";
-    splitToggle.title = "识别「第X章/Chapter N」标题，一次导入自动拆成多集";
+    splitToggle.title = "默认开启：识别「第X章/Chapter N」标题自动拆成多集（一章一集）；关掉才手动指定目标集";
+    ep.disabled = true;
+    ep.title = "拆分模式自动新建集，目标集下拉暂不生效";
     row.appendChild(splitToggle);
     card.appendChild(row);
 
@@ -435,7 +437,7 @@
     card.appendChild(splitHost);
 
     let mode = "file";
-    let splitOn = false;
+    let splitOn = true;
     let picked = null;
     let pasteText = "";
 
@@ -473,7 +475,7 @@
         const box = el("textarea", "task-extra");
         box.rows = 8;
         box.placeholder = splitOn
-          ? "粘贴多章正文（含「第X章」标题），点「拆分预览」确认后按章写入多集"
+          ? "粘贴正文（一章就写一集，多章自动拆成多集；标题支持「第X章/第X回/Chapter N」）"
           : "直接粘贴小说正文（纯文本，上限 6 万字；换行与空行会原样写入 原文.md）";
         box.value = pasteText;
         box.addEventListener("input", () => {
@@ -499,20 +501,24 @@
     function clearPreview() { splitHost.replaceChildren(); }
 
     // 拆分预览：每章一行（目标集/标题/字数），过长章标红；确认后逐集写入。
+    // 单章/无标题不再拦截：整篇按 1 集写入（无标题时提示可关掉开关手动选目标集）。
     function renderPreview() {
       const text = currentText();
       if (!text.trim()) { toast(mode === "file" ? "先选择并读取一个小说文件" : "先粘贴小说正文", true); return; }
-      const segs = splitChapters(text);
-      if (segs.length < 2) { toast("没识别出多个章节标题（支持「第X章/第X回/Chapter N」），请确认标题独占一行", true); clearPreview(); return; }
+      let segs = splitChapters(text);
+      if (!segs.length) segs = [{ title: "全文（未识别到章节标题）", text }];
       const start = parseInt(nextEpName().slice(2), 10);
       const rows = segs.map((seg, i) => {
         const name = "EP" + String(start + i).padStart(3, "0");
         const over = seg.text.length > 60000;
         return `<div class="split-row${over ? " is-warn" : ""}"><span class="sr-ep">${name}</span><span class="sr-title">${escapeHtml(seg.title)}</span><span class="sr-count">${seg.text.length.toLocaleString()} 字${over ? " · 超 6 万字 ⚠" : ""}</span></div>`;
       }).join("");
+      const note = segs.length === 1 && !CHAPTER_RE.test(segs[0].title)
+        ? '<div class="split-note">没识别到「第X章/Chapter N」标题，整篇将写入 1 集；要手动选目标集请关掉「按章拆分多集」。</div>'
+        : "";
       splitHost.innerHTML =
         `<div class="split-head">识别出 <b>${segs.length}</b> 章，将从 ${"EP" + String(start).padStart(3, "0")} 起新建 ${segs.length} 集（已有集不受影响）</div>` +
-        rows;
+        note + rows;
       const actions = el("div", "task-actions");
       const confirmBtn = el("button", "btn-primary", `确认写入 ${segs.length} 集`);
       confirmBtn.type = "button";
@@ -551,7 +557,7 @@
       if (!text.trim()) { toast(mode === "file" ? "先选择并读取一个小说文件" : "先粘贴小说正文", true); return; }
       const target = ep.value;
       if (text.length > 60000) {
-        toast("原文超过 6 万字：可勾选「按章拆分多集」自动分集，或手动拆段逐集导入。", true);
+        toast("原文超过 6 万字：打开「按章拆分多集」自动分集，或手动拆段逐集导入。", true);
         return;
       }
       const exists = state.episodes.some((x) => x.name === target && x.files.has("原文.md"));
