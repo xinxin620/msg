@@ -60,7 +60,19 @@
     activeEp: "",
     phase: "script",
     activeView: "", // 阶段内多视图时的当前文件名
+    gridSize: "standard", // 项目网格尺寸：compact/standard/large
   };
+
+  const GRID_SIZE_KEY = "manshiguang:story:grid-size";
+  const GRID_SIZES = [
+    { id: "compact", label: "紧凑", title: "4 列小卡" },
+    { id: "standard", label: "标准", title: "3 列中卡" },
+    { id: "large", label: "放大", title: "2 列大卡" },
+  ];
+  try {
+    const saved = localStorage.getItem(GRID_SIZE_KEY);
+    if (saved && GRID_SIZES.some((s) => s.id === saved)) state.gridSize = saved;
+  } catch (_) { /* 隐私模式读不到用默认 */ }
 
   const escapeHtml = (value) =>
     String(value ?? "").replace(
@@ -217,10 +229,30 @@
       return;
     }
     const head = el("div", "desk-intro-head");
-    head.appendChild(el("h2", null, "选择一个项目继续"));
-    head.appendChild(el("p", null, "或点右上「＋ 添加项目」授权新的本地目录；项目 = 一个已授权的本地目录。"));
+    const dhText = el("div", "dh-text");
+    dhText.appendChild(el("h2", null, "选择一个项目继续"));
+    dhText.appendChild(el("p", null, "或点右上「＋ 添加项目」授权新的本地目录；项目 = 一个已授权的本地目录。"));
+    head.appendChild(dhText);
+
+    // 网格尺寸切换（参考图片工坊）：紧凑/标准/放大，选档记进 localStorage。
+    const sizeBar = el("div", "grid-size-bar");
+    GRID_SIZES.forEach((sz) => {
+      const btn = el("button", "grid-size-btn" + (sz.id === state.gridSize ? " is-active" : ""), sz.label);
+      btn.type = "button";
+      btn.title = sz.title;
+      btn.dataset.size = sz.id;
+      btn.addEventListener("click", () => {
+        if (sz.id === state.gridSize) return;
+        state.gridSize = sz.id;
+        try { localStorage.setItem(GRID_SIZE_KEY, sz.id); } catch (_) {}
+        renderDesk();
+      });
+      sizeBar.appendChild(btn);
+    });
+    head.appendChild(sizeBar);
     intro.appendChild(head);
-    const grid = el("div", "project-grid");
+
+    const grid = el("div", "project-grid grid-" + state.gridSize);
     state.projects.forEach((project) => {
       const card = el("button", "project-card");
       card.type = "button";
