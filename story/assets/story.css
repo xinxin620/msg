@@ -1,4 +1,5 @@
 :root {
+  --desk-pad: 32px; /* 通栏内容列的左右边距（原 1180px 居中封顶已去掉） */
   --bg: #eeecea;
   --bg-deep: #e5e3e0;
   --bg-soft: #f8f5f1;
@@ -96,16 +97,16 @@ button { color: inherit; font: inherit; cursor: pointer; }
 /* 项目内是「tabs + 面板」结构：body 转 flex 列，proj-host 撑满剩余高度、内部各自滚动；
    网格视图里 wrap 自然高度、body 滚动不受影响。 */
 .story-body { flex: 1 1 auto; overflow: auto; display: flex; flex-direction: column; }
-.wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 60px; width: 100%; }
+.wrap { margin: 0 auto; padding: 28px var(--desk-pad) 60px; width: 100%; }
 
 /* ===== 导演台布局（参考桶老师 H3 导演台） ===== */
 /* 顶栏项目下拉 → 01/02/03 阶段大卡 → 本集下拉 → 阶段面板 */
 .desk-bar, .ep-row {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  max-width: 1180px; margin: 0 auto; padding: 18px 24px 0; width: 100%;
+  margin: 0 auto; padding: 18px var(--desk-pad) 0; width: 100%;
 }
 .desk-bar {
-  padding: 13px 16px; margin: 18px auto 0; width: calc(100% - 48px);
+  padding: 13px 16px; margin: 18px auto 0; width: calc(100% - var(--desk-pad) * 2);
   border: 1px solid var(--border); border-radius: var(--radius-md);
   background: var(--surface); box-shadow: var(--shadow-glow);
 }
@@ -130,7 +131,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 /* 阶段大卡 01/02/03 */
 .phase-cards {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
-  max-width: 1180px; margin: 0 auto; padding: 18px 24px 4px; width: 100%;
+  margin: 0 auto; padding: 18px var(--desk-pad) 4px; width: 100%;
 }
 .phase-card {
   display: flex; flex-direction: column; gap: 8px; text-align: left;
@@ -150,7 +151,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 /* 阶段面板 */
 .panel {
   display: flex; flex-direction: column; gap: 16px;
-  max-width: 1180px; margin: 0 auto; padding: 20px 24px 60px; width: 100%;
+  margin: 0 auto; padding: 20px var(--desk-pad) 60px; width: 100%;
 }
 .view-section { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-soft); }
 .view-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
@@ -323,7 +324,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .pc-empty strong { display: block; color: var(--text-soft); font-size: 17px; margin-bottom: 8px; }
 
 /* 项目选择器空态引导 */
-.desk-intro { max-width: 1180px; margin: 26px auto 0; padding: 0 24px; width: 100%; }
+.desk-intro { margin: 26px auto 0; padding: 0 var(--desk-pad); width: 100%; }
 .desk-intro-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
 .desk-intro-head .dh-text { min-width: 0; }
 .desk-intro-head h2 { margin: 0 0 5px; font-size: 20px; font-weight: 800; letter-spacing: 0.01em; }
