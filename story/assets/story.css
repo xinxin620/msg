@@ -230,7 +230,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .btn-danger { color: var(--danger); border-color: #f0c4c0; }
 .btn-danger:hover { background: var(--danger); color: #fff; border-color: var(--danger); }
 
-.project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; max-width: 760px; }
+.project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
 .project-card {
   position: relative; display: flex; align-items: center; gap: 14px; text-align: left;
   padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-md);
