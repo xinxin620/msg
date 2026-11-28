@@ -213,19 +213,26 @@
     const intro = el("div", "desk-intro");
     if (!state.projects.length) {
       intro.appendChild(
-        el("div", "pc-empty", "<strong>还没有项目</strong>用上方「＋ 添加项目…」选择存放 剧集/EPxxx/ 的本地目录（空目录也行，导入小说会自动建）。"),
+        el("div", "pc-empty", '<svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg><strong>还没有项目</strong>用上方「＋ 添加项目…」选择存放 剧集/EPxxx/ 的本地目录（空目录也行，导入小说会自动建）。'),
       );
       body.appendChild(intro);
       return;
     }
-    intro.appendChild(el("h2", null, "选择一个项目继续"));
-    intro.appendChild(el("p", null, "或从上方下拉切换；项目 = 一个已授权的本地目录。"));
+    const head = el("div", "desk-intro-head");
+    head.appendChild(el("h2", null, "选择一个项目继续"));
+    head.appendChild(el("p", null, "或从上方下拉切换；项目 = 一个已授权的本地目录。"));
+    intro.appendChild(head);
     const grid = el("div", "project-grid");
     state.projects.forEach((project) => {
       const card = el("button", "project-card");
       card.type = "button";
-      card.appendChild(el("p", "pc-name", escapeHtml(project.name || "未命名项目")));
-      card.appendChild(el("p", "pc-path", "点击打开 · 授权目录"));
+      card.innerHTML =
+        '<span class="pc-icon"><svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg></span>' +
+        '<span class="pc-body">' +
+        `<span class="pc-name">${escapeHtml(project.name || "未命名项目")}</span>` +
+        '<span class="pc-path">授权目录 · 点击打开</span>' +
+        "</span>" +
+        '<span class="pc-go"><svg class="icon" aria-hidden="true"><use href="#s-icon-arrow"></use></svg></span>';
       card.addEventListener("click", () => loadProject(project.token, project.name || ""));
       grid.appendChild(card);
     });
