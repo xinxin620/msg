@@ -87,6 +87,118 @@
     return node;
   }
 
+  /* ---- 自绘下拉（替换原生 <select>：系统弹出层 CSS 管不到，样式丑） ----
+     API 贴近 select：combo.value 读写、combo.setOptions(list)、combo.onChange(fn)、
+     combo.disabled、combo.hasOption(v)。面板挂在 control 内、position:fixed，
+     既逃出 .story-body 的 overflow 裁剪，又随 control 被 renderDesk 移除而自动回收。 */
+  let openCombo = null;
+  function closeCombo() { if (openCombo) openCombo.setOpen(false); }
+  document.addEventListener("pointerdown", (e) => { if (openCombo && !openCombo.el.contains(e.target)) closeCombo(); }, true);
+  window.addEventListener("resize", closeCombo);
+  window.addEventListener("scroll", closeCombo, true);
+
+  function comboSelect(opts) {
+    const control = el("div", "combo");
+    const btn = el("button", "combo-btn");
+    btn.type = "button";
+    const labelEl = el("span", "combo-label");
+    const chev = el("span", "combo-chevron", '<svg class="icon" aria-hidden="true"><use href="#s-icon-chevron"></use></svg>');
+    btn.append(labelEl, chev);
+    const list = el("div", "combo-list");
+    list.setAttribute("role", "listbox");
+    list.hidden = true;
+    control.append(btn, list);
+
+    let items = (opts || []).slice();
+    let value = items.length ? items[0].value : "";
+    const handlers = [];
+
+    const current = () => items.find((it) => it.value === value);
+    function renderLabel() {
+      const found = current();
+      labelEl.textContent = found ? found.label : "—";
+      btn.title = (found && found.title) || "";
+    }
+    function renderList() {
+      list.replaceChildren();
+      items.forEach((it) => {
+        const row = el("button", "combo-opt" + (it.value === value ? " is-active" : ""));
+        row.type = "button";
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", it.value === value ? "true" : "false");
+        if (it.title) row.title = it.title;
+        row.innerHTML =
+          '<span class="co-check"><svg class="icon" aria-hidden="true"><use href="#s-icon-check"></use></svg></span>' +
+          '<span class="co-label"></span>';
+        row.querySelector(".co-label").textContent = it.label;
+        row.addEventListener("click", () => { setValue(it.value); api.setOpen(false); });
+        list.appendChild(row);
+      });
+    }
+    function position() {
+      const r = btn.getBoundingClientRect();
+      list.style.left = r.left + "px";
+      list.style.minWidth = r.width + "px";
+      const below = window.innerHeight - r.bottom;
+      if (below < 200 && r.top > below) {
+        list.classList.add("is-up");
+        list.style.top = "auto";
+        list.style.bottom = window.innerHeight - r.top + 6 + "px";
+      } else {
+        list.classList.remove("is-up");
+        list.style.top = r.bottom + 6 + "px";
+        list.style.bottom = "auto";
+      }
+    }
+    function setValue(v) {
+      if (v === value) return;
+      value = v;
+      renderLabel();
+      handlers.forEach((fn) => fn(v));
+    }
+
+    btn.addEventListener("click", () => {
+      if (api.disabled) return;
+      if (!list.hidden) { api.setOpen(false); return; }
+      closeCombo();
+      renderList();
+      position();
+      list.hidden = false;
+      control.classList.add("is-open");
+      openCombo = api;
+    });
+    btn.addEventListener("keydown", (e) => {
+      if (api.disabled) return;
+      if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") { e.preventDefault(); if (list.hidden) btn.click(); }
+      else if (e.key === "Escape") { api.setOpen(false); }
+    });
+
+    const api = {
+      el: control,
+      get value() { return value; },
+      set value(v) { setValue(v); renderLabel(); },
+      get disabled() { return control.classList.contains("is-disabled"); },
+      set disabled(v) { control.classList.toggle("is-disabled", !!v); btn.setAttribute("aria-disabled", !!v); },
+      set title(v) { if (v) btn.title = v; else renderLabel(); },
+      setOpen(v) {
+        if (v) { btn.click(); return; }
+        list.hidden = true;
+        control.classList.remove("is-open");
+        if (openCombo === api) openCombo = null;
+      },
+      setOptions(next) {
+        items = (next || []).slice();
+        if (!items.some((it) => it.value === value)) value = items.length ? items[0].value : "";
+        renderLabel();
+        if (!list.hidden) renderList();
+      },
+      hasOption(v) { return items.some((it) => it.value === v); },
+      onChange(fn) { handlers.push(fn); },
+    };
+    renderLabel();
+    return api;
+  }
+
   let toastTimer;
   function toast(message, isError = false) {
     toastEl.textContent = message;
@@ -121,23 +233,16 @@
 
   /* ===== 顶栏：项目下拉 + 操作 ===== */
   function projectSelect() {
-    const select = el("select", "db-select");
-    const none = el("option");
-    none.value = "__none";
-    none.textContent = state.projects.length ? "— 请选择项目 —" : "— 还没有项目 —";
-    select.appendChild(none);
+    const items = [{ value: "__none", label: state.projects.length ? "— 请选择项目 —" : "— 还没有项目 —" }];
     state.projects.forEach((p) => {
-      const opt = el("option");
-      opt.value = p.token;
       const dir = dirNameOf(p.token);
       const label = p.name || "未命名项目";
       // 卡片显示名与磁盘文件夹名不一致（改过名/复制过）时，括号补出实际指向。
-      opt.textContent = dir && dir !== label ? `${label}（指向 ${dir}）` : label;
-      opt.title = dir ? `磁盘文件夹：${dir}` : "";
-      select.appendChild(opt);
+      items.push({ value: p.token, label: dir && dir !== label ? `${label}（指向 ${dir}）` : label, title: dir ? `磁盘文件夹：${dir}` : "" });
     });
-    select.value = state.token || "__none";
-    return select;
+    const combo = comboSelect(items);
+    combo.value = state.token || "__none";
+    return combo;
   }
 
   async function renderDesk() {
@@ -148,8 +253,8 @@
 
     const bar = el("div", "desk-bar");
     const sel = projectSelect();
-    sel.addEventListener("change", async () => {
-      if (sel.value === "__none") {
+    sel.onChange(async (v) => {
+      if (v === "__none") {
         state.token = "";
         state.projectName = "";
         state.episodes = [];
@@ -157,11 +262,11 @@
         renderDesk();
         return;
       }
-      const project = state.projects.find((p) => p.token === sel.value);
-      await loadProject(sel.value, project?.name || "");
+      const project = state.projects.find((p) => p.token === v);
+      await loadProject(v, project?.name || "");
     });
     bar.appendChild(el("span", "db-label", "项目"));
-    bar.appendChild(sel);
+    bar.appendChild(sel.el);
     bar.appendChild(el("span", "db-spacer"));
 
     const refreshBtn = el("button", "btn-ghost db-btn", "刷新");
@@ -533,27 +638,17 @@
   function renderEpRow() {
     const row = el("div", "ep-row");
     row.appendChild(el("span", "db-label", "本集"));
-    const select = el("select", "db-select");
-    if (!state.episodes.length) {
-      const opt = el("option");
-      opt.value = "";
-      opt.textContent = "（还没有剧集，去 01 导入小说）";
-      select.appendChild(opt);
-    } else {
-      state.episodes.forEach((ep) => {
-        const opt = el("option");
-        opt.value = ep.name;
-        opt.textContent = ep.name;
-        select.appendChild(opt);
-      });
-      select.value = state.activeEp;
-    }
-    select.addEventListener("change", () => {
-      state.activeEp = select.value;
+    const items = state.episodes.length
+      ? state.episodes.map((ep) => ({ value: ep.name, label: ep.name }))
+      : [{ value: "", label: "（还没有剧集，去 01 导入小说）" }];
+    const combo = comboSelect(items);
+    combo.value = state.episodes.length ? state.activeEp : "";
+    combo.onChange(() => {
+      state.activeEp = combo.value;
       state.activeView = "";
       renderDesk();
     });
-    row.appendChild(select);
+    row.appendChild(combo.el);
     const ep = currentEpisode();
     const counts = EP_FILE_NAMES.filter((name) => ep?.files.has(name)).length;
     row.appendChild(el("span", "ep-count", ep ? `${counts}/${EP_FILE_NAMES.length} 个文件` : ""));
@@ -603,7 +698,7 @@
     const row = el("div", "task-row");
     row.appendChild(el("label", "task-label", "目标集"));
     const ep = epSelectWithNew();
-    row.appendChild(ep);
+    row.appendChild(ep.el);
     const tabs = el("div", "import-tabs");
     const tabFile = el("button", "import-tab", "选择文件");
     const tabPaste = el("button", "import-tab", "粘贴文本");
@@ -782,20 +877,12 @@
   }
 
   function epSelectWithNew() {
-    const select = el("select");
-    state.episodes.forEach((ep) => {
-      const opt = el("option");
-      opt.value = ep.name;
-      opt.textContent = ep.name;
-      select.appendChild(opt);
-    });
     const next = nextEpName();
-    const opt = el("option");
-    opt.value = next;
-    opt.textContent = next + "（新建）";
-    select.appendChild(opt);
-    select.value = state.episodes.length ? state.activeEp : next;
-    return select;
+    const items = state.episodes.map((ep) => ({ value: ep.name, label: ep.name }));
+    items.push({ value: next, label: next + "（新建）" });
+    const combo = comboSelect(items);
+    combo.value = state.episodes.length ? state.activeEp : next;
+    return combo;
   }
 
   /* ---- 生成卡（预览→保存门禁） ---- */
@@ -805,37 +892,25 @@
 
     const row = el("div", "task-row");
     row.appendChild(el("label", "task-label", "输入"));
-    const inputSel = el("select");
-    row.appendChild(inputSel);
+    const inputSel = comboSelect([]);
+    row.appendChild(inputSel.el);
+    let refSel = null;
     if (task.reference) {
       row.appendChild(el("label", "task-label", "参考（可选）"));
-      const refSel = el("select");
-      refSel.dataset.role = "ref";
-      row.appendChild(refSel);
+      refSel = comboSelect([]);
+      row.appendChild(refSel.el);
     }
     row.appendChild(el("label", "task-label", "输出"));
-    const outSel = el("select");
-    EP_FILE_NAMES.forEach((name) => {
-      const opt = el("option");
-      opt.value = name;
-      opt.textContent = name;
-      outSel.appendChild(opt);
-    });
+    const outSel = comboSelect(EP_FILE_NAMES.map((name) => ({ value: name, label: name })));
     outSel.value = task.output;
-    row.appendChild(outSel);
+    row.appendChild(outSel.el);
     card.appendChild(row);
 
     const row2 = el("div", "task-row");
     row2.appendChild(el("label", "task-label", "骨架"));
-    const tplSel = el("select");
-    (GEN ? GEN.templates() : []).forEach((tpl) => {
-      const opt = el("option");
-      opt.value = tpl.id;
-      opt.textContent = tpl.name;
-      tplSel.appendChild(opt);
-    });
-    if ([...tplSel.options].some((o) => o.value === task.template)) tplSel.value = task.template;
-    row2.appendChild(tplSel);
+    const tplSel = comboSelect((GEN ? GEN.templates() : []).map((tpl) => ({ value: tpl.id, label: tpl.name })));
+    if (tplSel.hasOption(task.template)) tplSel.value = task.template;
+    row2.appendChild(tplSel.el);
     card.appendChild(row2);
 
     const note = el("p", "task-info", "");
@@ -868,26 +943,13 @@
     function refreshInputOptions() {
       const entry = currentEpisode();
       const choices = EP_FILE_NAMES.filter((name) => entry?.files.has(name));
-      [inputSel, card.querySelector('[data-role="ref"]')].forEach((sel) => {
-        if (!sel) return;
-        sel.replaceChildren();
-        if (!choices.length) {
-          const opt = el("option");
-          opt.value = "";
-          opt.textContent = "（本集还没有文件）";
-          sel.appendChild(opt);
-          return;
-        }
-        choices.forEach((name) => {
-          const opt = el("option");
-          opt.value = name;
-          opt.textContent = name;
-          sel.appendChild(opt);
-        });
-      });
-      if (task.input && [...inputSel.options].some((o) => o.value === task.input)) inputSel.value = task.input;
-      const refSel = card.querySelector('[data-role="ref"]');
-      if (refSel && task.reference && [...refSel.options].some((o) => o.value === task.reference)) refSel.value = task.reference;
+      const items = choices.length
+        ? choices.map((name) => ({ value: name, label: name }))
+        : [{ value: "", label: "（本集还没有文件）" }];
+      inputSel.setOptions(items);
+      if (refSel) refSel.setOptions(items);
+      if (task.input && inputSel.hasOption(task.input)) inputSel.value = task.input;
+      if (refSel && task.reference && refSel.hasOption(task.reference)) refSel.value = task.reference;
       note.textContent = entry && entry.files.has(task.input)
         ? `输入 ${task.input} 就绪`
         : `缺 ${task.input}——先完成上游环节（导入/转剧本/资产提取）。`;
@@ -913,7 +975,6 @@
         return;
       }
       let refText = "";
-      const refSel = card.querySelector('[data-role="ref"]');
       if (refSel && refSel.value && refSel.value !== inputSel.value) {
         try {
           refText = (await FS.readText(state.token, `剧集/${state.activeEp}/${refSel.value}`)).text;
