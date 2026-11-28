@@ -321,6 +321,46 @@
     return { dirs, files };
   }
 
+  // 列目录并带文件时间戳/大小（项目卡统计用：一次遍历拿全，避免逐文件 getFile）。
+  async function listDirDetail(token, relPath) {
+    const root = await rootHandle(token);
+    const segments = splitRel(relPath);
+    const dir = segments.length ? await dirHandle(root, segments) : root;
+    const dirs = [];
+    const files = [];
+    for await (const [name, handle] of dir.entries()) {
+      if (handle.kind === "directory") {
+        dirs.push({ name });
+        continue;
+      }
+      const dot = name.lastIndexOf(".");
+      const item = { name, ext: dot > 0 ? name.slice(dot).toLowerCase() : "", lastModified: 0, size: 0 };
+      try {
+        const file = await handle.getFile();
+        item.lastModified = file.lastModified || 0;
+        item.size = file.size || 0;
+      } catch (_) { /* 单文件读属性失败不影响其余 */ }
+      files.push(item);
+    }
+    const sorter = (a, b) => a.name.localeCompare(b.name, "zh-CN");
+    dirs.sort(sorter);
+    files.sort(sorter);
+    return { dirs, files };
+  }
+
+  // 只查权限不弹窗（requestPermission 会弹系统框；选项目页自动扫描只扫已授权的）。
+  async function hasPermission(token) {
+    const record = await idbGet(token);
+    const handle = record?.handle;
+    if (!handle) return false;
+    if (typeof handle.queryPermission !== "function") return true;
+    try {
+      return (await handle.queryPermission({ mode: "read" })) === "granted";
+    } catch (_) {
+      return false;
+    }
+  }
+
   window.__MS_STORY_FS__ = {
     listProjects,
     addProject,
@@ -333,5 +373,7 @@
     writeText,
     fileMeta,
     listDir,
+    listDirDetail,
+    hasPermission,
   };
 })();

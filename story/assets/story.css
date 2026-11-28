@@ -273,9 +273,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
   box-shadow: 0 6px 16px rgba(124, 92, 255, 0.28);
 }
 .project-card .pc-icon .icon { width: 22px; height: 22px; }
-.project-card .pc-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto; }
 .project-card .pc-name { font-size: 16px; font-weight: 800; color: var(--primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-card .pc-path { font: 500 12px/1.4 var(--font-latin); color: var(--muted-deep); }
 .project-card .pc-go {
   display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 auto;
   border-radius: 50%; background: var(--surface-raised); color: var(--muted);
@@ -284,19 +282,29 @@ button { color: inherit; font: inherit; cursor: pointer; }
 }
 .project-card .pc-go .icon { width: 16px; height: 16px; }
 .project-card:hover .pc-go { opacity: 1; transform: translateX(0); background: var(--secondary); color: #fff; }
-/* 紧凑档：卡片更矮、图标与字号收紧，6 列不挤 */
-.grid-compact .project-card { padding: 10px 11px; gap: 9px; }
-.grid-compact .project-card .pc-icon { width: 30px; height: 30px; border-radius: 9px; }
-.grid-compact .project-card .pc-icon .icon { width: 16px; height: 16px; }
-.grid-compact .project-card .pc-name { font-size: 13px; }
-.grid-compact .project-card .pc-path { font-size: 10px; }
-.grid-compact .project-card .pc-go { width: 24px; height: 24px; }
-.grid-compact .project-card .pc-go .icon { width: 14px; height: 14px; }
-/* 放大档：卡片更高、图标与字号放大 */
-.grid-large .project-card { padding: 20px 22px; gap: 16px; }
-.grid-large .project-card .pc-icon { width: 52px; height: 52px; border-radius: 15px; }
-.grid-large .project-card .pc-icon .icon { width: 26px; height: 26px; }
-.grid-large .project-card .pc-name { font-size: 18px; }
+/* 富卡片：纵向三段（头部/统计徽标+进度/时间元信息），参考工作流管理台卡 */
+.project-card.pc-rich { flex-direction: column; align-items: stretch; gap: 12px; padding: 16px; }
+.pc-rich .pc-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pc-rich .pc-name { flex: 1 1 auto; min-width: 0; font-size: 15px; }
+.pc-rich .pc-go { opacity: 1; transform: none; }
+.pc-rich .pc-stats { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; }
+.pc-badge {
+  padding: 3px 9px; border-radius: 999px; background: var(--surface-raised);
+  color: var(--text-soft); font-size: 11px; font-weight: 600; border: 1px solid var(--border);
+}
+.pc-badge.is-warn { border-color: #f0c4c0; color: var(--danger); background: rgba(229, 77, 66, 0.05); }
+.pc-bar { height: 5px; border-radius: 999px; background: var(--surface-raised); overflow: hidden; }
+.pc-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--secondary), #5a3fd6); transition: width 300ms ease; }
+.pc-meta { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; }
+/* 紧凑/放大档对富卡片的微调 */
+.grid-compact .pc-rich { padding: 11px 12px; gap: 8px; }
+.grid-compact .pc-rich .pc-icon { width: 30px; height: 30px; border-radius: 9px; }
+.grid-compact .pc-rich .pc-icon .icon { width: 16px; height: 16px; }
+.grid-compact .pc-rich .pc-name { font-size: 13px; }
+.grid-compact .pc-badge { padding: 2px 7px; font-size: 10px; }
+.grid-compact .pc-meta { font-size: 10px; }
+.grid-large .pc-rich { padding: 20px; gap: 14px; }
+.grid-large .pc-rich .pc-name { font-size: 17px; }
 .pc-actions { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
 .pc-actions button {
   display: inline-flex; align-items: center; justify-content: center;

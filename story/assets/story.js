@@ -210,6 +210,7 @@
   }
 
   async function loadProjects() {
+    projectStats.clear(); // 刷新/增删项目后重新统计
     try {
       state.projects = await FS.listProjects();
       state.projects.sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0));
@@ -234,6 +235,7 @@
     dhText.appendChild(el("p", null, "或点右上「＋ 添加项目」授权新的本地目录；项目 = 一个已授权的本地目录。"));
     head.appendChild(dhText);
 
+
     // 网格尺寸切换（参考图片工坊）：紧凑/标准/放大，选档记进 localStorage。
     const sizeBar = el("div", "grid-size-bar");
     GRID_SIZES.forEach((sz) => {
@@ -256,20 +258,77 @@
 
     const grid = el("div", "project-grid grid-" + state.gridSize);
     state.projects.forEach((project) => {
-      const card = el("button", "project-card");
+      const card = el("button", "project-card pc-rich");
       card.type = "button";
       card.innerHTML =
-        '<span class="pc-icon"><svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg></span>' +
-        '<span class="pc-body">' +
+        '<div class="pc-top"><span class="pc-icon"><svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg></span>' +
         `<span class="pc-name">${escapeHtml(project.name || "未命名项目")}</span>` +
-        '<span class="pc-path">授权目录 · 点击打开</span>' +
-        "</span>" +
-        '<span class="pc-go"><svg class="icon" aria-hidden="true"><use href="#s-icon-arrow"></use></svg></span>';
+        '<span class="pc-go"><svg class="icon" aria-hidden="true"><use href="#s-icon-arrow"></use></svg></span></div>' +
+        '<div class="pc-stats"><span class="pc-badge">统计中…</span></div>';
       card.addEventListener("click", () => loadProject(project.token, project.name || ""));
       grid.appendChild(card);
+      fillProjectStats(project, card);
     });
     intro.appendChild(grid);
     body.appendChild(intro);
+  }
+
+  /* ---- 项目卡统计：扫 剧集/EPxxx 产出文件，会话缓存，loadProjects 时失效 ---- */
+  const projectStats = new Map(); // token -> stats
+
+  function fmtStamp(ms) {
+    if (!ms) return "—";
+    const d = new Date(ms);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  async function scanProjectStats(token) {
+    const stats = { epCount: 0, scriptDone: 0, boardDone: 0, lastModified: 0, error: "", noAuth: false };
+    if (!(await FS.hasPermission(token))) {
+      stats.noAuth = true;
+      return stats;
+    }
+    try {
+      const root = await FS.listDirDetail(token, "剧集");
+      const eps = root.dirs.filter((d) => /^EP\d+/i.test(d.name));
+      stats.epCount = eps.length;
+      for (const ep of eps) {
+        const listed = await FS.listDirDetail(token, "剧集/" + ep.name);
+        const names = new Set(listed.files.map((f) => f.name));
+        if (names.has("剧本.md")) stats.scriptDone += 1;
+        if (names.has("H3分镜.md")) stats.boardDone += 1;
+        listed.files.forEach((f) => { if (f.lastModified > stats.lastModified) stats.lastModified = f.lastModified; });
+      }
+    } catch (error) {
+      stats.error = error?.message || String(error);
+    }
+    return stats;
+  }
+
+  async function fillProjectStats(project, card) {
+    let stats = projectStats.get(project.token);
+    if (!stats) {
+      stats = await scanProjectStats(project.token);
+      projectStats.set(project.token, stats);
+    }
+    // 卡片可能已被新一轮 renderDesk 替换，别往旧节点上写。
+    if (!card.isConnected) return;
+    const n = stats.epCount;
+    const pct = n ? Math.round((stats.scriptDone / n) * 100) : 0;
+    const badges = stats.noAuth
+      ? '<span class="pc-badge is-warn">授权待确认</span>'
+      : stats.error
+        ? `<span class="pc-badge is-warn" title="${escapeHtml(stats.error)}">读取失败</span>`
+        : `<span class="pc-badge">EP ${n}</span><span class="pc-badge">剧本 ${stats.scriptDone}/${n || 0}</span><span class="pc-badge">分镜 ${stats.boardDone}/${n || 0}</span>`;
+    const bar = n && !stats.noAuth && !stats.error
+      ? `<div class="pc-bar" title="剧本完成度 ${pct}%"><i style="width:${pct}%"></i></div>`
+      : "";
+    const meta =
+      `<div class="pc-meta"><span>打开 ${fmtStamp(project.lastOpened)}</span>` +
+      `<span>修改 ${fmtStamp(stats.lastModified)}</span></div>`;
+    card.querySelector(".pc-stats").outerHTML = `<div class="pc-stats">${badges}</div>` + bar + meta;
+    card.title = `创建 ${fmtStamp(project.createdAt)} · 点按打开`;
   }
 
   async function addProject() {
