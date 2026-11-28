@@ -653,7 +653,8 @@
         document.body.classList.add("is-embed-size-" + size);
         btns.forEach(function(b) { b.classList.remove("is-active"); });
         btn.classList.add("is-active");
-        renderGrid(true);
+        // 尺寸切换保持当前阅读位置，不滚回浏览器区顶部
+        renderGrid(false);
       });
     });
     // Set initial active state
