@@ -440,6 +440,7 @@
     }
     const input = card.querySelector('[data-ms-video-field="videoModel"]');
     if (input && input !== document.activeElement) input.value = profile.videoModel;
+    window.__MS_MODEL_COMBO__?.sync?.();
     const hint = card.querySelector(".ms-video-api-card__hint");
     const hintText = modelHintText(profile);
     if (hint && hint.textContent !== hintText) hint.textContent = hintText;
@@ -1333,6 +1334,15 @@
     version: "20261114-8",
     state: () => videoState,
     active: () => videoActive,
+    // model-combo-patch 用：返回该卡可选视频模型（all）与已勾选（selected）。
+    modelChoices: (id) => {
+      const profile = profileFor(id);
+      if (!profile) return { all: [], selected: [] };
+      return {
+        all: profile.modelCatalog.filter(isVideoModel),
+        selected: selectedVideoModels(profile),
+      };
+    },
     open: () => {
       activate();
       return videoActive;

@@ -447,6 +447,8 @@
     }
     const input = card.querySelector('[data-ms-text-field="textModel"]');
     if (input && input !== document.activeElement) input.value = profile.textModel;
+    // 模型拉到了：若该框的下拉面板正开着，就地刷新候选
+    window.__MS_MODEL_COMBO__?.sync?.();
     const hint = card.querySelector(".ms-text-api-card__hint");
     const hintText = modelHintText(profile);
     if (hint && hint.textContent !== hintText) hint.textContent = hintText;
@@ -1024,6 +1026,15 @@
     version: "20261114-8",
     state: () => textState,
     active: () => textActive,
+    // model-combo-patch 用：返回该卡可选文本模型（all）与已勾选（selected），筛选口径在此。
+    modelChoices: (id) => {
+      const profile = profileFor(id);
+      if (!profile) return { all: [], selected: [] };
+      return {
+        all: profile.modelCatalog.filter(isTextModel),
+        selected: selectedTextModels(profile),
+      };
+    },
     open: () => {
       activate();
       return textActive;

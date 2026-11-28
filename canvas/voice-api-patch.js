@@ -456,6 +456,7 @@
     }
     const input = card.querySelector('[data-ms-voice-field="voiceModel"]');
     if (input && input !== document.activeElement) input.value = profile.voiceModel;
+    window.__MS_MODEL_COMBO__?.sync?.();
     const hint = card.querySelector(".ms-voice-api-card__hint");
     const hintText = modelHintText(profile);
     if (hint && hint.textContent !== hintText) hint.textContent = hintText;
@@ -1563,6 +1564,15 @@
     version: "20261114-8",
     state: () => voiceState,
     active: () => voiceActive,
+    // model-combo-patch 用：返回该卡可选语音模型（all）与已勾选（selected）。
+    modelChoices: (id) => {
+      const profile = profileFor(id);
+      if (!profile) return { all: [], selected: [] };
+      return {
+        all: profile.modelCatalog.filter(isVoiceModel),
+        selected: selectedVoiceModels(profile),
+      };
+    },
     open: () => {
       activate();
       return voiceActive;
