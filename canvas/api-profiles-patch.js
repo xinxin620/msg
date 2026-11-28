@@ -2068,14 +2068,10 @@
             <span class="ms-api-card__label">接口地址（Base URL）</span>
             <input class="ms-api-card__input" data-ms-field="baseUrl" value="${escapeHtml(profile.baseUrl)}" placeholder="${escapeHtml(defaultBaseUrl || "https://example.com/v1")}" />
           </label>
-          ${
-            profile.builtin
-              ? ""
-              : `<label class="ms-api-card__field">
-            <span class="ms-api-card__label">模型名（出图默认，需在该卡勾选才生效）</span>
-            <input class="ms-api-card__input" data-ms-field="imageModel" value="${escapeHtml(profile.imageModel || "")}" placeholder="例如 nano-banana / gpt-image-1" />
-          </label>`
-          }
+          <label class="ms-api-card__field">
+            <span class="ms-api-card__label">模型名（${profile.builtin ? "云雾出图，留空走内置映射" : "出图默认，需在该卡勾选才生效"}）</span>
+            <input class="ms-api-card__input" data-ms-field="imageModel" value="${escapeHtml(profile.imageModel || "")}" placeholder="${profile.builtin ? "从下方模型列表选，或留空" : "例如 nano-banana / gpt-image-1"}" />
+          </label>
           <div class="ms-api-card__hint ms-api-card__field--wide">
             ${
               profile.builtin

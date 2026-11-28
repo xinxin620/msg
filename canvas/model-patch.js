@@ -582,11 +582,70 @@
 
   const originalFetch = window.fetch.bind(window);
 
+  /* ---------- 云雾图片 opt-in 改写 ----------
+     第三方(grsai)走下面整条重建；云雾图片请求本不经补丁（bundle 原生现算 model）。
+     这里在「云雾卡模型名框有值」时**就地**换 model，其余原样放行：
+     - 留空＝完全不接管，云雾出图与今天逐字节一致（零风险，可随时清空回退）。
+     - 端点由 bundle 按家族选：gemini/banana→:generateContent（model 在 URL），
+       gpt-image→/v1/images/generations（model 在 body）。跨家族不改（端点会错、必失败）。
+     - 语音 gemini-*-tts 也走 :generateContent，按 tts/audio/speech 名单跳过，绝不误伤配音。 */
+
+  function yunwuImageModel() {
+    const profile = activeProfile();
+    if (!profile || !profile.builtin) return "";
+    return String(profile.imageModel || "").trim();
+  }
+
+  const VOICE_NAME_RE = /tts|audio|speech|realtime|transcri|whisper|embed/i;
+  const isVoiceName = (m) => VOICE_NAME_RE.test(String(m || ""));
+  const isGptImageName = (m) => /gpt-image/i.test(String(m || ""));
+
+  // 命中云雾图片端点、框里有值、家族兼容 → 返回改写后的 fetch 参数；否则 null＝原样放行。
+  async function rewriteYunwuImage(url, input, init) {
+    const target = drawTargetKind(url); // "gemini" | "openai" | ""
+    if (!target) return null;
+    const model = yunwuImageModel();
+    if (!model || isVoiceName(model)) return null; // 留空 / 语音名＝不接管
+    try {
+      if (target === "gemini") {
+        const m = /(\/v1beta\/models\/)([^/]+)(:generateContent)/i.exec(url);
+        if (!m) return null;
+        const current = decodeURIComponent(m[2]);
+        if (isVoiceName(current)) return null; // 语音 generateContent 放行
+        if (isGptImageName(current) || isGptImageName(model)) return null; // 家族不符不改
+        const next =
+          url.slice(0, m.index) + m[1] + encodeURIComponent(model) + m[3] + url.slice(m.index + m[0].length);
+        return { input: next, init };
+      }
+      // openai /v1/images/generations|edits：model 在 body
+      if (typeof init?.body !== "string") return null;
+      let payload;
+      try {
+        payload = JSON.parse(init.body);
+      } catch {
+        return null;
+      }
+      if (!payload || typeof payload !== "object") return null;
+      const current = String(payload.model || "");
+      if (isVoiceName(current)) return null;
+      if (!isGptImageName(current) || !isGptImageName(model)) return null;
+      payload.model = model;
+      return { input, init: { ...init, body: JSON.stringify(payload) } };
+    } catch {
+      return null; // 任何异常都不接管，保原样
+    }
+  }
+
   window.fetch = async function patchedFetch(input, init) {
     const url = typeof input === "string" ? input : input?.url || "";
     const base = activeBase();
     const targetKind = drawTargetKind(url);
     if (!targetKind || !isRemotePlatform(base) || !/grsai/i.test(base)) {
+      // 非 grsai 的图片端点＝云雾：尝试 opt-in 就地改写，失败/不适用则原样放行
+      if (targetKind) {
+        const rewritten = await rewriteYunwuImage(url, input, init);
+        if (rewritten) return originalFetch(rewritten.input, rewritten.init);
+      }
       return originalFetch(input, init);
     }
     try {
@@ -752,17 +811,41 @@
       });
   }
 
+  function nativeLabelOf(select) {
+    const span = [...select.children].find((node) => node.tagName === "SPAN");
+    if (span && !span.dataset.msNativeLabel) span.dataset.msNativeLabel = span.textContent;
+    const dropdown = select.querySelector(".action-panel__dropdown--model");
+    const activeNative = dropdown
+      ? nativeItems(dropdown).find((item) => item.classList.contains("active"))
+      : null;
+    return activeNative ? labelOf(activeNative) : span?.dataset.msNativeLabel || "";
+  }
+
   function patchTrigger() {
     const base = activeBase();
-    const models = isRemotePlatform(base) ? selectedModelsForActiveProfile() : [];
-    if (isRemotePlatform(base)) clearStaleChoices(models);
-    const chosen = chosenModelFor(models);
+    const remote = isRemotePlatform(base);
+    const models = remote ? selectedModelsForActiveProfile() : [];
+    if (remote) clearStaleChoices(models);
+    const chosen = remote ? chosenModelFor(models) : "";
+    // 云雾：框有值时，仅当框值家族与该节点预设家族一致才改写标签（=实发），否则还原原生预设
+    const yunwuModel = remote ? "" : yunwuImageModel();
+    const yunwuFamily = yunwuModel ? (isGptImageName(yunwuModel) ? "gpt" : "banana") : "";
     document.querySelectorAll(".action-panel--image .action-panel__left > .action-panel__model-select").forEach((select) => {
       const left = select.closest(".action-panel__left");
       if (!left || left.querySelector(".action-panel__model-select") !== select) return;
       const span = [...select.children].find((node) => node.tagName === "SPAN");
       if (!span) return;
-      if (!span.dataset.msNativeLabel) span.dataset.msNativeLabel = span.textContent;
+      if (!remote) {
+        if (yunwuModel) {
+          const presetFamily = /gpt/i.test(nativeLabelOf(select)) ? "gpt" : "banana";
+          if (presetFamily === yunwuFamily) {
+            if (span.textContent !== yunwuModel) span.textContent = yunwuModel;
+            return;
+          }
+        }
+        restoreTriggerLabel(select);
+        return;
+      }
       if (!chosen) {
         restoreTriggerLabel(select);
         return;
@@ -780,7 +863,9 @@
       if (!isRemotePlatform(base)) {
         document.querySelectorAll("[data-ms-model-list]").forEach((node) => node.remove());
         document.querySelectorAll(".ms-model-native").forEach((node) => node.classList.remove("ms-model-native"));
-        restoreNativeTriggerLabels();
+        // 云雾：不注入第三方列表，但走 patchTrigger 处理「模型名框有值」时的标签改写（=实发），
+        // 框空时 patchTrigger 内部还原原生预设标签。
+        patchTrigger();
         return;
       }
       document.querySelectorAll(".action-panel--image .action-panel__dropdown--model").forEach((dropdown) => {
