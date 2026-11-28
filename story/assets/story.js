@@ -275,6 +275,7 @@
     intro.appendChild(head);
 
     const grid = el("div", "project-grid grid-" + state.gridSize);
+    const statJobs = [];
     state.projects.forEach((project) => {
       // 卡片是 div[role=button]：里面要放编辑/复制/删除按钮，button 套 button 非法。
       const card = el("div", "project-card pc-rich");
@@ -338,10 +339,13 @@
         }
       }));
       grid.appendChild(card);
-      fillProjectStats(project, card);
+      statJobs.push([project, card]);
     });
     intro.appendChild(grid);
     body.appendChild(intro);
+    // 必须等网格接入 DOM 再回填：缓存命中时 fillProjectStats 全程无 await，
+    // 若在建卡循环里调用，card.isConnected 还是 false，直接 return → 永远「统计中…」。
+    statJobs.forEach(([project, card]) => fillProjectStats(project, card));
   }
 
   /* ---- 项目卡统计：扫 剧集/EPxxx 产出文件，会话缓存，loadProjects 时失效 ---- */
