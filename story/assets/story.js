@@ -65,9 +65,9 @@
 
   const GRID_SIZE_KEY = "manshiguang:story:grid-size";
   const GRID_SIZES = [
-    { id: "compact", label: "紧凑", title: "4 列小卡" },
-    { id: "standard", label: "标准", title: "3 列中卡" },
-    { id: "large", label: "放大", title: "2 列大卡" },
+    { id: "compact", label: "紧凑", title: "6 列小卡" },
+    { id: "standard", label: "标准", title: "5 列中卡" },
+    { id: "large", label: "放大", title: "4 列大卡" },
   ];
   try {
     const saved = localStorage.getItem(GRID_SIZE_KEY);
