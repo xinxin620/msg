@@ -230,16 +230,22 @@
   // File System Access 的原生错误是英文 NotFoundError 之类，直接漏进界面没法看。
   // 统一翻成中文再往外抛（story 侧「不静默成功」，但必须是用户读得懂的失败）。
   function friendlyError(error, relPath) {
+    // 翻成中文的同时保留原生 name，调用层才能区分「不存在」与真错误。
     if (error?.name === "NotFoundError") {
-      return new Error(`目录或文件不存在：${relPath}（确认路径拼写后点刷新）`);
+      return withName(new Error(`目录或文件不存在：${relPath}（确认路径拼写后点刷新）`), "NotFoundError");
     }
     if (error?.name === "NotAllowedError") {
-      return new Error("目录授权被拒绝或已失效，请重新添加项目");
+      return withName(new Error("目录授权被拒绝或已失效，请重新添加项目"), "NotAllowedError");
     }
     if (error?.name === "SecurityError") {
-      return new Error("浏览器安全策略拒绝了这次目录访问，请通过本地服务器（start.bat）打开本页");
+      return withName(new Error("浏览器安全策略拒绝了这次目录访问，请通过本地服务器（start.bat）打开本页"), "SecurityError");
     }
     return error instanceof Error ? error : new Error(String(error));
+  }
+
+  function withName(err, name) {
+    err.name = name;
+    return err;
   }
 
   function splitRel(relPath) {

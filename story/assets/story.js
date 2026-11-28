@@ -483,6 +483,8 @@
         } catch (_) { /* 单集读失败只少计一集，不废整卡统计 */ }
       }));
     } catch (error) {
+      // 新授权的空目录还没有 剧集/：视为 0 集（导入小说会自动建），不算失败。
+      if (error?.name === "NotFoundError") return stats;
       stats.error = error?.message || String(error);
     }
     return stats;
@@ -515,7 +517,9 @@
         ? '<span class="pc-badge is-warn">授权待确认</span>'
         : stats.error
           ? `<span class="pc-badge is-warn" title="${escapeHtml(stats.error)}">读取失败</span>`
-          : `<span class="pc-badge">EP ${n}</span><span class="pc-badge">剧本 ${stats.scriptDone}/${n || 0}</span><span class="pc-badge">分镜 ${stats.boardDone}/${n || 0}</span>`;
+          : !n
+            ? '<span class="pc-badge">暂无剧集</span>'
+            : `<span class="pc-badge">EP ${n}</span><span class="pc-badge">剧本 ${stats.scriptDone}/${n}</span><span class="pc-badge">分镜 ${stats.boardDone}/${n}</span>`;
       const bar = n && !stats.noAuth && !stats.error
         ? `<div class="pc-bar" title="剧本完成度 ${pct}%"><i style="width:${pct}%"></i></div>`
         : "";
