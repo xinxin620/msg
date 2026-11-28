@@ -28,7 +28,7 @@
 - 数据与图片版权归原作者，仅限个人学习与合法创作，禁止倒卖侵权。
 
 ## 尺寸切换（`.size-btn` 紧凑/标准/放大）
-- `setupSizeToggle()` 改 `body.is-embed-size-<档>` 类并 `renderGrid(true)`；`renderGrid(resetScroll)` 里 `resetScroll` 为真且 `window.scrollY > #assetBrowser.offsetTop` 时 `scrollIntoView({block:"start"})`——**切档滚回网格顶，不停在半截**。
+- `setupSizeToggle()` 改 `body.is-embed-size-<档>` 类并 `renderGrid(false)`——**切档保持当前阅读位置，不跳回网格顶**（`renderGrid(resetScroll)` 仅在 `resetScroll` 为真且 `window.scrollY > #assetBrowser.offsetTop` 时才 `scrollIntoView`，尺寸切换不再传 true）。导演台项目网格同样保持位置。
 - 按钮图标 `:before content` 用 **CSS 转义 `\25C6/\25A0/\25A3`**（◆■▣），不是 JS 的 `\uXXXX`；写成 `\u` 浏览器不认，会原样显示成「u25C6」。导演台项目网格 `.grid-size-btn` 沿用同款图标。
 
 ## 存储

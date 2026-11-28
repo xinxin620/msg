@@ -247,9 +247,11 @@
         if (sz.id === state.gridSize) return;
         state.gridSize = sz.id;
         try { localStorage.setItem(GRID_SIZE_KEY, sz.id); } catch (_) {}
+        // 切档保持当前阅读位置（同图片工坊 renderGrid(false)）：renderDesk 重建 DOM
+        // 会把滚动清零，这里记下 body.scrollTop 渲完再恢复。
+        const keepTop = body.scrollTop;
         renderDesk();
-        // 切档后滚回顶部（同图片工坊 renderGrid(true)），避免停在半截网格。
-        body.scrollTo({ top: 0, behavior: "smooth" });
+        body.scrollTop = keepTop;
       });
       sizeBar.appendChild(btn);
     });
