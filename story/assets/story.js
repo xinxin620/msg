@@ -719,8 +719,8 @@
     card.appendChild(sourceHost);
     const info = el("p", "task-info", "未选择文件");
     card.appendChild(info);
+    // splitHost 延后到主按钮之后再挂：拆分预览展示在「按章拆分预览」按钮下方。
     const splitHost = el("div", "split-preview");
-    card.appendChild(splitHost);
 
     let mode = "file";
     let splitOn = true;
@@ -871,6 +871,7 @@
       }
     });
     card.appendChild(save);
+    card.appendChild(splitHost);
     syncSaveLabel();
     renderSource();
     return card;

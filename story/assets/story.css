@@ -217,6 +217,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .import-split-toggle.is-active { border-style: solid; border-color: var(--secondary); background: rgba(124, 92, 255, 0.08); color: var(--secondary); }
 .import-split-toggle:disabled, .task-row select:disabled { opacity: 0.45; cursor: not-allowed; }
 .split-preview { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+.split-preview:empty { margin: 0; }
 .split-head { font-size: 13px; color: var(--text-soft); }
 .split-head b { color: var(--secondary); font-weight: 800; }
 .split-note { font-size: 12px; color: var(--gold); }
