@@ -460,11 +460,12 @@
         info.textContent = picked ? `已读取 ${picked.name} · ${picked.text.length.toLocaleString()} 字` : "未选择文件";
         fileInput.addEventListener("change", () => {
           const file = fileInput.files && fileInput.files[0];
-          if (!file) { picked = null; info.textContent = "未选择文件"; renderSource(); return; }
+          if (!file) { picked = null; info.textContent = "未选择文件"; renderSource(); refreshPreview(); return; }
           const reader = new FileReader();
           reader.onload = () => {
             picked = { name: file.name, text: String(reader.result || "") };
             renderSource();
+            refreshPreview();
           };
           reader.onerror = () => toast("读取文件失败：" + file.name, true);
           reader.readAsText(file, "utf-8");
@@ -479,24 +480,38 @@
         box.addEventListener("input", () => {
           pasteText = box.value;
           info.textContent = pasteInfo();
+          refreshPreviewSoon();
         });
         sourceHost.appendChild(box);
         info.textContent = pasteInfo();
       }
     }
-    tabFile.addEventListener("click", () => { mode = "file"; clearPreview(); renderSource(); });
-    tabPaste.addEventListener("click", () => { mode = "paste"; clearPreview(); renderSource(); });
+    tabFile.addEventListener("click", () => { mode = "file"; clearPreview(); renderSource(); refreshPreview(); });
+    tabPaste.addEventListener("click", () => { mode = "paste"; clearPreview(); renderSource(); refreshPreview(); });
 
     splitToggle.addEventListener("click", () => {
       splitOn = !splitOn;
       splitToggle.classList.toggle("is-active", splitOn);
       ep.disabled = splitOn;
       ep.title = splitOn ? "拆分模式自动新建集，目标集下拉暂不生效" : "";
-      clearPreview();
+      syncSaveLabel();
       renderSource();
+      refreshPreview();
     });
 
     function clearPreview() { splitHost.replaceChildren(); }
+
+    // 一有正文就自动出拆分预览，不用先点「写入」；无正文/关拆分则清空。
+    function refreshPreview() {
+      if (splitOn && currentText().trim()) renderPreview();
+      else clearPreview();
+    }
+    let previewTimer = 0;
+    const refreshPreviewSoon = () => {
+      window.clearTimeout(previewTimer);
+      previewTimer = window.setTimeout(refreshPreview, 250);
+    };
+    const syncSaveLabel = () => { save.textContent = splitOn ? "按章拆分预览" : "写入 原文.md"; };
 
     // 拆分预览：每章一行（目标集/标题/字数），过长章标红；确认后逐集写入。
     // 单章/无标题不再拦截：整篇按 1 集写入（无标题时提示可关掉开关手动选目标集）。
@@ -547,7 +562,7 @@
       }
     }
 
-    const save = el("button", "btn-primary", "写入 原文.md");
+    const save = el("button", "btn-primary", "按章拆分预览");
     save.type = "button";
     save.addEventListener("click", async () => {
       if (splitOn) { renderPreview(); return; }
@@ -571,6 +586,7 @@
       }
     });
     card.appendChild(save);
+    syncSaveLabel();
     renderSource();
     return card;
   }
