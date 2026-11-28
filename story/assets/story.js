@@ -129,7 +129,11 @@
     state.projects.forEach((p) => {
       const opt = el("option");
       opt.value = p.token;
-      opt.textContent = p.name || "未命名项目";
+      const dir = dirNameOf(p.token);
+      const label = p.name || "未命名项目";
+      // 卡片显示名与磁盘文件夹名不一致（改过名/复制过）时，括号补出实际指向。
+      opt.textContent = dir && dir !== label ? `${label}（指向 ${dir}）` : label;
+      opt.title = dir ? `磁盘文件夹：${dir}` : "";
       select.appendChild(opt);
     });
     select.value = state.token || "__none";
@@ -220,6 +224,18 @@
     }
   }
 
+  /* token = "webdir:<uuid>:<encodeURIComponent(文件夹名)>"，第三段就是授权时抓到的磁盘目录名。
+     卡片改名只动显示名，靠它永远能看出这张卡实际指向哪个文件夹。 */
+  function dirNameOf(token) {
+    const parts = String(token || "").split(":");
+    if (parts.length < 3) return "";
+    try {
+      return decodeURIComponent(parts.slice(2).join(":")) || "";
+    } catch (_) {
+      return parts.slice(2).join(":");
+    }
+  }
+
   function renderEmptyState() {
     const intro = el("div", "desk-intro");
     if (!state.projects.length) {
@@ -270,6 +286,7 @@
         if (event.target !== card) return;
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); }
       });
+      const dirName = dirNameOf(project.token);
       card.innerHTML =
         '<div class="pc-top"><span class="pc-icon"><svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg></span>' +
         `<span class="pc-name">${escapeHtml(project.name || "未命名项目")}</span>` +
@@ -278,6 +295,9 @@
         '<button type="button" class="pc-act pc-dup" title="复制项目卡（同一目录，不复制剧情文件）"><svg class="icon" aria-hidden="true"><use href="#s-icon-copy"></use></svg></button>' +
         '<button type="button" class="pc-act pc-del" title="从导演台移除"><svg class="icon" aria-hidden="true"><use href="#s-icon-trash"></use></svg></button>' +
         "</span></div>" +
+        `<div class="pc-dir" title="这张卡指向磁盘上的文件夹：${escapeHtml(dirName)}">` +
+        '<svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg>' +
+        `<span>指向文件夹 ${escapeHtml(dirName || "未知")}</span></div>` +
         '<div class="pc-stats"><span class="pc-badge">统计中…</span></div>';
       const stop = (fn) => (event) => { event.stopPropagation(); fn(event); };
       card.querySelector(".pc-edit").addEventListener("click", stop(async () => {
@@ -289,7 +309,7 @@
           await FS.renameProject(project.token, name);
           await loadProjects();
           if (state.token === project.token) state.projectName = name;
-          toast("已重命名为「" + name + "」");
+          toast(`已重命名卡片，仍指向文件夹「${dirName || "未知"}」（不改磁盘目录名）`);
           renderDesk();
         } catch (error) {
           toast("重命名失败：" + (error?.message || error), true);
@@ -299,7 +319,7 @@
         try {
           const dup = await FS.duplicateProject(project.token);
           await loadProjects();
-          toast("已复制项目卡「" + dup.name + "」（同一目录，剧情文件未复制）");
+          toast(`已复制卡片「${dup.name}」，与「${dirName || "原目录"}」指向同一文件夹（未复制剧情文件）`);
           renderDesk();
         } catch (error) {
           toast("复制失败：" + (error?.message || error), true);

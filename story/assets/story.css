@@ -288,6 +288,13 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .pc-act:hover { background: var(--surface-raised); border-color: var(--border); color: var(--primary); }
 .pc-act.pc-del:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
 .pc-rich .pc-stats { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; }
+/* 指向的磁盘文件夹名：卡片改名后仍靠它认出实际目录 */
+.pc-dir {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  color: var(--muted-deep); font-size: 11px;
+}
+.pc-dir .icon { width: 12px; height: 12px; flex: 0 0 auto; }
+.pc-dir span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-badge {
   padding: 3px 9px; border-radius: 999px; background: var(--surface-raised);
   color: var(--text-soft); font-size: 11px; font-weight: 600; border: 1px solid var(--border);
