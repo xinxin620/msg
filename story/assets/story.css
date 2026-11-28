@@ -255,6 +255,10 @@ button { color: inherit; font: inherit; cursor: pointer; }
 }
 .grid-size-btn:hover { border-color: var(--secondary); color: var(--secondary); background: rgba(124, 92, 255, 0.05); }
 .grid-size-btn.is-active { border-color: var(--secondary); background: rgba(124, 92, 255, 0.1); color: var(--secondary); font-weight: 700; }
+/* 图标（CSS 转义 \XXXX）：与图片工坊一致 */
+.grid-size-btn[data-size=compact]:before { content: "\25C6 "; }
+.grid-size-btn[data-size=standard]:before { content: "\25A0 "; }
+.grid-size-btn[data-size=large]:before { content: "\25A3 "; }
 .project-card {
   position: relative; display: flex; align-items: center; gap: 14px; text-align: left;
   padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-md);

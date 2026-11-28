@@ -246,6 +246,8 @@
         state.gridSize = sz.id;
         try { localStorage.setItem(GRID_SIZE_KEY, sz.id); } catch (_) {}
         renderDesk();
+        // 切档后滚回顶部（同图片工坊 renderGrid(true)），避免停在半截网格。
+        body.scrollTo({ top: 0, behavior: "smooth" });
       });
       sizeBar.appendChild(btn);
     });

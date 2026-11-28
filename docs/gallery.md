@@ -27,5 +27,9 @@
 - 部分图为远程源站 URL，不代理不缓存，可用性取决于对方站点。
 - 数据与图片版权归原作者，仅限个人学习与合法创作，禁止倒卖侵权。
 
+## 尺寸切换（`.size-btn` 紧凑/标准/放大）
+- `setupSizeToggle()` 改 `body.is-embed-size-<档>` 类并 `renderGrid(true)`；`renderGrid(resetScroll)` 里 `resetScroll` 为真且 `window.scrollY > #assetBrowser.offsetTop` 时 `scrollIntoView({block:"start"})`——**切档滚回网格顶，不停在半截**。
+- 按钮图标 `:before content` 用 **CSS 转义 `\25C6/\25A0/\25A3`**（◆■▣），不是 JS 的 `\uXXXX`；写成 `\u` 浏览器不认，会原样显示成「u25C6」。导演台项目网格 `.grid-size-btn` 沿用同款图标。
+
 ## 存储
 - 仅「紧凑/标准/放大」尺寸档位持久化且按宿主分键；其余筛选/搜索/安全模式只在当前页会话内。
