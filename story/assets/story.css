@@ -178,6 +178,27 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .import-tab.is-active { background: var(--primary); color: #fff; }
 .import-source { margin: 2px 0 10px; }
 .import-source .task-extra { margin: 0; }
+
+/* 按章拆分：开关胶囊 + 拆分预览 */
+.import-split-toggle {
+  margin-left: 6px; padding: 7px 14px; border: 1px dashed var(--border-strong); border-radius: 999px;
+  background: transparent; color: var(--muted); font: 700 12px/1 var(--font-body);
+}
+.import-split-toggle:hover { border-color: var(--secondary); color: var(--secondary); }
+.import-split-toggle.is-active { border-style: solid; border-color: var(--secondary); background: rgba(124, 92, 255, 0.08); color: var(--secondary); }
+.import-split-toggle:disabled, .task-row select:disabled { opacity: 0.45; cursor: not-allowed; }
+.split-preview { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+.split-head { font-size: 13px; color: var(--text-soft); }
+.split-head b { color: var(--secondary); font-weight: 800; }
+.split-row {
+  display: flex; align-items: baseline; gap: 12px; padding: 9px 14px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--bg-soft); font-size: 13px;
+}
+.split-row .sr-ep { flex: 0 0 auto; font: 800 12px/1 var(--font-latin); color: var(--secondary); }
+.split-row .sr-title { flex: 1 1 auto; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split-row .sr-count { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
+.split-row.is-warn { border-color: #f0c4c0; background: rgba(229, 77, 66, 0.05); }
+.split-row.is-warn .sr-count { color: var(--danger); font-weight: 700; }
 .task-extra, .task-preview {
   width: 100%; padding: 10px 14px; border-radius: var(--radius-md);
   border: 1px solid var(--border-strong); background: var(--bg-soft); color: var(--text);
