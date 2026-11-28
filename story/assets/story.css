@@ -123,6 +123,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .desk-bar .db-select { background-color: var(--bg-soft); }
 .db-spacer { flex: 1 1 auto; }
 .db-btn { padding: 9px 16px; font-size: 13px; }
+.db-add .icon { width: 15px; height: 15px; }
 .db-remove:hover { border-color: var(--danger); color: var(--danger); background: rgba(229, 77, 66, 0.06); }
 .ep-count { font-size: 12px; color: var(--muted); margin-left: 4px; padding: 2px 10px; border-radius: 999px; background: var(--surface-raised); }
 
@@ -269,18 +270,12 @@ button { color: inherit; font: inherit; cursor: pointer; }
 }
 .pc-empty .icon { width: 40px; height: 40px; margin: 0 auto 12px; color: var(--muted-deep); }
 .pc-empty strong { display: block; color: var(--text-soft); font-size: 17px; margin-bottom: 8px; }
-.pc-empty-btn { margin-top: 16px; }
 
 /* 项目选择器空态引导 */
 .desk-intro { max-width: 1180px; margin: 26px auto 0; padding: 0 24px; width: 100%; }
-.desk-intro-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
-.desk-intro-head .dh-copy h2 { margin: 0 0 5px; font-size: 20px; font-weight: 800; letter-spacing: 0.01em; }
-.desk-intro-head .dh-copy p { margin: 0; color: var(--muted); font-size: 13px; }
-.dh-add { padding: 9px 16px; font-size: 13px; }
-/* 网格末尾的「添加项目」卡：虚线边框、图标区反色，hover 与项目卡同反馈 */
-.project-card.is-add { border-style: dashed; border-color: var(--border-strong); background: var(--bg-soft); box-shadow: none; }
-.project-card.is-add:hover { border-color: var(--secondary); background: var(--surface); }
-.project-card.is-add .pc-icon { background: var(--surface-raised); color: var(--secondary); box-shadow: none; }
+.desk-intro-head { margin-bottom: 18px; }
+.desk-intro-head h2 { margin: 0 0 5px; font-size: 20px; font-weight: 800; letter-spacing: 0.01em; }
+.desk-intro-head p { margin: 0; color: var(--muted); font-size: 13px; }
 .desk-intro .project-grid { margin-top: 4px; }
 
 /* ===== 文件视图通用 ===== */

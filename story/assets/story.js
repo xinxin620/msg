@@ -120,10 +120,6 @@
       opt.textContent = p.name || "未命名项目";
       select.appendChild(opt);
     });
-    const add = el("option");
-    add.value = "__add";
-    add.textContent = "＋ 添加项目…";
-    select.appendChild(add);
     select.value = state.token || "__none";
     return select;
   }
@@ -137,12 +133,6 @@
     const bar = el("div", "desk-bar");
     const sel = projectSelect();
     sel.addEventListener("change", async () => {
-      if (sel.value === "__add") {
-        const picked = await addProject();
-        sel.value = state.token || "__none";
-        if (picked) renderDesk();
-        return;
-      }
       if (sel.value === "__none") {
         state.token = "";
         state.projectName = "";
@@ -166,6 +156,14 @@
       else renderDesk();
     });
     bar.appendChild(refreshBtn);
+
+    // 添加项目唯一入口：与「删除项目」并排（下拉选项/空态卡/标题按钮都已撤掉）。
+    const addBtn = el("button", "btn-ghost db-btn db-add", '<svg class="icon" aria-hidden="true"><use href="#s-icon-plus"></use></svg>添加项目');
+    addBtn.type = "button";
+    addBtn.addEventListener("click", async () => {
+      if (await addProject()) renderDesk();
+    });
+    bar.appendChild(addBtn);
 
     const removeBtn = el("button", "btn-ghost db-btn db-remove", "删除项目");
     removeBtn.type = "button";
@@ -209,29 +207,18 @@
     }
   }
 
-  function addProjectButton(cls) {
-    const btn = el("button", cls || "btn-primary", '<svg class="icon" aria-hidden="true"><use href="#s-icon-plus"></use></svg>添加项目');
-    btn.type = "button";
-    btn.addEventListener("click", async () => {
-      if (await addProject()) renderDesk();
-    });
-    return btn;
-  }
-
   function renderEmptyState() {
     const intro = el("div", "desk-intro");
     if (!state.projects.length) {
-      const empty = el("div", "pc-empty", '<svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg><strong>还没有项目</strong>选一个存放 剧集/EPxxx/ 的本地目录（空目录也行，导入小说会自动建）。');
-      empty.appendChild(addProjectButton("btn-primary pc-empty-btn"));
-      intro.appendChild(empty);
+      intro.appendChild(
+        el("div", "pc-empty", '<svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg><strong>还没有项目</strong>点右上「＋ 添加项目」选择存放 剧集/EPxxx/ 的本地目录（空目录也行，导入小说会自动建）。'),
+      );
       body.appendChild(intro);
       return;
     }
     const head = el("div", "desk-intro-head");
-    const headCopy = el("div", "dh-copy");
-    headCopy.appendChild(el("h2", null, "选择一个项目继续"));
-    headCopy.appendChild(el("p", null, "或从上方下拉切换；项目 = 一个已授权的本地目录。"));
-    head.append(headCopy, addProjectButton("btn-ghost dh-add"));
+    head.appendChild(el("h2", null, "选择一个项目继续"));
+    head.appendChild(el("p", null, "或点右上「＋ 添加项目」授权新的本地目录；项目 = 一个已授权的本地目录。"));
     intro.appendChild(head);
     const grid = el("div", "project-grid");
     state.projects.forEach((project) => {
@@ -247,14 +234,6 @@
       card.addEventListener("click", () => loadProject(project.token, project.name || ""));
       grid.appendChild(card);
     });
-    // 末尾再挂一张「添加项目」卡，与项目卡同规格，空态一眼能看见入口。
-    const addCard = el("button", "project-card is-add");
-    addCard.type = "button";
-    addCard.innerHTML =
-      '<span class="pc-icon"><svg class="icon" aria-hidden="true"><use href="#s-icon-plus"></use></svg></span>' +
-      '<span class="pc-body"><span class="pc-name">添加项目</span><span class="pc-path">授权一个新的本地目录</span></span>';
-    addCard.addEventListener("click", async () => { if (await addProject()) renderDesk(); });
-    grid.appendChild(addCard);
     intro.appendChild(grid);
     body.appendChild(intro);
   }
