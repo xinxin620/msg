@@ -209,18 +209,29 @@
     }
   }
 
+  function addProjectButton(cls) {
+    const btn = el("button", cls || "btn-primary", '<svg class="icon" aria-hidden="true"><use href="#s-icon-plus"></use></svg>添加项目');
+    btn.type = "button";
+    btn.addEventListener("click", async () => {
+      if (await addProject()) renderDesk();
+    });
+    return btn;
+  }
+
   function renderEmptyState() {
     const intro = el("div", "desk-intro");
     if (!state.projects.length) {
-      intro.appendChild(
-        el("div", "pc-empty", '<svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg><strong>还没有项目</strong>用上方「＋ 添加项目…」选择存放 剧集/EPxxx/ 的本地目录（空目录也行，导入小说会自动建）。'),
-      );
+      const empty = el("div", "pc-empty", '<svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg><strong>还没有项目</strong>选一个存放 剧集/EPxxx/ 的本地目录（空目录也行，导入小说会自动建）。');
+      empty.appendChild(addProjectButton("btn-primary pc-empty-btn"));
+      intro.appendChild(empty);
       body.appendChild(intro);
       return;
     }
     const head = el("div", "desk-intro-head");
-    head.appendChild(el("h2", null, "选择一个项目继续"));
-    head.appendChild(el("p", null, "或从上方下拉切换；项目 = 一个已授权的本地目录。"));
+    const headCopy = el("div", "dh-copy");
+    headCopy.appendChild(el("h2", null, "选择一个项目继续"));
+    headCopy.appendChild(el("p", null, "或从上方下拉切换；项目 = 一个已授权的本地目录。"));
+    head.append(headCopy, addProjectButton("btn-ghost dh-add"));
     intro.appendChild(head);
     const grid = el("div", "project-grid");
     state.projects.forEach((project) => {
@@ -236,6 +247,14 @@
       card.addEventListener("click", () => loadProject(project.token, project.name || ""));
       grid.appendChild(card);
     });
+    // 末尾再挂一张「添加项目」卡，与项目卡同规格，空态一眼能看见入口。
+    const addCard = el("button", "project-card is-add");
+    addCard.type = "button";
+    addCard.innerHTML =
+      '<span class="pc-icon"><svg class="icon" aria-hidden="true"><use href="#s-icon-plus"></use></svg></span>' +
+      '<span class="pc-body"><span class="pc-name">添加项目</span><span class="pc-path">授权一个新的本地目录</span></span>';
+    addCard.addEventListener("click", async () => { if (await addProject()) renderDesk(); });
+    grid.appendChild(addCard);
     intro.appendChild(grid);
     body.appendChild(intro);
   }

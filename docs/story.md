@@ -5,7 +5,7 @@
 > 定位：**项目/剧集管理 + 剧本专用查看**，不重实现写作——生成能力（小说→剧本、剧本→分镜、资产提取）归 `liang-drama-prompts` 等 skills 与后续「生成」批次，本域只读写文件、渲染、组织。
 
 ## 组成
-- `story/index.html`：骨架（`#storyBody`/`#backBtn`/`#topTitle`/`#storyToast`/`#apiChip`）+ 图标 sprite + 版本守卫（`20261127-5`）。脚本顺序：`canvas/skill-templates-data.js` → `story-fs.js` → `story-render.js` → `story-gen.js` → `story.js`（defer）。**顺序不能乱**：story-gen.templates() 读 `__MS_SKILL_TEMPLATES_BUILTIN__`，story.js 的 boot 检查 FS/RENDER 且流水线要用 GEN。
+- `story/index.html`：骨架（`#storyBody`/`#backBtn`/`#topTitle`/`#storyToast`/`#apiChip`）+ 图标 sprite + 版本守卫（`20261127-6`）。脚本顺序：`canvas/skill-templates-data.js` → `story-fs.js` → `story-render.js` → `story-gen.js` → `story.js`（defer）。**顺序不能乱**：story-gen.templates() 读 `__MS_SKILL_TEMPLATES_BUILTIN__`，story.js 的 boot 检查 FS/RENDER 且流水线要用 GEN。
 - `story/assets/story-fs.js`：文件层。直连共享 IndexedDB `manshiguang-canvas-bridge`/`directoryHandles`（同 game.js 先例，**不加载 web-bridge.js**，避免画布 fetch/图片 src 补丁副作用）。挂 `window.__MS_STORY_FS__`。
 - `story/assets/story-render.js`：专用解析器。挂 `window.__MS_STORY_RENDER__`：`parseScreenplay`/`speakerColors`/`countStats`/`parseH3`/`parseVisualAssets`/`parseAssetPrompts`。
 - `story/assets/story.js`：外壳路由与视图（项目卡片 → 剧集树 + 三阶段 tab）。
@@ -16,7 +16,7 @@
 项目内不再是「卡片列表点进项目」，而是**单页工作台**：
 - **顶栏 `#apiChip`**：文本 API 配置/模型/缺项（`<button>`，点击直达设置：嵌入态 postMessage `open-settings` 让外壳切「设置」并定位文本 API 分区，独立标签页 `window.open` 设置页）。
 - **`.desk-bar`**：项目下拉（`projectSelect()`，含「＋ 添加项目…」）+ 刷新 + 删除项目。一个授权目录＝一部剧＝下拉一项。`20261126-1` 起整条做成卡片（边框/圆角/阴影），下拉自绘箭头（`appearance:none` + 内联 SVG chevron），右侧用 `.db-spacer` 把操作按钮推到尾部。
-- **未选项目时**：`renderEmptyState()` 渲染 `.desk-intro`（`.desk-intro-head` 标题「选择一个项目继续」+ 提示 + `.project-grid` 项目卡；卡为横向布局 `.pc-icon`（紫色渐变文件夹徽标）+ `.pc-body`（`.pc-name` 名 + `.pc-path`「授权目录 · 点击打开」）+ hover 才浮现的 `.pc-go` 右箭头，grid `minmax(280px)` 且 `max-width:760px` 居中，不再左堆）。空项目时 `.pc-empty` 带文件夹图标。
+- **未选项目时**：`renderEmptyState()` 渲染 `.desk-intro`（`.desk-intro-head` 标题「选择一个项目继续」+ 右侧「添加项目」ghost 按钮 + `.project-grid` 项目卡；卡为横向布局 `.pc-icon`（紫色渐变文件夹徽标）+ `.pc-body`（`.pc-name` 名 + `.pc-path`「授权目录 · 点击打开」）+ hover 才浮现的 `.pc-go` 右箭头，grid `minmax(280px)` 且 `max-width:760px` 居中，不再左堆）。**网格末尾固定一张虚线 `.project-card.is-add`「添加项目」卡**（与 `addProjectButton()` 同走 `addProject()`→成功 `renderDesk()`），空项目时 `.pc-empty` 带文件夹图标 + 主按钮。入口不再只藏在下拉「＋ 添加项目…」里。
 - **`.phase-cards`**：01 剧本创作 / 02 资产提炼 / 03 分镜制作 三张大卡（`PHASES`），卡上显示「本集已就绪/等待产出」（`phaseReady()` 看本集该阶段视图文件是否存在）。
 - **`.ep-row`**：本集下拉（`state.activeEp`，默认最新一集）+ 文件计数。
 - **`.panel`**：所选阶段面板 = 该阶段动作卡（`GEN_TASKS[phase]`）+ 查看区（`viewSection()` 用 `PHASE_VIEWS[phase]` 复用专用渲染器）。
