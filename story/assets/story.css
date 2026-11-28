@@ -274,19 +274,19 @@ button { color: inherit; font: inherit; cursor: pointer; }
 }
 .project-card .pc-icon .icon { width: 22px; height: 22px; }
 .project-card .pc-name { font-size: 16px; font-weight: 800; color: var(--primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-card .pc-go {
-  display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 auto;
-  border-radius: 50%; background: var(--surface-raised); color: var(--muted);
-  opacity: 0; transform: translateX(-4px);
-  transition: opacity 160ms ease, transform 160ms ease, background 160ms ease, color 160ms ease;
-}
-.project-card .pc-go .icon { width: 16px; height: 16px; }
-.project-card:hover .pc-go { opacity: 1; transform: translateX(0); background: var(--secondary); color: #fff; }
 /* 富卡片：纵向三段（头部/统计徽标+进度/时间元信息），参考工作流管理台卡 */
-.project-card.pc-rich { flex-direction: column; align-items: stretch; gap: 12px; padding: 16px; }
-.pc-rich .pc-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.project-card.pc-rich { flex-direction: column; align-items: stretch; gap: 12px; padding: 16px; cursor: pointer; }
+.pc-rich .pc-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .pc-rich .pc-name { flex: 1 1 auto; min-width: 0; font-size: 15px; }
-.pc-rich .pc-go { opacity: 1; transform: none; }
+.pc-rich .pc-actions { display: inline-flex; gap: 4px; flex: 0 0 auto; }
+.pc-act {
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
+  border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted);
+  cursor: pointer; transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.pc-act .icon { width: 14px; height: 14px; }
+.pc-act:hover { background: var(--surface-raised); border-color: var(--border); color: var(--primary); }
+.pc-act.pc-del:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
 .pc-rich .pc-stats { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; }
 .pc-badge {
   padding: 3px 9px; border-radius: 999px; background: var(--surface-raised);
@@ -301,17 +301,12 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .grid-compact .pc-rich .pc-icon { width: 30px; height: 30px; border-radius: 9px; }
 .grid-compact .pc-rich .pc-icon .icon { width: 16px; height: 16px; }
 .grid-compact .pc-rich .pc-name { font-size: 13px; }
+.grid-compact .pc-act { width: 22px; height: 22px; }
+.grid-compact .pc-act .icon { width: 12px; height: 12px; }
 .grid-compact .pc-badge { padding: 2px 7px; font-size: 10px; }
 .grid-compact .pc-meta { font-size: 10px; }
 .grid-large .pc-rich { padding: 20px; gap: 14px; }
 .grid-large .pc-rich .pc-name { font-size: 17px; }
-.pc-actions { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
-.pc-actions button {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 30px; height: 30px; border: none; border-radius: 9px;
-  background: var(--surface-raised); color: var(--muted);
-}
-.pc-actions button:hover { background: var(--danger); color: #fff; }
 .pc-empty {
   grid-column: 1 / -1; padding: 56px 24px; text-align: center;
   border: 1px dashed var(--border-strong); border-radius: var(--radius-lg);

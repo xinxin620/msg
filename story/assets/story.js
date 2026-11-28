@@ -260,14 +260,63 @@
 
     const grid = el("div", "project-grid grid-" + state.gridSize);
     state.projects.forEach((project) => {
-      const card = el("button", "project-card pc-rich");
-      card.type = "button";
+      // 卡片是 div[role=button]：里面要放编辑/复制/删除按钮，button 套 button 非法。
+      const card = el("div", "project-card pc-rich");
+      card.setAttribute("role", "button");
+      card.tabIndex = 0;
+      const open = () => loadProject(project.token, project.name || "");
+      card.addEventListener("click", open);
+      card.addEventListener("keydown", (event) => {
+        if (event.target !== card) return;
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); }
+      });
       card.innerHTML =
         '<div class="pc-top"><span class="pc-icon"><svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg></span>' +
         `<span class="pc-name">${escapeHtml(project.name || "未命名项目")}</span>` +
-        '<span class="pc-go"><svg class="icon" aria-hidden="true"><use href="#s-icon-arrow"></use></svg></span></div>' +
+        '<span class="pc-actions">' +
+        '<button type="button" class="pc-act pc-edit" title="重命名"><svg class="icon" aria-hidden="true"><use href="#s-icon-edit"></use></svg></button>' +
+        '<button type="button" class="pc-act pc-dup" title="复制项目卡（同一目录，不复制剧情文件）"><svg class="icon" aria-hidden="true"><use href="#s-icon-copy"></use></svg></button>' +
+        '<button type="button" class="pc-act pc-del" title="从导演台移除"><svg class="icon" aria-hidden="true"><use href="#s-icon-trash"></use></svg></button>' +
+        "</span></div>" +
         '<div class="pc-stats"><span class="pc-badge">统计中…</span></div>';
-      card.addEventListener("click", () => loadProject(project.token, project.name || ""));
+      const stop = (fn) => (event) => { event.stopPropagation(); fn(event); };
+      card.querySelector(".pc-edit").addEventListener("click", stop(async () => {
+        const input = window.prompt(`重命名项目「${project.name || "未命名项目"}」：`, project.name || "");
+        if (input == null) return;
+        const name = input.trim();
+        if (!name || name === project.name) return;
+        try {
+          await FS.renameProject(project.token, name);
+          await loadProjects();
+          if (state.token === project.token) state.projectName = name;
+          toast("已重命名为「" + name + "」");
+          renderDesk();
+        } catch (error) {
+          toast("重命名失败：" + (error?.message || error), true);
+        }
+      }));
+      card.querySelector(".pc-dup").addEventListener("click", stop(async () => {
+        try {
+          const dup = await FS.duplicateProject(project.token);
+          await loadProjects();
+          toast("已复制项目卡「" + dup.name + "」（同一目录，剧情文件未复制）");
+          renderDesk();
+        } catch (error) {
+          toast("复制失败：" + (error?.message || error), true);
+        }
+      }));
+      card.querySelector(".pc-del").addEventListener("click", stop(async () => {
+        if (!window.confirm(`从导演台移除「${project.name || "该项目"}」？本地文件不会被删除，可再次添加。`)) return;
+        try {
+          await FS.removeProject(project.token);
+          if (state.token === project.token) { state.token = ""; state.projectName = ""; state.episodes = []; }
+          await loadProjects();
+          toast("已移除项目卡（本地文件保留）");
+          renderDesk();
+        } catch (error) {
+          toast("移除失败：" + (error?.message || error), true);
+        }
+      }));
       grid.appendChild(card);
       fillProjectStats(project, card);
     });

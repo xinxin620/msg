@@ -123,6 +123,40 @@
     await idbDelete(token);
   }
 
+  // 重命名：注册表与 token 记录里的 name 都要改，缺一边都会下次读回旧名。
+  async function renameProject(token, name) {
+    const clean = String(name || "").trim();
+    if (!clean) throw new Error("项目名称不能为空");
+    const record = await idbGet(token);
+    if (!record) throw new Error("未找到项目授权记录");
+    record.name = clean;
+    await idbPut(token, record);
+    const list = await listProjects();
+    const found = list.find((item) => item.token === token);
+    if (!found) throw new Error("项目不在项目列表里，请刷新后重试");
+    found.name = clean;
+    await saveProjects(list);
+    return found;
+  }
+
+  // 复制项目卡：新 token + 同一 handle 的克隆记录。
+  // 两张卡指向同一目录，但 token 各自独立，删一张不影响另一张。
+  async function duplicateProject(token) {
+    const record = await idbGet(token);
+    if (!record?.handle) throw new Error("未找到项目目录授权，无法复制");
+    const list = await listProjects();
+    const src = list.find((item) => item.token === token);
+    const id = window.crypto?.randomUUID
+      ? window.crypto.randomUUID()
+      : Date.now() + "-" + Math.random().toString(36).slice(2, 12);
+    const newToken = "webdir:" + id + ":" + encodeURIComponent(record.handle.name || "project");
+    const name = (src?.name || record.name || "项目") + " 副本";
+    await idbPut(newToken, { token: newToken, name, handle: record.handle, createdAt: Date.now() });
+    list.push({ token: newToken, name, createdAt: Date.now(), lastOpened: 0 });
+    await saveProjects(list);
+    return { token: newToken, name };
+  }
+
   async function touchProject(token) {
     const list = await listProjects();
     const found = list.find((item) => item.token === token);
@@ -365,6 +399,8 @@
     listProjects,
     addProject,
     removeProject,
+    renameProject,
+    duplicateProject,
     touchProject,
     pickProjectDirectory,
     pickDirectoryDirect,

@@ -7,11 +7,11 @@
     <meta name="description" content="漫时光剧情导演台：按项目管理剧集，集中查看与修订剧本、视觉设定与分镜脚本。" />
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>剧情导演台 · 漫时光</title>
-    <link rel="icon" href="../assets/favicon.ico?v=20261127-13" sizes="any" />
-    <link rel="stylesheet" href="assets/story.css?v=20261127-13" />
+    <link rel="icon" href="../assets/favicon.ico?v=20261127-14" sizes="any" />
+    <link rel="stylesheet" href="assets/story.css?v=20261127-14" />
     <script>
       (() => {
-        const currentVersion = "20261127-13";
+        const currentVersion = "20261127-14";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -22,7 +22,7 @@
   <body>
     <div class="story" id="story">
       <header class="story-top">
-        <a class="top-back" id="backBtn" href="../studio/index.html?v=20261127-13#story" hidden>
+        <a class="top-back" id="backBtn" href="../studio/index.html?v=20261127-14#story" hidden>
           <svg class="icon" aria-hidden="true"><use href="#s-icon-back"></use></svg>
           <span id="backLabel">项目列表</span>
         </a>
@@ -35,7 +35,7 @@
             <span class="api-dot" aria-hidden="true"></span>
             <span id="apiLabel">文本 API 检查中…</span>
           </button>
-          <a class="top-btn" href="../index.html?v=20261127-13" title="返回首页">
+          <a class="top-btn" href="../index.html?v=20261127-14" title="返回首页">
             <svg class="icon" aria-hidden="true"><use href="#s-icon-home"></use></svg>
           </a>
         </div>
@@ -55,13 +55,16 @@
       <symbol id="s-icon-script" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6Z" /><path d="M14 3v5h5M9 12h7M9 16h7M9 8h3" /></symbol>
       <symbol id="s-icon-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" /></symbol>
       <symbol id="s-icon-warn" viewBox="0 0 24 24"><path d="M12 9v5M12 17h.01M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></symbol>
+      <symbol id="s-icon-edit" viewBox="0 0 24 24"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></symbol>
+      <symbol id="s-icon-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></symbol>
+      <symbol id="s-icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></symbol>
     </svg>
 
     <!-- 内置骨架：canvas/skill-templates-data.js 无 DOM、无副作用，只挂 __MS_SKILL_TEMPLATES_BUILTIN__ -->
     <script src="../canvas/skill-templates-data.js?v=20261126-5"></script>
-    <script src="assets/story-fs.js?v=20261127-13"></script>
-    <script src="assets/story-render.js?v=20261127-13"></script>
-    <script src="assets/story-gen.js?v=20261127-13"></script>
-    <script src="assets/story.js?v=20261127-13" defer></script>
+    <script src="assets/story-fs.js?v=20261127-14"></script>
+    <script src="assets/story-render.js?v=20261127-14"></script>
+    <script src="assets/story-gen.js?v=20261127-14"></script>
+    <script src="assets/story.js?v=20261127-14" defer></script>
   </body>
 </html>
