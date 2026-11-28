@@ -5,7 +5,7 @@
 > 定位：**项目/剧集管理 + 剧本专用查看**，不重实现写作——生成能力（小说→剧本、剧本→分镜、资产提取）归 `liang-drama-prompts` 等 skills 与后续「生成」批次，本域只读写文件、渲染、组织。
 
 ## 组成
-- `story/index.html`：骨架（`#storyBody`/`#backBtn`/`#topTitle`/`#storyToast`/`#apiChip`）+ 图标 sprite + 版本守卫（`20261127-2`）。脚本顺序：`canvas/skill-templates-data.js` → `story-fs.js` → `story-render.js` → `story-gen.js` → `story.js`（defer）。**顺序不能乱**：story-gen.templates() 读 `__MS_SKILL_TEMPLATES_BUILTIN__`，story.js 的 boot 检查 FS/RENDER 且流水线要用 GEN。
+- `story/index.html`：骨架（`#storyBody`/`#backBtn`/`#topTitle`/`#storyToast`/`#apiChip`）+ 图标 sprite + 版本守卫（`20261127-3`）。脚本顺序：`canvas/skill-templates-data.js` → `story-fs.js` → `story-render.js` → `story-gen.js` → `story.js`（defer）。**顺序不能乱**：story-gen.templates() 读 `__MS_SKILL_TEMPLATES_BUILTIN__`，story.js 的 boot 检查 FS/RENDER 且流水线要用 GEN。
 - `story/assets/story-fs.js`：文件层。直连共享 IndexedDB `manshiguang-canvas-bridge`/`directoryHandles`（同 game.js 先例，**不加载 web-bridge.js**，避免画布 fetch/图片 src 补丁副作用）。挂 `window.__MS_STORY_FS__`。
 - `story/assets/story-render.js`：专用解析器。挂 `window.__MS_STORY_RENDER__`：`parseScreenplay`/`speakerColors`/`countStats`/`parseH3`/`parseVisualAssets`/`parseAssetPrompts`。
 - `story/assets/story.js`：外壳路由与视图（项目卡片 → 剧集树 + 三阶段 tab）。
@@ -22,7 +22,7 @@
 - **`.panel`**：所选阶段面板 = 该阶段动作卡（`GEN_TASKS[phase]`）+ 查看区（`viewSection()` 用 `PHASE_VIEWS[phase]` 复用专用渲染器）。
 - 深链 `?project=<token>` 命中注册项目直接载入。
 
-**动作卡**：01 有「导入小说」卡（file input→写 原文.md，EP 自增新建 `nextEpName()`，>6 万字拒）+「小说转剧本」；02「资产提取（视觉设定）」「资产生图提示词」；03「剧本转分镜」。查看区 01=原文(raw)+剧本(screenplay)、02=视觉设定(visual)+生图提示词(prompts)、03=H3分镜(h3)。
+**动作卡**：01 有「导入小说」卡（**双模式**：「选择文件」file input→FileReader 读 原文.md / 「粘贴文本」textarea 直接粘正文，两模式各自保留内容，写入与门禁共用同一 text；EP 自增新建 `nextEpName()`，>6 万字拒）+「小说转剧本」；02「资产提取（视觉设定）」「资产生图提示词」；03「剧本转分镜」。查看区 01=原文(raw)+剧本(screenplay)、02=视觉设定(visual)+生图提示词(prompts)、03=H3分镜(h3)。
 **生成门禁不变**：`genCard()` 点「生成」只进预览 textarea，点「保存到本集」才 `writeText`（覆盖 confirm）；失败/`AbortController` 停止不写文件。API/骨架/回退链同下「生成」段。
 
 > 旧 M1~M3 的「项目卡片网格 / 剧集树 / 三阶段子标签 / 制作流水线+剧集浏览双 tab」已被这版单页工作台取代；`story-render.js`/`story-fs.js`/`story-gen.js` 三个能力层不变，只重写了 `story.js` 视图层与 `story.css`。

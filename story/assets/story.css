@@ -170,6 +170,14 @@ button { color: inherit; font: inherit; cursor: pointer; }
 }
 .task-file-btn { font-size: 13px; }
 .task-info { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+
+/* 导入小说：选择文件 / 粘贴文本 双模式胶囊 */
+.import-tabs { display: inline-flex; gap: 4px; margin-left: 6px; padding: 3px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-raised); vertical-align: middle; }
+.import-tab { padding: 5px 14px; border: none; border-radius: 999px; background: transparent; color: var(--muted); font: 700 12px/1 var(--font-body); }
+.import-tab:hover { color: var(--primary); }
+.import-tab.is-active { background: var(--primary); color: #fff; }
+.import-source { margin: 2px 0 10px; }
+.import-source .task-extra { margin: 0; }
 .task-extra, .task-preview {
   width: 100%; padding: 10px 14px; border-radius: var(--radius-md);
   border: 1px solid var(--border-strong); background: var(--bg-soft); color: var(--text);

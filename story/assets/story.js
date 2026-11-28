@@ -380,52 +380,90 @@
     panel.appendChild(viewSection());
   }
 
-  /* ---- 导入小说 ---- */
+  /* ---- 导入小说（选择文件 / 粘贴文本 双模式） ---- */
   function importCard() {
     const card = el("div", "task-card");
     card.appendChild(el("div", "task-head", '<svg class="icon"><use href="#s-icon-folder"></use></svg><strong>导入小说</strong>'));
+
     const row = el("div", "task-row");
     row.appendChild(el("label", "task-label", "目标集"));
     const ep = epSelectWithNew();
     row.appendChild(ep);
-    const fileBtn = el("label", "btn-ghost task-file-btn", "选择小说文件（.txt / .md）");
-    fileBtn.style.cursor = "pointer";
-    const fileInput = el("input");
-    fileInput.type = "file";
-    fileInput.accept = ".txt,.md";
-    fileInput.hidden = true;
-    fileBtn.appendChild(fileInput);
-    row.appendChild(fileBtn);
+    const tabs = el("div", "import-tabs");
+    const tabFile = el("button", "import-tab", "选择文件");
+    const tabPaste = el("button", "import-tab", "粘贴文本");
+    [tabFile, tabPaste].forEach((b) => { b.type = "button"; tabs.appendChild(b); });
+    row.appendChild(tabs);
     card.appendChild(row);
 
+    const sourceHost = el("div", "import-source");
+    card.appendChild(sourceHost);
     const info = el("p", "task-info", "未选择文件");
     card.appendChild(info);
+
+    let mode = "file";
     let picked = null;
-    fileInput.addEventListener("change", () => {
-      const file = fileInput.files && fileInput.files[0];
-      if (!file) { picked = null; info.textContent = "未选择文件"; return; }
-      const reader = new FileReader();
-      reader.onload = () => {
-        picked = { name: file.name, text: String(reader.result || "") };
-        info.textContent = `已读取 ${file.name} · ${picked.text.length.toLocaleString()} 字`;
-      };
-      reader.onerror = () => toast("读取文件失败：" + file.name, true);
-      reader.readAsText(file, "utf-8");
-    });
+    let pasteText = "";
+
+    const pasteInfo = () =>
+      pasteText.trim() ? `已粘贴 ${pasteText.length.toLocaleString()} 字` : "在下方框里直接粘贴小说正文";
+
+    function renderSource() {
+      sourceHost.replaceChildren();
+      tabFile.classList.toggle("is-active", mode === "file");
+      tabPaste.classList.toggle("is-active", mode === "paste");
+      if (mode === "file") {
+        const fileBtn = el("label", "btn-ghost task-file-btn", picked ? `已选 ${picked.name}，重新选择` : "选择小说文件（.txt / .md）");
+        fileBtn.style.cursor = "pointer";
+        const fileInput = el("input");
+        fileInput.type = "file";
+        fileInput.accept = ".txt,.md";
+        fileInput.hidden = true;
+        fileBtn.appendChild(fileInput);
+        sourceHost.appendChild(fileBtn);
+        info.textContent = picked ? `已读取 ${picked.name} · ${picked.text.length.toLocaleString()} 字` : "未选择文件";
+        fileInput.addEventListener("change", () => {
+          const file = fileInput.files && fileInput.files[0];
+          if (!file) { picked = null; info.textContent = "未选择文件"; renderSource(); return; }
+          const reader = new FileReader();
+          reader.onload = () => {
+            picked = { name: file.name, text: String(reader.result || "") };
+            renderSource();
+          };
+          reader.onerror = () => toast("读取文件失败：" + file.name, true);
+          reader.readAsText(file, "utf-8");
+        });
+      } else {
+        const box = el("textarea", "task-extra");
+        box.rows = 8;
+        box.placeholder = "直接粘贴小说正文（纯文本，上限 6 万字；换行与空行会原样写入 原文.md）";
+        box.value = pasteText;
+        box.addEventListener("input", () => {
+          pasteText = box.value;
+          info.textContent = pasteInfo();
+        });
+        sourceHost.appendChild(box);
+        info.textContent = pasteInfo();
+      }
+    }
+    tabFile.addEventListener("click", () => { mode = "file"; renderSource(); });
+    tabPaste.addEventListener("click", () => { mode = "paste"; renderSource(); });
+    renderSource();
 
     const save = el("button", "btn-primary", "写入 原文.md");
     save.type = "button";
     save.addEventListener("click", async () => {
-      if (!picked?.text.trim()) { toast("先选择并读取一个小说文件", true); return; }
+      const text = (mode === "file" ? picked?.text : pasteText) || "";
+      if (!text.trim()) { toast(mode === "file" ? "先选择并读取一个小说文件" : "先粘贴小说正文", true); return; }
       const target = ep.value;
-      if (picked.text.length > 60000) {
+      if (text.length > 60000) {
         toast("原文超过 6 万字：建议按剧情分段拆成多集 原文.md 再逐集转剧本，单次生成放不下。", true);
         return;
       }
       const exists = state.episodes.some((x) => x.name === target && x.files.has("原文.md"));
       if (exists && !window.confirm(`${target}/原文.md 已存在，覆盖？`)) return;
       try {
-        await FS.writeText(state.token, `剧集/${target}/原文.md`, picked.text);
+        await FS.writeText(state.token, `剧集/${target}/原文.md`, text);
         await ensureEpisode(target);
         await rescanEpisodeFiles(target);
         toast(`已写入 剧集/${target}/原文.md`);
