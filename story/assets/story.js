@@ -5,7 +5,7 @@
   // 顶栏 = 项目下拉 + 刷新/删除；其下 = 01/02/03 阶段 tab（大卡）；右侧/下方 = 所选阶段功能面板。
   // 阶段：01 剧本创作（导入小说 + 小说转剧本 + 剧本渲染） 02 资产提炼（视觉设定 + 生图提示词）
   // 03 分镜制作（剧本转分镜 + H3 工作台）。生成复用画布文本 API 配置与 SKILL 骨架（story-gen.js），
-  // 结果先进预览、确认「保存到本集」才写盘——对应 skills「确认卡先于成稿」门禁。
+  // 结果先进预览、确认「保存到本集」才写盘——门禁由导演台自身承担（skills 确认卡仅 H3分镜/视觉资产有，单次 API 调用弹不了卡）。
   // 一个授权目录 = 一部剧（方案①），文件约定不变。失败一律中文报错，不静默、不放假数据。
 
   const FS = window.__MS_STORY_FS__;
@@ -965,7 +965,7 @@
     card.appendChild(actions);
 
     const preview = el("textarea", "task-preview");
-    preview.placeholder = "生成结果先在这里预览——确认（可直接编辑）后点「保存到本集」才写盘。对应 skills「确认卡先于成稿」的门禁。";
+    preview.placeholder = "生成结果先在这里预览——确认（可直接编辑）后点「保存到本集」才写盘。";
     preview.rows = 10;
     card.appendChild(preview);
 
