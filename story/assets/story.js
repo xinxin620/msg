@@ -361,45 +361,67 @@
       return stats;
     }
     try {
-      const root = await FS.listDirDetail(token, "剧集");
+      const root = await FS.listDir(token, "剧集");
       const eps = root.dirs.filter((d) => /^EP\d+/i.test(d.name));
       stats.epCount = eps.length;
-      for (const ep of eps) {
-        const listed = await FS.listDirDetail(token, "剧集/" + ep.name);
-        const names = new Set(listed.files.map((f) => f.name));
-        if (names.has("剧本.md")) stats.scriptDone += 1;
-        if (names.has("H3分镜.md")) stats.boardDone += 1;
-        listed.files.forEach((f) => { if (f.lastModified > stats.lastModified) stats.lastModified = f.lastModified; });
-      }
+      // 各集并行扫；每集只对已知产出文件取时间戳，不对整目录逐文件 getFile。
+      await Promise.all(eps.map(async (ep) => {
+        try {
+          const listed = await FS.listDirDetail(token, "剧集/" + ep.name, EP_FILE_NAMES);
+          const names = new Set(listed.files.map((f) => f.name));
+          if (names.has("剧本.md")) stats.scriptDone += 1;
+          if (names.has("H3分镜.md")) stats.boardDone += 1;
+          listed.files.forEach((f) => { if (f.lastModified > stats.lastModified) stats.lastModified = f.lastModified; });
+        } catch (_) { /* 单集读失败只少计一集，不废整卡统计 */ }
+      }));
     } catch (error) {
       stats.error = error?.message || String(error);
     }
     return stats;
   }
 
+  // 扫描整体超时兜底：IndexedDB 偶发被其他 frame 占锁时 open 不回调，
+  // 光靠 try/catch 拦不住挂起的 Promise，卡片会永远停在「统计中…」。
+  function withTimeout(promise, ms) {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        window.setTimeout(() => reject(new Error("统计超时，点「刷新」重试")), ms);
+      }),
+    ]);
+  }
+
   async function fillProjectStats(project, card) {
-    let stats = projectStats.get(project.token);
-    if (!stats) {
-      stats = await scanProjectStats(project.token);
-      projectStats.set(project.token, stats);
+    const statsHost = card.querySelector(".pc-stats");
+    try {
+      let stats = projectStats.get(project.token);
+      if (!stats) {
+        stats = await withTimeout(scanProjectStats(project.token), 8000);
+        projectStats.set(project.token, stats);
+      }
+      // 卡片可能已被新一轮 renderDesk 替换，别往旧节点上写。
+      if (!card.isConnected || !statsHost.isConnected) return;
+      const n = stats.epCount;
+      const pct = n ? Math.round((stats.scriptDone / n) * 100) : 0;
+      const badges = stats.noAuth
+        ? '<span class="pc-badge is-warn">授权待确认</span>'
+        : stats.error
+          ? `<span class="pc-badge is-warn" title="${escapeHtml(stats.error)}">读取失败</span>`
+          : `<span class="pc-badge">EP ${n}</span><span class="pc-badge">剧本 ${stats.scriptDone}/${n || 0}</span><span class="pc-badge">分镜 ${stats.boardDone}/${n || 0}</span>`;
+      const bar = n && !stats.noAuth && !stats.error
+        ? `<div class="pc-bar" title="剧本完成度 ${pct}%"><i style="width:${pct}%"></i></div>`
+        : "";
+      const meta =
+        `<div class="pc-meta"><span>打开 ${fmtStamp(project.lastOpened)}</span>` +
+        `<span>修改 ${fmtStamp(stats.lastModified)}</span></div>`;
+      statsHost.outerHTML = `<div class="pc-stats">${badges}</div>` + bar + meta;
+      card.title = `创建 ${fmtStamp(project.createdAt)} · 点按打开`;
+    } catch (error) {
+      // 统计层任何意外都不能让卡片永远停在「统计中…」。
+      if (card.isConnected && statsHost.isConnected) {
+        statsHost.innerHTML = `<span class="pc-badge is-warn" title="${escapeHtml(error?.message || error)}">统计失败</span>`;
+      }
     }
-    // 卡片可能已被新一轮 renderDesk 替换，别往旧节点上写。
-    if (!card.isConnected) return;
-    const n = stats.epCount;
-    const pct = n ? Math.round((stats.scriptDone / n) * 100) : 0;
-    const badges = stats.noAuth
-      ? '<span class="pc-badge is-warn">授权待确认</span>'
-      : stats.error
-        ? `<span class="pc-badge is-warn" title="${escapeHtml(stats.error)}">读取失败</span>`
-        : `<span class="pc-badge">EP ${n}</span><span class="pc-badge">剧本 ${stats.scriptDone}/${n || 0}</span><span class="pc-badge">分镜 ${stats.boardDone}/${n || 0}</span>`;
-    const bar = n && !stats.noAuth && !stats.error
-      ? `<div class="pc-bar" title="剧本完成度 ${pct}%"><i style="width:${pct}%"></i></div>`
-      : "";
-    const meta =
-      `<div class="pc-meta"><span>打开 ${fmtStamp(project.lastOpened)}</span>` +
-      `<span>修改 ${fmtStamp(stats.lastModified)}</span></div>`;
-    card.querySelector(".pc-stats").outerHTML = `<div class="pc-stats">${badges}</div>` + bar + meta;
-    card.title = `创建 ${fmtStamp(project.createdAt)} · 点按打开`;
   }
 
   async function addProject() {

@@ -355,8 +355,10 @@
     return { dirs, files };
   }
 
-  // 列目录并带文件时间戳/大小（项目卡统计用：一次遍历拿全，避免逐文件 getFile）。
-  async function listDirDetail(token, relPath) {
+  // 列目录并带文件时间戳/大小（项目卡统计用）。传 onlyNames（数组/集合）时，
+  // 只对名单内文件 getFile() 取时间戳——大目录逐文件 getFile 会明显拖慢扫描。
+  async function listDirDetail(token, relPath, onlyNames) {
+    const wanted = onlyNames ? new Set(onlyNames) : null;
     const root = await rootHandle(token);
     const segments = splitRel(relPath);
     const dir = segments.length ? await dirHandle(root, segments) : root;
@@ -369,11 +371,13 @@
       }
       const dot = name.lastIndexOf(".");
       const item = { name, ext: dot > 0 ? name.slice(dot).toLowerCase() : "", lastModified: 0, size: 0 };
-      try {
-        const file = await handle.getFile();
-        item.lastModified = file.lastModified || 0;
-        item.size = file.size || 0;
-      } catch (_) { /* 单文件读属性失败不影响其余 */ }
+      if (!wanted || wanted.has(name)) {
+        try {
+          const file = await handle.getFile();
+          item.lastModified = file.lastModified || 0;
+          item.size = file.size || 0;
+        } catch (_) { /* 单文件读属性失败不影响其余 */ }
+      }
       files.push(item);
     }
     const sorter = (a, b) => a.name.localeCompare(b.name, "zh-CN");
