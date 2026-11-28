@@ -786,23 +786,17 @@
       refreshPreview();
     });
 
-    function clearPreview() { splitHost.replaceChildren(); syncSaveLabel(); }
+    function clearPreview() { splitHost.replaceChildren(); }
 
-    // 一有正文就自动出拆分预览，不用先点「写入」；无正文/关拆分则清空。
-    function refreshPreview() {
-      if (splitOn && currentText().trim()) renderPreview();
-      else clearPreview();
-    }
+    // 拆分预览不再自动出现：改由「按章拆分预览」按钮点开。
+    // 选完文件/粘贴/切 tab 只收起旧预览（避免内容变了还挂着过期行）。
+    function refreshPreview() { clearPreview(); }
     let previewTimer = 0;
     const refreshPreviewSoon = () => {
       window.clearTimeout(previewTimer);
       previewTimer = window.setTimeout(refreshPreview, 250);
     };
-    const syncSaveLabel = () => {
-      save.textContent = splitOn ? "按章拆分预览" : "写入 原文.md";
-      // 预览已显示（选完文件自动出）时按钮多余；取消/无正文收起预览后才出现。
-      save.hidden = splitOn && splitHost.childElementCount > 0;
-    };
+    const syncSaveLabel = () => { save.textContent = splitOn ? "按章拆分预览" : "写入 原文.md"; };
 
     // 拆分预览：每章一行（目标集/标题/字数），过长章标红；确认后逐集写入。
     // 单章/无标题不再拦截：整篇按 1 集写入（无标题时提示可关掉开关手动选目标集）。
@@ -832,7 +826,6 @@
       cancel.addEventListener("click", clearPreview);
       actions.append(confirmBtn, cancel);
       splitHost.appendChild(actions);
-      syncSaveLabel();
     }
 
     async function writeSegments(segs, start, confirmBtn) {
