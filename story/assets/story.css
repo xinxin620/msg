@@ -201,6 +201,13 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .task-row .combo { min-width: 150px; }
 .task-file-btn { font-size: 13px; }
 .task-info { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+/* 输出上限数字框：与卡内 combo 同尺寸 */
+.task-maxtok {
+  width: 110px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); font: 500 13px/1.4 var(--font-latin);
+}
+.task-maxtok:hover, .task-maxtok:focus { border-color: var(--secondary); outline: none; }
+.task-hint { font-size: 12px; color: var(--muted); }
 
 /* 导入小说：选择文件 / 粘贴文本 双模式胶囊 */
 .import-tabs { display: inline-flex; gap: 4px; margin-left: 6px; padding: 3px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-raised); vertical-align: middle; }

@@ -25,6 +25,9 @@
     { id: "board", num: "03", label: "分镜制作", desc: "H3 分镜工作台" },
   ];
 
+  // 单次输出上限默认值：网关不传 max_tokens 时常见只给 1~4K，整集剧本必被截断。
+  const GEN_MAX_TOKENS_DEFAULT = 32000;
+
   const GEN_TASKS = {
     script: [
       { label: "小说转剧本", input: "原文.md", output: "剧本.md", template: "builtin-screenplay" },
@@ -952,16 +955,32 @@
     extra.rows = 2;
     card.appendChild(extra);
 
+    const row3 = el("div", "task-row");
+    row3.appendChild(el("label", "task-label", "输出上限"));
+    const maxTok = el("input", "task-maxtok");
+    maxTok.type = "number";
+    maxTok.min = "1024";
+    maxTok.step = "1024";
+    maxTok.value = String(GEN_MAX_TOKENS_DEFAULT);
+    maxTok.title = "max_tokens：模型单次最多输出多少 token。推理模型的思考也算在这里，太小会把成稿拦腰截断";
+    row3.appendChild(maxTok);
+    row3.appendChild(el("span", "task-hint", "token（调小省钱，调大防截断）"));
+    card.appendChild(row3);
+
     const actions = el("div", "task-actions");
     const runBtn = el("button", "btn-primary", "生成");
     runBtn.type = "button";
+    const contBtn = el("button", "btn-ghost", "续写");
+    contBtn.type = "button";
+    contBtn.hidden = true;
+    contBtn.title = "接着预览里最后一句往下写，追加进预览（输出被截断时用）";
     const stopBtn = el("button", "btn-ghost", "停止");
     stopBtn.type = "button";
     stopBtn.hidden = true;
     const saveBtn = el("button", "btn-ghost", "保存到本集");
     saveBtn.type = "button";
     saveBtn.disabled = true;
-    actions.append(runBtn, stopBtn, saveBtn);
+    actions.append(runBtn, contBtn, stopBtn, saveBtn);
     card.appendChild(actions);
 
     const preview = el("textarea", "task-preview");
@@ -988,23 +1007,24 @@
     }
     refreshInputOptions();
 
-    runBtn.addEventListener("click", async () => {
-      if (!GEN) { toast("生成层未加载", true); return; }
-      if (!state.token || !state.activeEp) { toast("先选择项目与本集", true); return; }
+    // 收集本次生成的上下文（system/user/maxTokens），供「续写」复用同一输入接着生成。
+    async function buildContext() {
+      if (!GEN) { toast("生成层未加载", true); return null; }
+      if (!state.token || !state.activeEp) { toast("先选择项目与本集", true); return null; }
       const info = GEN.previewConfig();
-      if (!info.ready) { toast("文本 API 未就绪：" + (info.missing[0] || ""), true); return; }
-      if (!inputSel.value) { toast("没有可用输入文件", true); return; }
+      if (!info.ready) { toast("文本 API 未就绪：" + (info.missing[0] || ""), true); return null; }
+      if (!inputSel.value) { toast("没有可用输入文件", true); return null; }
       let inputText;
       try {
         inputText = (await FS.readText(state.token, `剧集/${state.activeEp}/${inputSel.value}`)).text;
       } catch (error) {
         toast("读取输入失败：" + (error?.message || error), true);
-        return;
+        return null;
       }
-      if (!inputText.trim()) { toast("输入文件是空的", true); return; }
+      if (!inputText.trim()) { toast("输入文件是空的", true); return null; }
       if (inputText.length > 40000) {
         toast(`输入 ${inputText.length.toLocaleString()} 字过长：单次生成放不下，请先拆分（如按场次切 原文.md）。`, true);
-        return;
+        return null;
       }
       let refText = "";
       if (refSel && refSel.value && refSel.value !== inputSel.value) {
@@ -1013,7 +1033,7 @@
         } catch (_) { refText = ""; }
       }
       const tpl = GEN.templateById(tplSel.value);
-      if (!tpl) { toast("骨架模板缺失", true); return; }
+      if (!tpl) { toast("骨架模板缺失", true); return null; }
 
       const userParts = [];
       if (extra.value.trim()) userParts.push("【补充要求】\n" + extra.value.trim());
@@ -1021,15 +1041,38 @@
       if (refText.trim()) userParts.push(`【参考：${state.activeEp}/${refSel.value}】\n${refText}`);
       userParts.push("请按骨架格式输出完整成稿，只输出成稿正文本身。");
 
+      const maxTokens = Math.max(1024, Number(maxTok.value) || GEN_MAX_TOKENS_DEFAULT);
+      return { system: tpl.content, user: userParts.join("\n\n"), maxTokens, model: info.model };
+    }
+
+    // mode="fresh" 整篇重写替换预览；mode="resume" 以现有预览为前文接着写并追加。
+    async function runGen(mode) {
+      const ctx = await buildContext();
+      if (!ctx) return;
+      let user = ctx.user;
+      if (mode === "resume") {
+        const tail = preview.value.trim();
+        if (!tail) { toast("预览是空的，无法续写", true); return; }
+        user = ctx.user + "\n\n【已成稿前文（勿重复，从最后一句之后接着写，保持格式与编号连续）】\n"
+          + tail + "\n\n请从中断处继续输出成稿正文，只输出续写部分。";
+      }
       controller = new AbortController();
       runBtn.disabled = true;
+      contBtn.disabled = true;
       stopBtn.hidden = false;
-      note.textContent = `正在生成（${info.model || ""}）… 输入 ${inputText.length.toLocaleString()} 字`;
+      note.textContent = `正在${mode === "resume" ? "续写" : "生成"}（${ctx.model || ""}，上限 ${ctx.maxTokens.toLocaleString()} token）…`;
       try {
-        const result = await GEN.generate({ system: tpl.content, user: userParts.join("\n\n"), signal: controller.signal });
-        preview.value = result.content;
+        const result = await GEN.generate({ system: ctx.system, user, maxTokens: ctx.maxTokens, signal: controller.signal });
+        if (mode === "resume") preview.value = preview.value.trimEnd() + "\n" + result.content;
+        else preview.value = result.content;
         saveBtn.disabled = false;
-        note.textContent = `生成完成（${result.model}）——检查/编辑后点「保存到本集」`;
+        contBtn.hidden = false;
+        if (result.finishReason === "length") {
+          note.textContent = `输出已达 ${ctx.maxTokens.toLocaleString()} token 上限被截断——点「续写」接着写，或调大上限后重新生成。`;
+          toast("输出被截断（到 token 上限），点「续写」接着生成", true);
+        } else {
+          note.textContent = `生成完成（${result.model}）——检查/编辑后点「保存到本集」`;
+        }
       } catch (error) {
         if (error?.name === "AbortError") note.textContent = "已停止，未写入任何内容。";
         else {
@@ -1039,9 +1082,13 @@
       } finally {
         controller = null;
         runBtn.disabled = false;
+        contBtn.disabled = false;
         stopBtn.hidden = true;
       }
-    });
+    }
+
+    runBtn.addEventListener("click", () => runGen("fresh"));
+    contBtn.addEventListener("click", () => runGen("resume"));
 
     stopBtn.addEventListener("click", () => { if (controller) controller.abort(); });
 

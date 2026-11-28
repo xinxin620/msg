@@ -110,7 +110,9 @@
   }
 
   // 单次生成：system = skill 骨架，user = 输入正文 + 用户补充。返回纯文本。
-  async function generate({ system, user, temperature = 0.7, signal } = {}) {
+  // maxTokens 必须显式给：不传时网关按自己的默认值截断（常见 1~4K token），
+  // 推理模型的思考也吃这份预算，所以整集剧本会被拦腰截停。
+  async function generate({ system, user, temperature = 0.7, maxTokens = 32000, signal } = {}) {
     const { active } = readConfig();
     const missing = describeMissing(active);
     if (missing.length) {
@@ -124,6 +126,7 @@
       model,
       stream: false,
       temperature,
+      max_tokens: Number(maxTokens) > 0 ? Number(maxTokens) : undefined,
       messages: [
         { role: "system", content: String(system || "") },
         { role: "user", content: String(user || "") },
@@ -151,14 +154,17 @@
     } catch {
       throw new Error("模型返回不是 JSON，请确认 Base URL 指向接口根地址。");
     }
-    const content =
-      payload?.choices?.[0]?.message?.content ??
-      payload?.choices?.[0]?.text ??
-      "";
+    const choice = payload?.choices?.[0] || {};
+    const content = choice?.message?.content ?? choice?.text ?? "";
     if (!String(content).trim()) {
       throw new Error("模型返回空内容，请检查输入或换一个文本模型重试。");
     }
-    return { content: String(content), model, profileName: active.name || active.id };
+    return {
+      content: String(content),
+      model,
+      profileName: active.name || active.id,
+      finishReason: choice.finish_reason || "",
+    };
   }
 
   // 骨架列表：内置来自 skill-templates-data.js（story 页直接加载该文件），
