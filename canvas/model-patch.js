@@ -93,6 +93,14 @@
       });
   }
 
+  // 图片卡「模型名」框（同 text/video/voice 的 textModel）：第三方出图默认模型。
+  // 仅当它在已勾选集合里才算数，否则交回 lastPicked/家族/首个勾选兜底。
+  function activeImageModel() {
+    const profile = activeProfile();
+    if (!profile || profile.builtin) return "";
+    return String(profile.imageModel || "").trim();
+  }
+
   function clearStaleChoices(models) {
     const allowed = new Set(models);
     let changed = false;
@@ -116,12 +124,14 @@
     });
   }
 
-  function chosenModelFor(models) {
-    if (state.lastPicked && models.includes(state.lastPicked)) {
-      return state.lastPicked;
-    }
+  function chosenModelFor(models, family) {
+    // 出图「显示什么就发什么」的唯一判定：节点在出图下拉点过的 lastPicked →
+    // 图片卡「模型名」框 imageModel → 本请求家族上次选的 → 两家族上次选的。
+    // 标签（patchTrigger/buildList）与 fetch 改写实发都必须走这里，别再各写一份优先级。
+    const imageModel = activeImageModel();
+    const familyChoice = family ? state.choice[family] : "";
     return (
-      [state.choice.gpt, state.choice.banana].find(
+      [state.lastPicked, imageModel, familyChoice, state.choice.gpt, state.choice.banana].find(
         (model) => model && models.includes(model),
       ) || ""
     );
@@ -597,11 +607,9 @@
       // data.model 仍是 bundle 默认（banana 家族）：只按请求家族取 choice 会
       // 把用户没选过的默认家族旧模型（如 nano-banana-fast）发出去，与标签不符。
       // 一律优先 lastPicked，保证「显示什么就发什么」。
-      const familyChoice = state.choice[family];
+      // 与节点标签同一判定（chosenModelFor），保证「显示什么就发什么」
       const chosen =
-        [state.lastPicked, familyChoice, state.choice.gpt, state.choice.banana].find(
-          (model) => model && selectedModels.includes(model),
-        ) ||
+        chosenModelFor(selectedModels, family) ||
         selectedModels.find((model) => familyOf(model) === family) ||
         selectedModels[0];
       if (!chosen) {

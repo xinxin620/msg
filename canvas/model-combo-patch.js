@@ -13,6 +13,8 @@
     { sel: 'input[data-ms-text-field="textModel"]', patch: "__MS_TEXT_API_PATCH__", idAttr: "data-text-id" },
     { sel: 'input[data-ms-video-field="videoModel"]', patch: "__MS_VIDEO_API_PATCH__", idAttr: "data-video-id" },
     { sel: 'input[data-ms-voice-field="voiceModel"]', patch: "__MS_VOICE_API_PATCH__", idAttr: "data-voice-id" },
+    // 图片 API 卡用 data-ms-field + data-profile-id（与上面三个不同命名）
+    { sel: 'input[data-ms-field="imageModel"]', patch: "__MS_API_PROFILES_PATCH__", idAttr: "data-profile-id" },
   ];
 
   let panel = null;

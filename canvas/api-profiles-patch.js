@@ -163,6 +163,7 @@
             ? BUILTIN_APPLY_URL
             : "",
       builtin,
+      imageModel: typeof value.imageModel === "string" ? value.imageModel.trim() : "",
       modelCatalog: uniqueStringList(value.modelCatalog),
       selectedModels: uniqueStringList(value.selectedModels),
       modelsFetchedAt: Number.isFinite(Number(value.modelsFetchedAt))
@@ -1818,6 +1819,9 @@
     const snapshot = captureModelScroll(section);
     section.innerHTML = renderModelSection(profile);
     restoreModelScroll(snapshot);
+    // 卡片整块重渲染会换掉模型名输入框：面板开着则收（旧引用已脱离文档），
+    // 且新框由 model-combo 的 MutationObserver 重新增强。
+    window.__MS_MODEL_COMBO__?.sync?.();
   }
 
   function syncModelSelectionUi(profileId) {
@@ -1947,6 +1951,8 @@
         !profile.modelsFetchedAt || sourceChanged
           ? imageModelCandidates(models)
           : retained;
+      // 模型名框里的值若已不在新列表，清空交回勾选兜底（同 text-api-patch）
+      if (profile.imageModel && !models.includes(profile.imageModel)) profile.imageModel = "";
       profile.modelsFetchedAt = Date.now();
       profile.modelsBaseUrl = base;
       profile.modelsError = "";
@@ -2062,6 +2068,14 @@
             <span class="ms-api-card__label">接口地址（Base URL）</span>
             <input class="ms-api-card__input" data-ms-field="baseUrl" value="${escapeHtml(profile.baseUrl)}" placeholder="${escapeHtml(defaultBaseUrl || "https://example.com/v1")}" />
           </label>
+          ${
+            profile.builtin
+              ? ""
+              : `<label class="ms-api-card__field">
+            <span class="ms-api-card__label">模型名（出图默认，需在该卡勾选才生效）</span>
+            <input class="ms-api-card__input" data-ms-field="imageModel" value="${escapeHtml(profile.imageModel || "")}" placeholder="例如 nano-banana / gpt-image-1" />
+          </label>`
+          }
           <div class="ms-api-card__hint ms-api-card__field--wide">
             ${
               profile.builtin
@@ -2223,6 +2237,7 @@
         baseUrl: "",
         applyUrl: "",
         builtin: false,
+        imageModel: "",
         modelCatalog: [],
         selectedModels: [],
         modelsFetchedAt: 0,
@@ -2330,7 +2345,7 @@
     const found = profileCardFor(field);
     if (!found) return;
     const key = field.dataset.msField;
-    if (!["name", "apiKey", "baseUrl", "applyUrl"].includes(key)) return;
+    if (!["name", "apiKey", "baseUrl", "applyUrl", "imageModel"].includes(key)) return;
     found.profile[key] = field.value;
     if (key === "name") {
       const nameElement = found.card.querySelector(".ms-api-card__name");
@@ -2378,6 +2393,22 @@
     syncModelSelectionUi(found.profile.id);
     settleModelScroll(checkbox);
   }
+
+  // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
+  // 图片卡没有独立全局对象，挂这个供共享下拉组件读取候选。
+  window.__MS_API_PROFILES_PATCH__ = {
+    version: "20261128-1",
+    modelChoices: (id) => {
+      const profile = profileState?.profiles.find((item) => item.id === id);
+      if (!profile) return { all: [], selected: [] };
+      return {
+        all: listableModels(profile),
+        selected: profile.selectedModels.filter((model) =>
+          new Set(listableModels(profile)).has(model),
+        ),
+      };
+    },
+  };
 
   function init() {
     installStyles();
