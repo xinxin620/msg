@@ -127,10 +127,9 @@
         row.setAttribute("role", "option");
         row.setAttribute("aria-selected", it.value === value ? "true" : "false");
         if (it.title) row.title = it.title;
-        row.innerHTML =
-          '<span class="co-check"><svg class="icon" aria-hidden="true"><use href="#s-icon-check"></use></svg></span>' +
-          '<span class="co-label"></span>';
-        row.querySelector(".co-label").textContent = it.label;
+        const labelSpan = el("span", "co-label");
+        labelSpan.textContent = it.label;
+        row.appendChild(labelSpan);
         row.addEventListener("click", () => { setValue(it.value); api.setOpen(false); });
         list.appendChild(row);
       });

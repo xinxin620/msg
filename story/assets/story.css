@@ -129,27 +129,24 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .combo.is-disabled .combo-btn { opacity: 0.45; cursor: not-allowed; }
 /* 面板 fixed：逃出 .story-body 的 overflow 裁剪，随 control 被 renderDesk 移除自动回收 */
 .combo-list {
-  position: fixed; z-index: 60; min-width: 180px; max-height: 280px; overflow: auto;
-  padding: 6px; border: 1px solid var(--border); border-radius: 14px;
-  background: var(--surface); box-shadow: var(--shadow-lg);
-  display: flex; flex-direction: column; gap: 0; animation: comboPop 0.14s ease;
+  position: fixed; z-index: 60; min-width: 180px; max-height: 320px; overflow: auto;
+  padding: 8px; border: 1px solid var(--border); border-radius: 14px;
+  background: var(--bg-soft); box-shadow: var(--shadow-lg);
+  display: flex; flex-direction: column; gap: 6px; animation: comboPop 0.14s ease;
 }
 .combo-list[hidden] { display: none; }
 @keyframes comboPop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+/* 选项=独立描边小卡（同工作台左栏 rail 项观感） */
 .combo-opt {
   display: flex; align-items: center; gap: 8px; width: 100%;
-  padding: 9px 10px; border: none; border-radius: 9px; background: transparent;
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface);
   color: var(--text-soft); font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
-/* 选项间细分隔线（首项无），一眼区分各项目；悬停项及其下一项隐去顶线，高亮块不被切 */
-.combo-opt + .combo-opt { border-top: 1px solid var(--border); }
-.combo-opt:hover { background: var(--surface-raised); color: var(--text); border-top-color: transparent; }
-.combo-opt:hover + .combo-opt, .combo-opt.is-active { border-top-color: transparent; }
-.combo-opt .co-check { flex: 0 0 auto; width: 16px; display: grid; place-items: center; color: var(--secondary); opacity: 0; }
-.combo-opt .co-check .icon { width: 15px; height: 15px; }
+.combo-opt:hover { border-color: var(--secondary); color: var(--text); }
+.combo-opt.is-active { border-color: var(--secondary); background: rgba(124, 92, 255, 0.08); color: var(--primary); }
 .combo-opt .co-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.combo-opt.is-active { color: var(--primary); }
-.combo-opt.is-active .co-check { opacity: 1; }
 /* 顶栏项目下拉：更宽、软底 */
 .desk-bar .combo { min-width: 240px; }
 .desk-bar .combo-btn { background: var(--bg-soft); }
