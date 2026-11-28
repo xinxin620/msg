@@ -392,6 +392,34 @@
     return { dirs, files };
   }
 
+  // 递归删除目录（删本集用）。优先 removeEntry(recursive)，
+  // 引擎不支持时手动下钻删干净再删自身；失败抛中文，不静默。
+  async function removeTree(token, relPath) {
+    const root = await rootHandle(token, "readwrite");
+    const segments = splitRel(relPath);
+    if (!segments.length) throw new Error("路径为空，拒绝删除项目根目录");
+    const name = segments[segments.length - 1];
+    const parents = segments.slice(0, -1);
+    const parent = parents.length ? await dirHandle(root, parents) : root;
+    try {
+      await parent.removeEntry(name, { recursive: true });
+      return;
+    } catch (error) {
+      if (error?.name !== "TypeError") throw friendlyError(error, relPath);
+    }
+    const dir = await parent.getDirectoryHandle(name);
+    async function drain(d) {
+      const kids = [];
+      for await (const entry of d.entries()) kids.push(entry);
+      for (const [childName, handle] of kids) {
+        if (handle.kind === "directory") await drain(handle);
+        else await d.removeEntry(childName);
+      }
+    }
+    await drain(dir);
+    await parent.removeEntry(name);
+  }
+
   // 只查权限不弹窗（requestPermission 会弹系统框；选项目页自动扫描只扫已授权的）。
   async function hasPermission(token) {
     const record = await idbGet(token);
@@ -421,5 +449,6 @@
     listDir,
     listDirDetail,
     hasPermission,
+    removeTree,
   };
 })();

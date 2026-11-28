@@ -655,6 +655,36 @@
     const ep = currentEpisode();
     const counts = EP_FILE_NAMES.filter((name) => ep?.files.has(name)).length;
     row.appendChild(el("span", "ep-count", ep ? `${counts}/${EP_FILE_NAMES.length} 个文件` : ""));
+
+    // 删除本集：真删磁盘目录（剧集/EPxxx），不可恢复，故二次确认并写清后果。
+    const delEp = el("button", "btn-ghost db-btn db-del-ep", '<svg class="icon" aria-hidden="true"><use href="#s-icon-trash"></use></svg>删除本集');
+    delEp.type = "button";
+    delEp.hidden = !ep;
+    delEp.addEventListener("click", async () => {
+      const target = currentEpisode();
+      if (!target) return;
+      const ok = window.confirm(
+        `删除 ${target.name}？\n\n这会永久删除磁盘上「剧集/${target.name}/」整个文件夹` +
+        `（${counts} 个文件：原文/剧本/视觉设定/提示词/分镜），无法恢复。\n\n` +
+        "只想留别的集就直接删这一个；删完 EP 号会空出来，下次导入仍从最大号往后排。",
+      );
+      if (!ok) return;
+      delEp.disabled = true;
+      try {
+        await FS.removeTree(state.token, `剧集/${target.name}`);
+        await scanEpisodes();
+        if (!state.episodes.length) state.activeEp = "";
+        else if (!state.episodes.some((x) => x.name === state.activeEp)) {
+          state.activeEp = state.episodes[state.episodes.length - 1].name;
+        }
+        toast(`已删除 ${target.name}（本地文件夹一并删除）`);
+        renderDesk();
+      } catch (error) {
+        toast("删除失败：" + (error?.message || error), true);
+        delEp.disabled = false;
+      }
+    });
+    row.appendChild(delEp);
     body.appendChild(row);
   }
 
