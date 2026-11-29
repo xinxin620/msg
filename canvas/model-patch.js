@@ -871,13 +871,15 @@
 
   function enhanceYunwuDropdown(dropdown) {
     if (!modelSelectOf(dropdown)) return;
+    // 隐藏原生 4 预设（与第三方同法）；点行时仍程序化 click 它们定端点，隐藏不影响。
+    // 必须在签名早退**之前**加类：queueRender 每轮会先全局剥 .ms-model-native（切回云雾时
+    // 清 grsai 残留），签名没变就早退的话预设会闪回可见——实测踩过。
+    nativeItems(dropdown).forEach((item) => item.classList.add("ms-model-native"));
     const models = yunwuCatalogModels();
     const signature = ["yunwu", models.join(","), yunwuImageModel()].join("|");
     if (dropdown.getAttribute("data-ms-model-signature") === signature) return;
     dropdown.setAttribute("data-ms-model-signature", signature);
     dropdown.querySelector("[data-ms-model-list]")?.remove();
-    // 隐藏原生 4 预设（与第三方同法）；点行时仍程序化 click 它们定端点，隐藏不影响
-    nativeItems(dropdown).forEach((item) => item.classList.add("ms-model-native"));
     dropdown.appendChild(buildYunwuList(dropdown));
   }
 
