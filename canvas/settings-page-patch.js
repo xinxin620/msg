@@ -128,7 +128,8 @@
       }
       #${BAR_ID} button:hover { transform: translateY(-1px); box-shadow: 0 16px 28px #372b2133; }
       #${BAR_ID} button:disabled { opacity: .6; cursor: default; transform: none; }
-      #${BAR_ID} .ms-sp-reopen {
+      #${BAR_ID} .ms-sp-reopen,
+      #${BAR_ID} .ms-sp-back {
         background: var(--float-bg, #fff); color: var(--text-primary, #3a3027);
         border-color: var(--panel-border-strong, #8f7c6840); box-shadow: none;
       }
@@ -283,6 +284,7 @@
         '<button type="button" role="tab" data-tab="' + tab.id + '">' + tab.label + "</button>",
       ).join("") +
       "</span>" +
+      '<button type="button" class="ms-sp-back" hidden>返回</button>' +
       '<button type="button" class="ms-sp-reopen">重新打开设置</button>' +
       '<button type="button" class="ms-sp-apply">应用到画布</button>' +
       "</span>";
@@ -293,6 +295,20 @@
     bar.querySelector(".ms-sp-apply").addEventListener("click", (event) => {
       applyToCanvas(event.currentTarget);
     });
+    // 嵌入工作台时才有「返回」：外壳记住进入设置前的工作区，settings-back 切回去。
+    const backBtn = bar.querySelector(".ms-sp-back");
+    if (window.self !== window.top) {
+      backBtn.hidden = false;
+      backBtn.title = "返回进入设置前的工作区";
+      backBtn.addEventListener("click", () => {
+        try {
+          window.parent.postMessage(
+            { source: "manshiguang-canvas-settings", type: "settings-back" },
+            window.location.origin,
+          );
+        } catch (_) { /* 外壳已卸载 */ }
+      });
+    }
     document.body.appendChild(bar);
     return bar;
   }

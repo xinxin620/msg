@@ -1452,6 +1452,12 @@
     window.open("../canvas/settings.html", "_blank", "noopener");
   });
 
+  // 设置页改文本 API 配置/模型时写 localStorage，storage 事件广播到其它 frame：
+  // story iframe 只隐藏不销毁，切回来不会重跑 renderDesk，靠这个让徽标实时反映生效配置。
+  window.addEventListener("storage", (event) => {
+    if (event.key === "manshiguang:canvas-text-api-profiles") refreshApiChip();
+  });
+
   async function boot() {
     if (!FS || !RENDER) {
       body.replaceChildren(el("div", "wrap", '<div class="pc-empty"><strong>导演台脚本未加载</strong>请通过本地静态服务器（start.bat）打开本页。</div>'));
