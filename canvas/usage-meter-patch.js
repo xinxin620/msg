@@ -22,22 +22,33 @@
 
   // host 关键字 + 模型名「包含」匹配，模型名取最长命中。
   // 来源标注：bundle=画布内置写死；截图=用户提供的控制台页面。
+  // 价目表：host 关键字 + 模型名。默认 prefix:false＝**只精确匹配**（目录名一一对应，绝不猜价）；
+  // prefix:true 只给「同一模型按尺寸换名」的云雾预设用（如 gemini-3.1-flash-image → …-preview-4k）。
   const DEFAULT_PRICES = [
-    // 云雾 openlux：bundle 预设 label 写死（仅这 4 个有价）
-    { host: "openlux", model: "gemini-3-pro-image-preview", unit: 0.16, label: "元/张", source: "云雾预设" },
-    { host: "openlux", model: "gemini-3.1-flash-image", unit: 0.082, label: "元/张", source: "云雾预设" },
-    { host: "openlux", model: "gpt-image-2.5-sunburst-c", unit: 0.15, label: "元/张", source: "云雾预设" },
-    { host: "openlux", model: "gpt-image-2-c", unit: 0.11, label: "元/次", source: "云雾预设" },
-    // Grsai 控制台「每次调用」可见部分
+    // 云雾 openlux：bundle 预设 label 写死（尺寸会换名，故 prefix）
+    { host: "openlux", model: "gemini-3-pro-image-preview", unit: 0.16, label: "元/张", source: "云雾预设", prefix: true },
+    { host: "openlux", model: "gemini-3.1-flash-image", unit: 0.082, label: "元/张", source: "云雾预设", prefix: true },
+    { host: "openlux", model: "gpt-image-2.5-sunburst-c", unit: 0.15, label: "元/张", source: "云雾预设", prefix: true },
+    { host: "openlux", model: "gpt-image-2-c", unit: 0.11, label: "元/次", source: "云雾预设", prefix: true },
+    // Grsai 控制台「每次调用」（用户截图，19 个模型中可见 18 个）
+    { host: "grsai", model: "gpt-image-2.6", unit: 0.03, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "gpt-image-2.6-sunburst", unit: 0.12, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "gpt-image-2.6-flare", unit: 0.1, label: "元/次", source: "Grsai 控制台" },
-    { host: "grsai", model: "gpt-image-2.6", unit: 0.03, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "gpt-image-2.5", unit: 0.03, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "gpt-image-2.5-sunburst", unit: 0.12, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "gpt-image-2.5-flare", unit: 0.1, label: "元/次", source: "Grsai 控制台" },
-    { host: "grsai", model: "gpt-image-2.5", unit: 0.03, label: "元/次", source: "Grsai 控制台" },
-    { host: "grsai", model: "gpt-image-2-vip", unit: 0.1, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "gpt-image-2", unit: 0.03, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "gpt-image-2-vip", unit: 0.1, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "nano-banana-2.1", unit: 0.06, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "nano-banana-pro", unit: 0.09, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "nano-banana-2", unit: 0.06, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "nano-banana-2-lite", unit: 0.022, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "nano-banana-fast", unit: 0.022, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "nano-banana-2-cl", unit: 0.3, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "nano-banana-pro-cl", unit: 0.5, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "nano-banana-2-2k-cl", unit: 0.45, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "nano-banana-2-4k-cl", unit: 0.65, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "nano-banana-pro-4k-vip", unit: 0.9, label: "元/次", source: "Grsai 控制台" },
   ];
 
   const escapeHtml = (value) =>
@@ -74,6 +85,7 @@
       unit,
       label: String(value.label || "元/次").trim() || "元/次",
       source: String(value.source || "自定义"),
+      prefix: Boolean(value.prefix),
     };
   }
 
@@ -92,14 +104,17 @@
     } catch { /* 存不下只影响价目表持久化，不影响计数 */ }
   }
 
-  // host 命中 + 模型名最长包含命中；返回命中条目（供 UI 显示「按哪条计的」）
+  // host 命中 + 模型名匹配。默认**精确相等**（目录名一一对应，避免 nano-banana-2-2k-cl
+  // 被 nano-banana-2 抢走）；只有 prefix:true 的条目允许前缀命中（云雾预设按尺寸换名，
+  // 如 gemini-3.1-flash-image 命中 gemini-3.1-flash-image-preview-4k），多条命中取最长名。
   function matchPrice(host, model, prices) {
     const h = String(host || "");
     const name = String(model || "");
     let best = null;
     prices.forEach((entry) => {
       if (entry.host && !h.includes(entry.host)) return;
-      if (!name.includes(entry.model)) return;
+      const hit = name === entry.model || (entry.prefix && name.startsWith(entry.model));
+      if (!hit) return;
       if (!best || entry.model.length > best.model.length) best = entry;
     });
     return best;
