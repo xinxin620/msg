@@ -15,10 +15,17 @@
   }
 
   function getModels(profile) {
+    // 优先宿主补丁 menuModels（该卡全部已拉取文本模型，口径=接管筛选 isTextModel）；
+    // 兜底：catalog 全量过语音/图片名单（宿主补丁未就绪时），再退已勾选。
+    try {
+      const all = window.__MS_TEXT_API_PATCH__?.menuModels?.();
+      if (Array.isArray(all) && all.length) return all;
+    } catch { /* 走兜底 */ }
     const catalog = Array.isArray(profile?.modelCatalog) ? profile.modelCatalog : [];
     const selected = Array.isArray(profile?.selectedModels) ? profile.selectedModels : [];
     const re = /tts|text-to-speech|speech|voice|audio[-_.]?(?:gen|synthesis)|t2a|cosyvoice|sambert|volctts|minimax[-_.]?tts|eleven|fish[-_.]?speech|chat[-_.]?tts|doubao[-_.]?speech|paraformer|whisper|transcri|ocr|embedding|rerank|moderation|realtime|safety/i;
-    return selected.filter((m) => catalog.includes(m) && !re.test(m));
+    const fromCatalog = catalog.filter((m) => !re.test(m));
+    return fromCatalog.length ? fromCatalog : selected.filter((m) => catalog.includes(m) && !re.test(m));
   }
 
   function persistModel(model) {
@@ -38,8 +45,14 @@
   }
 
   function currentModel(profile, models) {
+    // 与改写 buildRewrite 同一优先级：textModel 显式值 > 首个已勾选 > 空（=不接管，
+    // 走 bundle 默认，此时标签必须还原原生名，绝不能显示 catalog[0] 造成显示≠实发）。
     const configured = String(profile?.textModel || "").trim();
-    return models.includes(configured) ? configured : models[0];
+    if (configured) return configured;
+    const catalog = Array.isArray(profile?.modelCatalog) ? profile.modelCatalog : [];
+    const selected = (Array.isArray(profile?.selectedModels) ? profile.selectedModels : [])
+      .filter((m) => catalog.includes(m) && models.includes(m));
+    return selected[0] || "";
   }
 
   // 当前启用的文本 API 地址：与模型列表同源（先读存储里的启用配置），
@@ -393,7 +406,13 @@
     if (!select) return;
 
     const chosen = currentModel(profile, models);
-    setTriggerLabel(select, chosen);
+    if (chosen) setTriggerLabel(select, chosen);
+    else {
+      // 不接管（无显式模型名、无勾选）＝走 bundle 默认，标签必须还原原生名，
+      // 残留上一次的模型名就是显示≠实发。
+      const span = triggerSpan(select);
+      if (span?.dataset.msTextNativeLabel) span.textContent = span.dataset.msTextNativeLabel;
+    }
 
     const dropdown = select.querySelector(".action-panel__dropdown--model");
     if (dropdown) fillDropdown(select, dropdown, models, chosen);

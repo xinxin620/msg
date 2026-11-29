@@ -717,12 +717,22 @@
     });
   }
 
+  // 下拉候选＝该卡全部已拉取视频模型（宿主 menuModels），未拉到列表退回已勾选。
+  // 点选时宿主 selectModel 自动补勾选，保证接管改写认得它（显示=实发）。
+  function menuVideoModels(profile) {
+    try {
+      const all = window.__MS_VIDEO_API_PATCH__?.menuModels?.();
+      if (Array.isArray(all) && all.length) return all;
+    } catch (_) {}
+    return selectedVideoModels(profile);
+  }
+
   function currentModelMenuSignature() {
     const profile = activeVideoProfile();
     const node = getSelectedVideoNode();
     return [
       profile && profile.id || "",
-      selectedVideoModels(profile).join(","),
+      menuVideoModels(profile).join(","),
       node && node.data && node.data.videoModelId || "",
     ].join("|");
   }
@@ -757,7 +767,7 @@
 
   function buildModelMenu() {
     const profile = activeVideoProfile();
-    const models = selectedVideoModels(profile);
+    const models = menuVideoModels(profile);
     const node = getSelectedVideoNode();
     const chosen = node && node.data && node.data.videoModelId || "";
     const menu = document.createElement("div");
@@ -766,7 +776,7 @@
     const header = document.createElement("div");
     header.className = CARD_CLASS + "__menu-header";
     header.textContent = profile
-      ? `${profile.name || "视频 API"} · 已勾选 ${models.length} 个模型`
+      ? `${profile.name || "视频 API"} · ${models.length} 个模型（点选自动勾选）`
       : "视频 API 设置未就绪";
     menu.appendChild(header);
 
@@ -796,6 +806,8 @@
             return;
           }
           try {
+            // 先补勾选（接管改写只认勾选集合），再写节点模型字段
+            window.__MS_VIDEO_API_PATCH__?.selectModel?.(model);
             st.updateNodeData(node.id, { videoModelId: model });
             localStorage.setItem("ms_video_model", model);
             closeModelMenu();
@@ -810,7 +822,7 @@
       const empty = document.createElement("div");
       empty.className = CARD_CLASS + "__menu-empty";
       empty.textContent = profile
-        ? "当前视频 API 还没有勾选模型，请到设置里勾选。"
+        ? "当前视频 API 还没有拉到模型列表，请到设置里拉取全部模型。"
         : "请先完成视频 API 来源设置。";
       menu.appendChild(empty);
       const settings = document.createElement("button");

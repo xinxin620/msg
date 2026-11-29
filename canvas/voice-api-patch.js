@@ -1577,6 +1577,27 @@
       activate();
       return voiceActive;
     },
+    // 语音节点下拉候选：该卡已拉取的全部语音模型；没拉到列表退回已勾选。
+    menuModels: () => {
+      const profile = activeVoiceProfile();
+      if (!profile) return [];
+      const all = profile.modelCatalog.filter(isVoiceModel);
+      return all.length ? all : selectedVoiceModels(profile);
+    },
+    // 节点下拉点选时自动补勾选：pickVoiceModel 只认勾选集合，不勾的话「显示=实发」会破。
+    selectModel: (model) => {
+      const value = String(model || "").trim();
+      const profile = activeVoiceProfile();
+      if (!value || !profile || !isVoiceModel(value) || !profile.modelCatalog.includes(value)) return false;
+      const selected = new Set(uniqueStringList(profile.selectedModels));
+      selected.add(value);
+      profile.selectedModels = profile.modelCatalog.filter(
+        (m) => isVoiceModel(m) && selected.has(m),
+      );
+      saveVoiceState();
+      refreshModelUi(profile);
+      return true;
+    },
     close: deactivate,
     refresh: publishActiveVoice,
     // 节点标签显示用：bundle 默认 audioModelId（speech-2.8-hd）不在勾选集合时，

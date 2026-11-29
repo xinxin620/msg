@@ -1348,6 +1348,27 @@
       return videoActive;
     },
     close: deactivate,
+    // 视频节点下拉候选：该卡已拉取的全部视频模型；没拉到列表退回已勾选。
+    menuModels: () => {
+      const profile = activeVideoProfile();
+      if (!profile) return [];
+      const all = profile.modelCatalog.filter(isVideoModel);
+      return all.length ? all : selectedVideoModels(profile);
+    },
+    // 节点下拉点选时自动补勾选：接管只认勾选集合，不勾的话「显示什么就发什么」会破。
+    selectModel: (model) => {
+      const value = String(model || "").trim();
+      const profile = activeVideoProfile();
+      if (!value || !profile || !isVideoModel(value) || !profile.modelCatalog.includes(value)) return false;
+      const selected = new Set(uniqueStringList(profile.selectedModels));
+      selected.add(value);
+      profile.selectedModels = profile.modelCatalog.filter(
+        (m) => isVideoModel(m) && selected.has(m),
+      );
+      saveVideoState();
+      refreshModelUi(profile);
+      return true;
+    },
   };
 
   function init() {

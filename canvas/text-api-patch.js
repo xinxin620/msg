@@ -833,13 +833,14 @@
         ? init.headers.get("Accept") || ""
         : String(init?.headers?.Accept || "");
     if (/text\/event-stream/i.test(accept)) return null;
-    // 勾选集合决定哪些模型名可以直送第三方：节点原本选中的模型若已勾选就沿用，
-    // 否则退到「模型名」输入框，再退到第一个勾选项。
+    // 勾选集合决定哪些模型名可以直送第三方。文本节点**没有**逐节点模型字段
+    // （下拉选择写的是全局 textModel），payload.model 恒为 bundle 默认名、不是用户选择，
+    // 所以显式 textModel 优先，其余情况才沿用节点名/首个勾选项——保证下拉标签「显示=实发」。
     let nextModel = "";
-    if (selected.length) {
+    if (model) nextModel = model;
+    else if (selected.length) {
       const requested = String(payload.model || "");
       if (selected.includes(requested)) nextModel = requested;
-      else if (selected.includes(model)) nextModel = model;
       else if (!profile.builtin) nextModel = selected[0];
     }
     if (!nextModel && model) nextModel = model;
@@ -1052,14 +1053,29 @@
     },
     close: deactivate,
     // 文本节点弹框选择模型时写入当前启用的文本配置，保证请求真正使用该模型。
+    // 同时自动补勾选：接管改写只认勾选集合内的模型名，不勾的话「显示什么就发什么」会破。
     setModel: (model) => {
       const value = String(model || "").trim();
       const profile = activeTextProfile();
       if (!value || !profile) return false;
+      if (isTextModel(value) && profile.modelCatalog.includes(value)) {
+        const selected = new Set(uniqueStringList(profile.selectedModels));
+        selected.add(value);
+        profile.selectedModels = profile.modelCatalog.filter(
+          (m) => isTextModel(m) && selected.has(m),
+        );
+      }
       profile.textModel = value;
       saveTextState();
       refreshModelUi(profile);
       return true;
+    },
+    // 文本节点下拉候选：该卡已拉取的全部文本模型（不再只列已勾选）；没拉到列表退回勾选。
+    menuModels: () => {
+      const profile = activeTextProfile();
+      if (!profile) return [];
+      const all = profile.modelCatalog.filter(isTextModel);
+      return all.length ? all : selectedTextModels(profile);
     },
     // 文本节点弹框标题用：当前启用文本配置的生效 Base URL（内置云雾留空时回落默认地址）。
     activeBaseUrl: () => {

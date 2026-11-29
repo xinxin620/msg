@@ -794,12 +794,22 @@
     });
   }
 
+  // 下拉候选＝该卡全部已拉取语音模型（宿主 menuModels），未拉到列表退回已勾选。
+  // 点选时宿主 selectModel 自动补勾选，pickVoiceModel 才认得它（显示=实发）。
+  function menuVoiceModels(profile) {
+    try {
+      const all = window.__MS_VOICE_API_PATCH__?.menuModels?.();
+      if (Array.isArray(all) && all.length) return all;
+    } catch (_) {}
+    return selectedVoiceModels(profile);
+  }
+
   function currentModelMenuSignature() {
     const profile = activeVoiceProfile();
     const node = getSelectedAudioNode();
     return [
       profile && profile.id || "",
-      selectedVoiceModels(profile).join(","),
+      menuVoiceModels(profile).join(","),
       displayModel(node),
     ].join("|");
   }
@@ -834,7 +844,7 @@
 
   function buildModelMenu() {
     const profile = activeVoiceProfile();
-    const models = selectedVoiceModels(profile);
+    const models = menuVoiceModels(profile);
     const node = getSelectedAudioNode();
     const chosen = displayModel(node);
     const menu = document.createElement("div");
@@ -843,7 +853,7 @@
     const header = document.createElement("div");
     header.className = CARD_CLASS + "__menu-header";
     header.textContent = profile
-      ? `${profile.name || "语音 API"} · 已勾选 ${models.length} 个模型`
+      ? `${profile.name || "语音 API"} · ${models.length} 个模型（点选自动勾选）`
       : "语音 API 设置未就绪";
     menu.appendChild(header);
 
@@ -873,6 +883,8 @@
             return;
           }
           try {
+            // 先补勾选（pickVoiceModel 只认勾选集合），再写节点模型字段
+            window.__MS_VOICE_API_PATCH__?.selectModel?.(model);
             st.updateNodeData(node.id, { audioModelId: model });
             closeModelMenu();
             refreshCard();
@@ -886,7 +898,7 @@
       const empty = document.createElement("div");
       empty.className = CARD_CLASS + "__menu-empty";
       empty.textContent = profile
-        ? "当前语音 API 还没有勾选模型，请到设置里勾选。"
+        ? "当前语音 API 还没有拉到模型列表，请到设置里拉取全部模型。"
         : "请先完成语音 API 来源设置。";
       menu.appendChild(empty);
       const settings = document.createElement("button");
