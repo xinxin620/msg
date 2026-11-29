@@ -790,10 +790,10 @@
   }
 
   /* ---------- 云雾节点下拉：注入「全部模型」段 ----------
-     原生 4 预设（香蕉pro/香蕉2/gpt2.5/gpt2）保留可见＝按内置映射出图（尺寸感知）；
-     下面追加该卡已拉取的全部图片模型，点选＝点同家族预设（定端点）+ 写云雾卡「模型名」框
-     （定模型），复用 rewriteYunwuImage 就地改写，与设置页框同一字段。
-     点原生预设则清空框（回到跟随内置映射），语义可预期。 */
+     与第三方一致**隐藏原生 4 预设**，只列该卡已拉取的全部图片模型；
+     点选＝点同家族预设（定端点，隐藏不影响 click）+ 写云雾卡「模型名」框（定模型），
+     复用 rewriteYunwuImage 就地改写，与设置页框同一字段。
+     常驻「跟随内置预设映射」行＝清框回内置映射（尺寸感知），是唯一的回退入口。 */
 
   function yunwuCatalogModels() {
     try {
@@ -814,7 +814,7 @@
 
     const header = document.createElement("div");
     header.className = "ms-model-list__header";
-    header.textContent = box ? `已指定模型：${box}` : "全部模型（点选后按此模型出图）";
+    header.textContent = box ? `已指定模型 · ${box}` : "云雾模型（点选后按此模型出图）";
     wrap.appendChild(header);
 
     const items = nativeItems(dropdown);
@@ -843,23 +843,22 @@
       wrap.appendChild(button);
     }
 
-    if (box) {
-      const clear = document.createElement("button");
-      clear.type = "button";
-      clear.className = "action-panel__dropdown-item ms-model-item";
-      clear.innerHTML = '<div class="action-panel__model-info"><span class="name"></span></div>';
-      clear.querySelector(".name").textContent = "跟随内置预设映射";
-      clear.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        window.__MS_API_PROFILES_PATCH__?.setImageModel?.(VENDOR_ID, "");
-        window.setTimeout(() => {
-          patchTrigger();
-          queueRender();
-        }, 0);
-      });
-      wrap.appendChild(clear);
-    }
+    // 常驻回退行：预设已隐藏，这是回到「按内置预设+尺寸映射」的唯一入口
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = `action-panel__dropdown-item ms-model-item${box ? "" : " active"}`;
+    clear.innerHTML = `<svg class="ms-model-item__icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="8.6" cy="8.6" r="1.6"></circle><path d="M20.4 15.4 15 10 5.6 20.4"></path></svg><div class="action-panel__model-info"><span class="name"></span></div>`;
+    clear.querySelector(".name").textContent = "跟随内置预设映射（按尺寸自动选）";
+    clear.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      window.__MS_API_PROFILES_PATCH__?.setImageModel?.(VENDOR_ID, "");
+      window.setTimeout(() => {
+        patchTrigger();
+        queueRender();
+      }, 0);
+    });
+    wrap.appendChild(clear);
 
     if (!models.length) {
       const note = document.createElement("div");
@@ -877,7 +876,8 @@
     if (dropdown.getAttribute("data-ms-model-signature") === signature) return;
     dropdown.setAttribute("data-ms-model-signature", signature);
     dropdown.querySelector("[data-ms-model-list]")?.remove();
-    // 云雾不隐藏原生 4 预设，只在下方追加全部模型段
+    // 隐藏原生 4 预设（与第三方同法）；点行时仍程序化 click 它们定端点，隐藏不影响
+    nativeItems(dropdown).forEach((item) => item.classList.add("ms-model-native"));
     dropdown.appendChild(buildYunwuList(dropdown));
   }
 
