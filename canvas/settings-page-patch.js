@@ -320,22 +320,39 @@
       return;
     }
     trimSections();
+    tryFocusSection();
   }
 
   // 工作台转发的「定位某分区」请求（剧情导演台点顶栏文本 API 徽标）：
-  // 先切到 API设置 顶栏分区（从 SKILL 分区让位），再开文本 API tab。
-  // 文本补丁可能尚未加载（设置 frame 刚建），短轮询兜时序，最多 ~3s。
+  // 冷启动时 React 弹窗与侧栏要几秒才挂出来，原先固定 15×200ms 重试会中途放弃
+  // （表现为「分区确实选中了，但页面没滚到目标」）。改为记下待定位项，交给
+  // sync()（MutationObserver + 800ms 轮询）继续尝试，直到分区补丁 open() 成功
+  // ——open() 内部会把启用配置卡滚进视野；或用户切走顶栏分区时作废。
+  // 节流 400ms：open() 失败会 showStatus 改 DOM，不节流会和 observer 形成热循环。
+  let pendingFocus = "";
+  let focusTriedAt = 0;
+
   function focusSection(section) {
     if (section !== "text-api") return;
     if (topTab !== "api") selectTopTab("api");
-    let tries = 0;
-    const attempt = () => {
-      const patch = window.__MS_TEXT_API_PATCH__;
-      if (patch && typeof patch.open === "function" && patch.open()) return;
-      if (++tries >= 15) return;
-      window.setTimeout(attempt, 200);
-    };
-    attempt();
+    pendingFocus = section;
+    focusTriedAt = 0;
+    tryFocusSection();
+  }
+
+  function tryFocusSection() {
+    if (!pendingFocus || topTab !== "api") {
+      pendingFocus = "";
+      return false;
+    }
+    if (Date.now() - focusTriedAt < 400) return false;
+    focusTriedAt = Date.now();
+    const patch = window.__MS_TEXT_API_PATCH__;
+    if (patch && typeof patch.open === "function" && patch.open()) {
+      pendingFocus = "";
+      return true;
+    }
+    return false;
   }
 
   window.addEventListener("message", (event) => {

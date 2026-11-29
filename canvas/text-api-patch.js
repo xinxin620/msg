@@ -576,7 +576,17 @@
     if (section.parentElement !== body || body.lastElementChild !== section) body.appendChild(section);
     textState.profiles.forEach((profile) => applyStatusToDom(profile.id));
   }
-  function activate() {
+  // 跳转定位（导演台点顶栏 API 徽标 → 设置页）：分区打开后把「已启用」配置卡滚进视野，
+  // 侧栏项同样滚一下；口径同画布 api-profiles 的 scrollIntoView。
+  function revealTarget(body) {
+    window.requestAnimationFrame(() => {
+      tabButton?.scrollIntoView({ block: "nearest" });
+      const card = body.querySelector(".ms-text-api-card.is-active");
+      if (card) card.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+  }
+
+  function activate(reveal) {
     const body = settingsBody();
     if (!body || !textState) return;
     if (!mountTabButton()) {
@@ -591,6 +601,7 @@
     renderSection(true);
     body.classList.add(VIEW_CLASS);
     body.scrollTop = 0;
+    if (reveal) revealTarget(body);
   }
 
   function deactivate() {
@@ -1036,7 +1047,7 @@
       };
     },
     open: () => {
-      activate();
+      activate(true);
       return textActive;
     },
     close: deactivate,
