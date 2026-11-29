@@ -730,6 +730,15 @@
     return items.find((item) => /香蕉\s*pro|nano-banana-pro/i.test(labelOf(item))) || items[0];
   }
 
+  // 节点下拉模型名后追加价目表单价（如「（0.12元/次）」）。价目表没有的返回裸名，不猜价。
+  function withPrice(base, model) {
+    try {
+      return String(model || "") + (window.__MS_USAGE__?.priceLabel?.(base, model) || "");
+    } catch {
+      return String(model || "");
+    }
+  }
+
   function buildList(dropdown, base) {
     const models = selectedModelsForActiveProfile();
     const chosenModel = chosenModelFor(models);
@@ -752,7 +761,7 @@
       button.type = "button";
       button.className = `action-panel__dropdown-item ms-model-item${isActive ? " active" : ""}`;
       button.innerHTML = `<svg class="ms-model-item__icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="8.6" cy="8.6" r="1.6"></circle><path d="M20.4 15.4 15 10 5.6 20.4"></path></svg><div class="action-panel__model-info"><span class="name"></span></div>`;
-      button.querySelector(".name").textContent = model;
+      button.querySelector(".name").textContent = withPrice(base, model);
       button.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -823,7 +832,7 @@
       button.type = "button";
       button.className = `action-panel__dropdown-item ms-model-item${model === box ? " active" : ""}`;
       button.innerHTML = `<svg class="ms-model-item__icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="8.6" cy="8.6" r="1.6"></circle><path d="M20.4 15.4 15 10 5.6 20.4"></path></svg><div class="action-panel__model-info"><span class="name"></span></div>`;
-      button.querySelector(".name").textContent = model;
+      button.querySelector(".name").textContent = withPrice(activeBase(), model);
       button.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();

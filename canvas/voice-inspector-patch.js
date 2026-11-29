@@ -865,7 +865,8 @@
         item.title = model;
         const name = document.createElement("span");
         name.className = CARD_CLASS + "__menu-name";
-        name.textContent = model;
+        // 价目表有价就追加「（0.1元/次）」，没有则裸名（不猜价）
+        name.textContent = model + (window.__MS_USAGE__?.priceLabel?.(profile?.baseUrl || "", model) || "");
         item.appendChild(name);
         if (model === chosen) {
           const badge = document.createElement("span");

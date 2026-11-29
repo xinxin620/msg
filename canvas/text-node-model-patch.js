@@ -154,6 +154,16 @@
     });
   }
 
+  // 下拉列表项在模型名后追加价目表单价；价目表没有就显示裸名（不猜价）。
+  // 只加列表项、不加触发器 span——patchTrigger 等靠 textContent===模型名 比对，加价会破判定。
+  function priceSuffix(model) {
+    try {
+      return String(window.__MS_USAGE__?.priceLabel?.(activeBaseUrl(), model) || "");
+    } catch {
+      return "";
+    }
+  }
+
   function buildItem(model, isActive, onPick) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -173,7 +183,7 @@
     info.className = "action-panel__model-info";
     const name = document.createElement("span");
     name.className = "name";
-    name.textContent = model;
+    name.textContent = model + priceSuffix(model);
     info.appendChild(name);
 
     btn.append(svg, info);

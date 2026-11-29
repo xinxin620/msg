@@ -105,6 +105,22 @@
     return best;
   }
 
+  function hostFrom(value) {
+    const s = String(value || "");
+    try {
+      return new URL(s).host;
+    } catch {
+      return s;
+    }
+  }
+
+  // 各节点下拉在模型名后追加价格用：传完整 URL 或 host 都行，命中返回「（0.12元/次）」，否则空串。
+  // 价目表没有的模型返回空串——显示裸名，不猜价。
+  function priceLabel(urlOrHost, model) {
+    const hit = matchPrice(hostFrom(urlOrHost), model, readPrices());
+    return hit ? `（${hit.unit}${hit.label}）` : "";
+  }
+
   /* ---------- 计数 ---------- */
 
   function record(domain, host, model, ok) {
@@ -464,10 +480,11 @@
   sync();
 
   window.__MS_USAGE__ = {
-    version: "20261129-2",
+    version: "20261129-3",
     read: () => readJson(KEY) || {},
     aggregate,
     prices: readPrices,
     matchPrice,
+    priceLabel,
   };
 })();

@@ -765,6 +765,15 @@
     if (row) row.setAttribute("aria-expanded", "false");
   }
 
+  // 下拉项模型名后追加价目表单价（价目表没有则裸名，不猜价）；host 取启用卡 baseUrl
+  function priceSuffix(profile, model) {
+    try {
+      return String(window.__MS_USAGE__?.priceLabel?.(profile?.baseUrl || "", model) || "");
+    } catch {
+      return "";
+    }
+  }
+
   function buildModelMenu() {
     const profile = activeVideoProfile();
     const models = menuVideoModels(profile);
@@ -788,7 +797,7 @@
         item.title = model;
         const name = document.createElement("span");
         name.className = CARD_CLASS + "__menu-name";
-        name.textContent = model;
+        name.textContent = model + priceSuffix(profile, model);
         item.appendChild(name);
         if (model === chosen) {
           const badge = document.createElement("span");
