@@ -789,6 +789,116 @@
     dropdown.appendChild(buildList(dropdown, base));
   }
 
+  /* ---------- 云雾节点下拉：注入「全部模型」段 ----------
+     原生 4 预设（香蕉pro/香蕉2/gpt2.5/gpt2）保留可见＝按内置映射出图（尺寸感知）；
+     下面追加该卡已拉取的全部图片模型，点选＝点同家族预设（定端点）+ 写云雾卡「模型名」框
+     （定模型），复用 rewriteYunwuImage 就地改写，与设置页框同一字段。
+     点原生预设则清空框（回到跟随内置映射），语义可预期。 */
+
+  function yunwuCatalogModels() {
+    try {
+      const choices = window.__MS_API_PROFILES_PATCH__?.modelChoices?.(VENDOR_ID);
+      if (choices?.all?.length) return choices.all;
+    } catch { /* 走兜底 */ }
+    const profile = activeProfile();
+    if (!profile?.builtin || !Array.isArray(profile.modelCatalog)) return [];
+    return profile.modelCatalog;
+  }
+
+  function buildYunwuList(dropdown) {
+    const models = yunwuCatalogModels();
+    const box = yunwuImageModel();
+    const wrap = document.createElement("div");
+    wrap.className = "ms-model-list";
+    wrap.setAttribute("data-ms-model-list", "1");
+
+    const header = document.createElement("div");
+    header.className = "ms-model-list__header";
+    header.textContent = box ? `已指定模型：${box}` : "全部模型（点选后按此模型出图）";
+    wrap.appendChild(header);
+
+    const items = nativeItems(dropdown);
+    for (const model of models) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `action-panel__dropdown-item ms-model-item${model === box ? " active" : ""}`;
+      button.innerHTML = `<svg class="ms-model-item__icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="8.6" cy="8.6" r="1.6"></circle><path d="M20.4 15.4 15 10 5.6 20.4"></path></svg><div class="action-panel__model-info"><span class="name"></span></div>`;
+      button.querySelector(".name").textContent = model;
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        // 先点同家族原生预设定端点（家族不符会被跨家族守卫挡掉），再写框定模型。
+        // 合成点击期间挂 suppress，防「点预设清框」捕获监听把它当用户显式清框。
+        const preset = presetOfFamily(items, familyOf(model));
+        if (preset) {
+          suppressPresetClear = true;
+          try { preset.click(); } finally { suppressPresetClear = false; }
+        }
+        window.__MS_API_PROFILES_PATCH__?.setImageModel?.(VENDOR_ID, model);
+        window.setTimeout(() => {
+          patchTrigger();
+          queueRender();
+        }, 0);
+      });
+      wrap.appendChild(button);
+    }
+
+    if (box) {
+      const clear = document.createElement("button");
+      clear.type = "button";
+      clear.className = "action-panel__dropdown-item ms-model-item";
+      clear.innerHTML = '<div class="action-panel__model-info"><span class="name"></span></div>';
+      clear.querySelector(".name").textContent = "跟随内置预设映射";
+      clear.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        window.__MS_API_PROFILES_PATCH__?.setImageModel?.(VENDOR_ID, "");
+        window.setTimeout(() => {
+          patchTrigger();
+          queueRender();
+        }, 0);
+      });
+      wrap.appendChild(clear);
+    }
+
+    if (!models.length) {
+      const note = document.createElement("div");
+      note.className = "ms-model-list__empty";
+      note.textContent = "云雾还没有模型列表。到「图片API来源设置」点「拉取全部模型」后即可在这里直接选。";
+      wrap.appendChild(note);
+    }
+    return wrap;
+  }
+
+  function enhanceYunwuDropdown(dropdown) {
+    if (!modelSelectOf(dropdown)) return;
+    const models = yunwuCatalogModels();
+    const signature = ["yunwu", models.join(","), yunwuImageModel()].join("|");
+    if (dropdown.getAttribute("data-ms-model-signature") === signature) return;
+    dropdown.setAttribute("data-ms-model-signature", signature);
+    dropdown.querySelector("[data-ms-model-list]")?.remove();
+    // 云雾不隐藏原生 4 预设，只在下方追加全部模型段
+    dropdown.appendChild(buildYunwuList(dropdown));
+  }
+
+  // 点原生预设＝显式回到内置映射：清掉云雾框（点我们注入的行不算）。
+  // 注入行内部会先 preset.click() 定端点，用 suppress 标志防这次合成点击误清框。
+  let suppressPresetClear = false;
+
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (suppressPresetClear) return;
+      if (isRemotePlatform(activeBase())) return;
+      if (!yunwuImageModel()) return;
+      const item = event.target?.closest?.(".action-panel__dropdown-item");
+      if (!item || item.closest("[data-ms-model-list]")) return;
+      if (!item.closest(".action-panel--image")) return;
+      window.__MS_API_PROFILES_PATCH__?.setImageModel?.(VENDOR_ID, "");
+    },
+    true,
+  );
+
   function restoreTriggerLabel(select) {
     const span = [...select.children].find((node) => node.tagName === "SPAN");
     if (!span) return;
@@ -861,10 +971,11 @@
       state.renderQueued = false;
       const base = activeBase();
       if (!isRemotePlatform(base)) {
-        document.querySelectorAll("[data-ms-model-list]").forEach((node) => node.remove());
         document.querySelectorAll(".ms-model-native").forEach((node) => node.classList.remove("ms-model-native"));
-        // 云雾：不注入第三方列表，但走 patchTrigger 处理「模型名框有值」时的标签改写（=实发），
-        // 框空时 patchTrigger 内部还原原生预设标签。
+        // 云雾：保留原生 4 预设，下方追加「全部模型」段；标签走 patchTrigger 云雾分支
+        document.querySelectorAll(".action-panel--image .action-panel__dropdown--model").forEach((dropdown) => {
+          enhanceYunwuDropdown(dropdown);
+        });
         patchTrigger();
         return;
       }

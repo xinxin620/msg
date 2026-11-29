@@ -2391,9 +2391,8 @@
   }
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
-  // 图片卡没有独立全局对象，挂这个供共享下拉组件读取候选。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261128-1",
+    version: "20261128-2",
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
       if (!profile) return { all: [], selected: [] };
@@ -2403,6 +2402,16 @@
           new Set(listableModels(profile)).has(model),
         ),
       };
+    },
+    // model-patch 云雾节点下拉用：点选模型=写该卡「模型名」框（与设置页同一字段同一落盘），
+    // 传空串＝清除接管、云雾回到内置预设映射。
+    setImageModel: (id, value) => {
+      const profile = profileState?.profiles.find((item) => item.id === id);
+      if (!profile) return false;
+      profile.imageModel = String(value || "").trim();
+      saveProfileState();
+      renderManager(false);
+      return true;
     },
   };
 
