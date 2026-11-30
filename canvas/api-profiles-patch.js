@@ -257,6 +257,13 @@
         typeof stored?.lastSavedAt === "string" ? stored.lastSavedAt : "",
       lastRestoredAt:
         typeof stored?.lastRestoredAt === "string" ? stored.lastRestoredAt : "",
+      // 本浏览器「拥有」的域：恢复过、或存过真实 Key 的域记在这里，
+      // 合并保存时只有拥有的域才覆盖文件，未拥有且此刻为空的域保留旧值。
+      // 默认空＝全新浏览器任何域都不覆盖（保护别的浏览器存好的配置）；
+      // 首次真正保存有 Key 的域时由 collectConfigDomains 自动补记。
+      seenDomains: Array.isArray(stored?.seenDomains)
+        ? stored.seenDomains.filter((k) => ["image", "text", "video", "voice"].includes(k))
+        : [],
     };
   }
 
@@ -1470,6 +1477,23 @@
     ["voice", "__MS_VOICE_API_PATCH__"],
   ];
 
+  // 域是否「有内容」＝任一配置填了真实 Key，或存在非内置卡
+  // （无密钥的本地第三方如 ollama 也算用户配过的内容，不能当空壳保留旧值）。
+  function domainHasContent(state) {
+    if (!state || !Array.isArray(state.profiles)) return false;
+    return state.profiles.some(
+      (p) => String(p?.apiKey || "").trim() || p?.builtin === false,
+    );
+  }
+
+  function markDomainSeen(domain) {
+    if (!apiStorageState) apiStorageState = readApiStorageState();
+    if (!apiStorageState.seenDomains.includes(domain)) {
+      apiStorageState.seenDomains.push(domain);
+      saveApiStorageState();
+    }
+  }
+
   function collectConfigDomains(imageState) {
     const domains = { image: imageState };
     CONFIG_DOMAIN_PATCHES.forEach(([key, globalName]) => {
@@ -1480,20 +1504,44 @@
         }
       } catch (_) { /* 域缺省 */ }
     });
+    // 此刻有真实 Key 的域＝本浏览器拥有，标记 seen（之后即使清空也覆盖文件）。
+    Object.keys(domains).forEach((key) => {
+      if (domainHasContent(domains[key])) markDomainSeen(key);
+    });
     return domains;
   }
 
-  function apiConfigFileContent() {
+  // 合并：本浏览器拥有的域用当前值；未拥有且当前为空的域保留文件旧值，
+  // 防止「没配过的浏览器一点保存就把别的浏览器存好的配置冲没」。
+  function mergeConfigDomains(current, oldDomains) {
+    const merged = {};
+    const keys = ["image", "text", "video", "voice"];
+    keys.forEach((key) => {
+      const cur = current[key];
+      const owns = (apiStorageState?.seenDomains || []).includes(key);
+      if (cur && (domainHasContent(cur) || owns)) {
+        merged[key] = cur;
+      } else if (oldDomains && oldDomains[key]) {
+        merged[key] = oldDomains[key];
+      } else if (cur) {
+        merged[key] = cur;
+      }
+    });
+    return merged;
+  }
+
+  function apiConfigFileContent(oldDomains) {
     const state = ensureProfileStateForStorage();
     if (!state) {
       throw new Error("尚未加载 API 配置，请先打开「图片API来源设置」并填写一个配置。");
     }
+    const domains = mergeConfigDomains(collectConfigDomains(state), oldDomains);
     return JSON.stringify(
       {
         version: 2,
         kind: "manshiguang-api-config",
         savedAt: new Date().toISOString(),
-        domains: collectConfigDomains(state),
+        domains,
       },
       null,
       2,
@@ -1527,7 +1575,19 @@
       renderApiStorageCard();
     }
     try {
-      const content = apiConfigFileContent();
+      // 合并保存：先尽力读旧文件，读不到/解析失败就当没有（退化成全量写当前值）。
+      let oldDomains = null;
+      try {
+        const prev = await window.electronAPI.readApiConfigFile({
+          targetDir: apiStorageState.directoryToken,
+          fileName: API_CONFIG_FILE_NAME,
+        });
+        if (prev?.content?.trim()) {
+          const parsedPrev = JSON.parse(prev.content);
+          oldDomains = parsedPrev?.domains || (parsedPrev?.state ? { image: parsedPrev.state } : null);
+        }
+      } catch (_) { /* 无旧文件或读取失败，按当前值全量写 */ }
+      const content = apiConfigFileContent(oldDomains);
       const result = await window.electronAPI.saveApiConfigFile({
         targetDir: apiStorageState.directoryToken,
         fileName: API_CONFIG_FILE_NAME,
@@ -1664,6 +1724,8 @@
           skippedDomains.push(key);
         }
       });
+      // 恢复进来的域＝本浏览器从此拥有它们，标记 seen（之后清空保存会写空、不保留旧值）。
+      restoredDomains.forEach((key) => markDomainSeen(key));
       apiStorageState.lastRestoredAt = new Date().toISOString();
       saveApiStorageState();
       renderApiStorageCard();
@@ -2439,7 +2501,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261130-2",
+    version: "20261130-3",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
