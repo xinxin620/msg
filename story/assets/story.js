@@ -34,12 +34,120 @@
     ],
     assets: [
       { label: "资产提取（视觉设定）", input: "剧本.md", output: "视觉设定.md", template: "builtin-visual-assets", skillGate: true },
-      { label: "资产生图提示词", input: "剧本.md", output: "资产生图提示词.md", template: "builtin-image-prompt", skillGate: true },
+      { label: "资产生图提示词", input: "视觉设定.md", inputFallback: "剧本.md", output: "资产生图提示词.md", template: "builtin-image-prompt", spec: "image", skillGate: true },
     ],
     board: [
       { label: "剧本转分镜", input: "剧本.md", output: "H3分镜.md", template: "builtin-h3-storyboard", reference: "视觉设定.md", skillGate: true },
     ],
   };
+
+  // 出图规格（执行 skill 的《资产生图参数确认卡》确认项）：下拉选定，直接拼进生成输入。
+  // 只在 task.spec 有值（资产生图提示词卡）时渲染。brief 进请求，label 只给界面看。
+  const SPEC_GROUPS = {
+    image: [
+      {
+        key: "platform",
+        label: "生图平台",
+        def: "any",
+        options: [
+          { value: "any", label: "通用", brief: "通用（不写平台专有语法）" },
+          { value: "jimeng", label: "即梦", brief: "即梦" },
+          { value: "gpt", label: "gpt", brief: "gpt（GPT-Image）" },
+          { value: "banana", label: "香蕉", brief: "香蕉（Nano Banana）" },
+          { value: "zimage", label: "z-image_tubo", brief: "z-image_tubo" },
+          { value: "qwen", label: "千问2.1-image", brief: "千问2.1-image" },
+          { value: "mj", label: "Midjourney v6", brief: "Midjourney v6（英文词序优先）" },
+        ],
+      },
+      {
+        key: "view",
+        label: "比例与视图",
+        def: "bytype",
+        options: [
+          {
+            value: "bytype",
+            label: "按类型默认",
+            brief: "人物 16:9 四视图（左侧半身特写占 45%、右侧正面＋90°侧面＋背面全身）；生物 16:9 三视图；地点按 B 机位组合板（主视角＋反打＋局部特写）；道具 16:9 三视图",
+          },
+          {
+            value: "quad",
+            label: "全部四视图",
+            brief: "全部资产按 16:9 四视图（左侧半身特写占 45%、右侧正面＋90°侧面＋背面全身均分剩余宽度）",
+          },
+          {
+            value: "triple",
+            label: "全部三视图",
+            brief: "全部资产按 16:9 三视图（左侧半身特写占 50%、右侧正面＋背面全身均分剩余宽度）",
+          },
+          {
+            value: "single",
+            label: "全部 9:16 单视图",
+            brief: "全部资产 9:16 单视图（人物大头或正面全身、道具单面、场景单张定调全景）",
+          },
+        ],
+      },
+      {
+        key: "style",
+        label: "画面风格",
+        def: "project",
+        options: [
+          { value: "project", label: "随视觉设定", brief: "跟随《视觉设定.md》的项目视觉方向，不另行指定" },
+          { value: "anime", label: "2D二次元", brief: "2D二次元" },
+          { value: "guofeng3d", label: "3D国风", brief: "3D国风" },
+          { value: "realcg", label: "写实CG", brief: "写实CG" },
+          { value: "cyber", label: "赛博朋克", brief: "赛博朋克" },
+          { value: "semi", label: "写实偏半写实", brief: "写实偏半写实、柔和自然光、日常向插画质感（非厚涂、非概念设计、非动漫）" },
+        ],
+      },
+      {
+        key: "density",
+        label: "细节密度",
+        def: "standard",
+        options: [
+          { value: "skeleton", label: "骨架级", brief: "骨架级（远景识别/群演，只写最小识别锚点）" },
+          { value: "standard", label: "标准级", brief: "标准级（默认，锚点＋关键材质）" },
+          { value: "lock", label: "定妆级", brief: "定妆级（主角/跨集锁脸，逐件写到材质与五金）" },
+        ],
+      },
+      {
+        key: "background",
+        label: "背景色",
+        def: "bytype",
+        options: [
+          { value: "bytype", label: "按类型默认", brief: "人物/生物/道具纯白或中灰棚拍；地点用原生场景环境" },
+          { value: "white", label: "纯白", brief: "纯白棚拍" },
+          { value: "gray", label: "中灰", brief: "中灰棚拍" },
+          { value: "green", label: "绿幕", brief: "绿幕" },
+          { value: "native", label: "原生环境", brief: "原生场景环境（不加棚拍底）" },
+        ],
+      },
+      {
+        key: "language",
+        label: "提示词语言",
+        def: "mix",
+        options: [
+          { value: "mix", label: "中英结合、中文为主", brief: "中英结合、中文为主，关键材质/风格/镜头词用英文" },
+          { value: "zh", label: "纯中文", brief: "纯中文" },
+          { value: "en", label: "纯英文", brief: "纯英文（人物/地点名用中文原名括注）" },
+        ],
+      },
+      {
+        key: "coverage",
+        label: "覆盖范围",
+        def: "all",
+        options: [
+          { value: "all", label: "全部资产", brief: "《视觉设定.md》全部资产：人物与造型、生物、地点与视图、道具与状态都要有 IMG 条目" },
+          { value: "character", label: "仅人物与造型", brief: "只写人物与造型类资产，其余类型不要出条目" },
+          { value: "creature", label: "仅生物", brief: "只写生物类资产，其余类型不要出条目" },
+          { value: "location", label: "仅地点与视图", brief: "只写地点与视图类资产，其余类型不要出条目" },
+          { value: "prop", label: "仅道具与状态", brief: "只写道具与状态类资产，其余类型不要出条目" },
+        ],
+      },
+    ],
+  };
+  const SPEC_KEY = "manshiguang:story:spec-image";
+  let specSaved = {};
+  try { specSaved = JSON.parse(localStorage.getItem(SPEC_KEY) || "{}") || {}; } catch (_) { specSaved = {}; }
 
   const PHASE_VIEWS = {
     script: [
@@ -919,6 +1027,53 @@
     return combo;
   }
 
+  /* ---- 出图规格选择器（对应 skill 的《资产生图参数确认卡》） ----
+     下拉组渲染成可换行的行；值存 localStorage（一次项目确认一次，后续沿用），
+     选定即当「已确认」，不再让单次 API 调用自己弹卡。api.read(groups) 返回要拼进请求的规格行。 */
+  function buildSpecPicker(specKey) {
+    const groups = SPEC_GROUPS[specKey] || [];
+    const picks = {};
+    const host = el("div", "task-spec");
+    host.appendChild(el("span", "task-label task-spec-title", "出图规格"));
+    const hint = el("p", "task-hint task-spec-hint", "按 skill 的确认卡提前定完规格——生成结果不再输出确认卡，直接出成稿；选档会被记住，下次打开沿用。");
+    groups.forEach((group) => {
+      const wrap = el("div", "task-spec-field");
+      wrap.appendChild(el("label", "task-label", group.label));
+      const saved = specSaved?.[specKey]?.[group.key];
+      const value = group.options.some((o) => o.value === saved) ? saved : group.def;
+      picks[group.key] = value;
+      const combo = comboSelect(group.options.map((o) => ({ value: o.value, label: o.label })));
+      combo.value = value;
+      combo.el.classList.add("task-spec-combo");
+      combo.onChange((next) => {
+        picks[group.key] = next;
+        persist();
+      });
+      wrap.appendChild(combo.el);
+      host.appendChild(wrap);
+    });
+    host.appendChild(hint);
+
+    function persist() {
+      try {
+        specSaved = specSaved || {};
+        specSaved[specKey] = { ...picks };
+        localStorage.setItem(SPEC_KEY, JSON.stringify(specSaved));
+      } catch (_) { /* 隐私模式写不进就只留本次会话 */ }
+    }
+
+    return {
+      el: host,
+      // 返回 [{ label, brief }]：brief 拼进请求，label 给界面/注释。
+      read() {
+        return groups.map((group) => {
+          const option = group.options.find((o) => o.value === picks[group.key]) || group.options[0];
+          return { label: group.label, brief: option.brief || option.label };
+        });
+      },
+    };
+  }
+
   /* ---- 生成卡（预览→保存门禁） ---- */
   function genCard(task) {
     const card = el("div", "task-card");
@@ -946,6 +1101,10 @@
     if (tplSel.hasOption(task.template)) tplSel.value = task.template;
     row2.appendChild(tplSel.el);
     card.appendChild(row2);
+
+    // 出图规格：skill 的《资产生图参数确认卡》改成下拉，选定即视为已确认，随请求带过去。
+    const specPicker = task.spec ? buildSpecPicker(task.spec) : null;
+    if (specPicker) card.appendChild(specPicker.el);
 
     const note = el("p", "task-info", "");
     card.appendChild(note);
@@ -1011,7 +1170,11 @@
 
     const preview = el("textarea", "task-preview");
     preview.placeholder = "生成结果先在这里预览——确认（可直接编辑）后点「保存到本集」才写盘。"
-      + (task.skillGate ? "对应 skills「确认卡先于成稿」的门禁（剧本 skill 无确认卡，其余三张有）。" : "");
+      + (task.skillGate
+        ? (task.spec
+          ? "出图规格已在上方下拉里确认，结果直接成稿、不再输出确认卡。"
+          : "对应 skills「确认卡先于成稿」的门禁（剧本 skill 无确认卡，其余三张有）。")
+        : "");
     preview.rows = 10;
     card.appendChild(preview);
 
@@ -1025,10 +1188,15 @@
         : [{ value: "", label: "（本集还没有文件）" }];
       inputSel.setOptions(items);
       if (refSel) refSel.setOptions(items);
+      // 首选输入优先（如生图提示词要先看《视觉设定》），缺失再退到 fallback（剧本）。
       if (task.input && inputSel.hasOption(task.input)) inputSel.value = task.input;
+      else if (task.inputFallback && inputSel.hasOption(task.inputFallback)) inputSel.value = task.inputFallback;
       if (refSel && task.reference && refSel.hasOption(task.reference)) refSel.value = task.reference;
-      note.textContent = entry && entry.files.has(task.input)
-        ? `输入 ${task.input} 就绪`
+      const usedFallback = task.inputFallback && !entry?.files.has(task.input) && entry?.files.has(task.inputFallback);
+      note.textContent = entry && entry.files.has(inputSel.value)
+        ? (usedFallback
+          ? `缺 ${task.input}，按 ${task.inputFallback} 生成（先跑「资产提取」再生成能锁定身份锚点）`
+          : `输入 ${inputSel.value} 就绪`)
         : `缺 ${task.input}——先完成上游环节（导入/转剧本/资产提取）。`;
     }
     refreshInputOptions();
@@ -1063,6 +1231,13 @@
 
       const userParts = [];
       if (extra.value.trim()) userParts.push("【补充要求】\n" + extra.value.trim());
+      if (specPicker) {
+        const lines = specPicker.read().map((item) => `- ${item.label}：${item.brief}`);
+        userParts.push(
+          "【已确认的出图规格】（创作者已在界面选定，等同确认卡已过，不要再输出确认卡、不要再询问）：\n"
+            + lines.join("\n"),
+        );
+      }
       userParts.push(`【输入：${state.activeEp}/${inputSel.value}】\n${inputText}`);
       if (refText.trim()) userParts.push(`【参考：${state.activeEp}/${refSel.value}】\n${refText}`);
       userParts.push("请按骨架格式输出完整成稿，只输出成稿正文本身。");
@@ -1211,7 +1386,7 @@
     if (kind === "screenplay") return "在上方「小说转剧本」生成，确认后可保存到本集。";
     if (kind === "h3") return "在「分镜制作」跑「剧本转分镜」，产出后自动按 H3-UNIT 渲染。";
     if (kind === "visual") return "在「资产提炼」跑「资产提取」，产出后按人物/地点/道具分组显示。";
-    if (kind === "prompts") return "「资产提炼」用图片提示词骨架跑一次，产出 IMG 项与可复制正文。";
+    if (kind === "prompts") return "「资产提炼」用「资产生图提示词」卡跑一次（输入选 视觉设定.md，规格下拉选完直接生成），产出 IMG 项与可复制正文。";
     return "把文件放进本集目录后点上方刷新。";
   }
 
