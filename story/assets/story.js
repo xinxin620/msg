@@ -56,6 +56,8 @@
           { value: "banana", label: "香蕉", brief: "香蕉（Nano Banana）" },
           { value: "zimage", label: "z-image_tubo", brief: "z-image_tubo" },
           { value: "qwen", label: "千问2.1-image", brief: "千问2.1-image" },
+          { value: "moss", label: "moss", brief: "moss" },
+          { value: "h3gen", label: "h3生图", brief: "h3生图" },
           { value: "mj", label: "Midjourney v6", brief: "Midjourney v6（英文词序优先）" },
         ],
       },
