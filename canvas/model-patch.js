@@ -821,12 +821,23 @@
     wrap.className = "ms-model-list";
     wrap.setAttribute("data-ms-model-list", "1");
 
+    const items = nativeItems(dropdown);
+    // 框值是全局的，节点预设是每节点的：家族不符时 rewriteYunwuImage 会跳过改写，
+    // 表头必须说实话，不能挂着「已指定模型」误导成全局生效（实测踩中：新节点默认香蕉家族，
+    // 框里却是 gpt 家族名，实际仍按内置映射出图）。
+    const activePreset = items.find((item) => item.classList.contains("active"));
+    const nodeFamily = activePreset ? (/gpt/i.test(labelOf(activePreset)) ? "gpt" : "banana") : "";
     const header = document.createElement("div");
     header.className = "ms-model-list__header";
-    header.textContent = box ? `已指定模型 · ${box}` : "云雾模型（点选后按此模型出图）";
+    if (box) {
+      header.textContent = !nodeFamily || familyOf(box) === nodeFamily
+        ? `已指定模型 · ${box}`
+        : `已指定 ${box}（与当前预设家族不符，本节点仍按内置映射）`;
+    } else {
+      header.textContent = "云雾模型（点选后按此模型出图）";
+    }
     wrap.appendChild(header);
 
-    const items = nativeItems(dropdown);
     for (const model of models) {
       const button = document.createElement("button");
       button.type = "button";
