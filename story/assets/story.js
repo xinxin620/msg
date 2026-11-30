@@ -11,6 +11,7 @@
   const FS = window.__MS_STORY_FS__;
   const RENDER = window.__MS_STORY_RENDER__;
   const GEN = window.__MS_STORY_GEN__;
+  const IMG = window.__MS_STORY_IMG__; // 出图层（story-img.js）：imageConfig / generateImage / resultToBlob
 
   const body = document.getElementById("storyBody");
   const topTitle = document.getElementById("topTitle");
@@ -159,6 +160,7 @@
     assets: [
       { name: "视觉设定.md", render: "visual", label: "视觉设定" },
       { name: "资产生图提示词.md", render: "prompts", label: "生图提示词" },
+      { name: "资产确认台", render: "confirm", label: "资产确认台" }, // 非文件 tab：出图 + 采用，数据源是 资产生图提示词.md 的 IMG 条目（name 仅作 tab 标识，非磁盘文件）
     ],
     board: [{ name: "H3分镜.md", render: "h3", label: "H3 分镜工作台" }],
   };
@@ -1340,7 +1342,9 @@
     if (views.length > 1) {
       const tabs = el("div", "view-tabs");
       views.forEach((v) => {
-        const exists = currentEpisode().files.has(v.name);
+        // 确认台是非文件 tab（render="confirm"），不做「缺」标记；其余按文件是否存在打「缺」。
+        const isConfirm = v.render === "confirm";
+        const exists = isConfirm ? true : currentEpisode().files.has(v.name);
         const tab = el("button", "file-tab" + (v.name === state.activeView ? " is-active" : ""));
         tab.type = "button";
         tab.innerHTML = escapeHtml(v.label) + (exists ? "" : ' <span class="missing">· 缺</span>');
@@ -1361,6 +1365,29 @@
   async function loadView(host) {
     const def = PHASE_VIEWS[state.phase].find((v) => v.name === state.activeView) || PHASE_VIEWS[state.phase][0];
     const ep = currentEpisode();
+
+    // 确认台：非文件 tab，读同集的 资产生图提示词.md 当数据源，不走「缺文件」拦截。
+    if (def.render === "confirm") {
+      if (!ep) {
+        host.replaceChildren(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。"));
+        return;
+      }
+      if (!ep.files.has("资产生图提示词.md")) {
+        host.replaceChildren(el("div", "file-note", `<strong>本集还没有 资产生图提示词.md</strong>「生图提示词」卡跑一次生成 IMG 条目后，这里就能出图与采用。`));
+        return;
+      }
+      host.replaceChildren(el("div", "file-note", "正在读取 资产生图提示词.md …"));
+      let data;
+      try {
+        data = await FS.readText(state.token, `剧集/${ep.name}/资产生图提示词.md`);
+      } catch (error) {
+        host.replaceChildren(el("div", "file-note", `<strong>读取失败</strong>${escapeHtml(error.message || error)}`));
+        return;
+      }
+      renderConfirm(host, data.text);
+      return;
+    }
+
     host.replaceChildren(el("div", "file-note", "正在读取 " + escapeHtml(def.name) + "…"));
     if (!ep?.files.has(def.name)) {
       host.replaceChildren(
@@ -1649,8 +1676,300 @@
       card.appendChild(bodyEl);
 
       if (has) head.addEventListener("click", () => card.classList.toggle("is-expanded"));
+      card.dataset.imgId = item.id; // 供确认台「编辑」跨 tab 定位并展开
       content.appendChild(card);
     });
+  }
+
+  /* ===== 资产确认台：出图 + 采用（数据源=资产生图提示词.md 的 IMG 条目） ===== */
+  // 出图走 __MS_STORY_IMG__（画布同款图片 API + grsai 提交→轮询 + CORS 回退 proxy），
+  // 结果 Blob 经 FS.writeBinary 落进 剧集/<EP>/assets/；同 ID 重生成加序号不覆盖（保留历史）。
+  const ASSETS_DIR = "assets"; // 相对本集目录，存生成/上传的图片
+  let confirmAbort = null; // 批量生成的中止器（顶部「停止」触发）
+
+  // 某 ID 已存哪些图片文件（`<id>.png`/`<id>-2.png`…），返回最新一个文件名；目录没有/读失败→空。
+  async function latestAdopted(epName, imgId) {
+    let files;
+    try {
+      files = (await FS.listDir(state.token, `剧集/${epName}/${ASSETS_DIR}`)).files.map((f) => f.name);
+    } catch (_) {
+      return "";
+    }
+    const candidates = files.filter((n) => {
+      const m = new RegExp(`^${escapeRegExp(imgId)}(-\\d+)?\\.(png|jpe?g|webp|gif)$`, "i");
+      return m.test(n);
+    });
+    if (!candidates.length) return "";
+    candidates.sort((a, b) => {
+      const na = /-(\d+)\./.exec(a) ? Number(/-(\d+)\./.exec(a)[1]) : 1;
+      const nb = /-(\d+)\./.exec(b) ? Number(/-(\d+)\./.exec(b)[1]) : 1;
+      return na - nb;
+    });
+    return candidates[candidates.length - 1];
+  }
+
+  function escapeRegExp(str) {
+    return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  // 下一空位文件名：`<id>.png` → `<id>-2.png` → …（不覆盖历史）。
+  async function nextAssetName(epName, imgId) {
+    let files = [];
+    try {
+      files = (await FS.listDir(state.token, `剧集/${epName}/${ASSETS_DIR}`)).files.map((f) => f.name);
+    } catch (_) { /* 目录还不存在，空 */ }
+    const owned = files.filter((n) => new RegExp(`^${escapeRegExp(imgId)}(-\\d+)?\\.(png|jpe?g|webp|gif)$`, "i").test(n));
+    let n = 2;
+    while (owned.includes(`${imgId}-${n}.png`)) n++;
+    return owned.length ? `${imgId}-${n}.png` : `${imgId}.png`;
+  }
+
+  async function renderConfirm(host, text) {
+    host.replaceChildren(el("div", "file-note", "正在整理资产…"));
+    const ep = currentEpisode();
+    if (!ep) {
+      host.replaceChildren(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。"));
+      return;
+    }
+    const parsed = RENDER.parseAssetPrompts(text);
+    const seen = new Set();
+    const items = parsed.items.filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)));
+    if (!items.length) {
+      host.replaceChildren(el("div", "file-note", "<strong>没解析出 IMG- 条目</strong>先用「生图提示词」卡生成 资产生图提示词.md。"));
+      return;
+    }
+
+    // 出图规格：沿用「生图提示词」卡确认过的 view → aspectRatio（多视图 16:9 / 单视图 9:16），imageSize 默认 2K。
+    const spec = specSaved?.image || {};
+    const aspectRatio = spec.view === "single" ? "9:16" : "16:9";
+
+    // 各卡已采用图（文件系统为准，重渲染即最新）。
+    const adopted = {};
+    await Promise.all(items.map(async (i) => { adopted[i.id] = await latestAdopted(ep.name, i.id); }));
+
+    const adoptedCount = items.filter((i) => adopted[i.id]).length;
+    const statBar = el("div", "sp-stats");
+    statBar.innerHTML =
+      `<span class="sp-stat"><b>${items.length}</b>IMG 项</span>` +
+      `<span class="sp-stat"><b>${adoptedCount}</b>已采用</span>` +
+      `<span class="sp-stat${adoptedCount < items.length ? " is-warn" : ""}"><b>${items.length - adoptedCount}</b>待出图</span>`;
+
+    const abortBtn = el("button", "btn-ghost confirm-abort", "停止");
+    abortBtn.type = "button";
+    abortBtn.hidden = true;
+    abortBtn.addEventListener("click", () => {
+      if (confirmAbort) confirmAbort.abort(); // 批量
+      document.querySelectorAll(".confirm-card").forEach((c) => c._genAbort?.abort?.()); // 单张
+    });
+    host.appendChild(statBar);
+    host.appendChild(abortBtn);
+
+    // 批量栏：生成全部缺图 / 生成角色四宫格 / 停止。
+    const batch = el("div", "confirm-batch");
+    const all = el("button", "btn-primary confirm-all", "生成全部缺图");
+    all.type = "button";
+    const quad = el("button", "btn-ghost confirm-quad", "生成角色四宫格");
+    quad.type = "button";
+    batch.appendChild(all);
+    batch.appendChild(quad);
+    host.appendChild(batch);
+
+    const grid = el("div", "confirm-grid");
+    items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, aspectRatio })));
+    host.appendChild(grid);
+
+    // 回显已采用图：readBlob→objectURL，渲染到各卡缩略区。
+    items.forEach(async (item) => {
+      const file = adopted[item.id];
+      if (!file) return;
+      try {
+        const f = await FS.readBlob(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${file}`);
+        const card = grid.querySelector(`.confirm-card[data-img-id="${CSS.escape(item.id)}"]`);
+        const wrap = card?.querySelector(".confirm-img");
+        if (wrap) {
+          wrap.replaceChildren();
+          const img = el("img", "confirm-thumb");
+          img.src = URL.createObjectURL(f);
+          img.dataset.file = file;
+          wrap.appendChild(img);
+        }
+      } catch (_) { /* 读不到就不回显，占位仍是 + */ }
+    });
+
+    // 批量「生成全部缺图」：串行跑未采用的有正文条目，共享一个 AbortController。
+    all.addEventListener("click", () => runBatch(items, ep, adopted, aspectRatio, "missing", abortBtn));
+    // 「生成角色四宫格」：只跑人物类（ID 含 CHAR 且非 LOOK 变体，取每个角色一条主视图）。
+    quad.addEventListener("click", () => {
+      const chars = items.filter((i) => /CHAR/.test(i.id) && !/LOOK|DRESS|OUTFIT|YOUNG|YOUTH/i.test(i.id) && i.body);
+      if (!chars.length) { toast("没解析出可出图的人物条目", true); return; }
+      runBatch(chars, ep, adopted, aspectRatio, "quad", abortBtn);
+    });
+  }
+
+  // 串行跑一批「生成→存盘→采用」，共享 abort（停止按钮）。kind 仅供 toast 措辞。
+  async function runBatch(items, ep, adopted, aspectRatio, kind, abortBtn) {
+    const cfg = IMG.imageConfig();
+    if (!cfg.ready) { toast(`图片 API 未就绪（缺 ${cfg.missing.join("、")}），先去「设置 · API设置」`, true); return; }
+    const targets = items.filter((i) => i.body && !(kind === "missing" && adopted[i.id]));
+    if (!targets.length) { toast(kind === "quad" ? "人物条目都已采用" : "没有待出图条目"); return; }
+    confirmAbort = new AbortController();
+    abortBtn.hidden = false;
+    let ok = 0; let fail = 0;
+    for (const item of targets) {
+      if (confirmAbort.signal.aborted) break;
+      const card = document.querySelector(`.confirm-card[data-img-id="${CSS.escape(item.id)}"]`);
+      const genBtn = card?.querySelector(".confirm-gen");
+      const setStatus = (txt, cls) => {
+        if (!card) return;
+        const s = card.querySelector(".confirm-status");
+        if (s) s.textContent = txt;
+        card.classList.remove("is-adopted", "is-generating", "is-failed");
+        if (cls) card.classList.add(cls);
+      };
+      if (genBtn) genBtn.disabled = true;
+      setStatus("生成中…", "is-generating");
+      try {
+        const result = await IMG.generateImage({ prompt: item.body, aspectRatio, imageSize: "2K", signal: confirmAbort.signal });
+        const blob = await IMG.resultToBlob(result, confirmAbort.signal);
+        const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
+        adopted[item.id] = name;
+        card.classList.remove("is-generating");
+        card.classList.add("is-adopted");
+        setStatus("已采用", "is-adopted");
+        adoptIntoCard(card, item.id, name);
+        ok += 1;
+      } catch (error) {
+        card?.classList.remove("is-generating");
+        const stopped = String(error?.message || "").startsWith("已停止");
+        if (!stopped) {
+          card?.classList.add("is-failed");
+          setStatus("生成失败", "is-failed");
+          fail += 1;
+        }
+        if (stopped) break;
+      } finally {
+        if (genBtn) genBtn.disabled = false;
+      }
+    }
+    abortBtn.hidden = true;
+    confirmAbort = null;
+    toast(kind === "quad" ? `四宫格：${ok} 张已采用${fail ? `，${fail} 失败` : ""}` : `已采用 ${ok} 张${fail ? `，${fail} 失败` : ""}`);
+  }
+
+  // 单卡：占位图 + ID/名 + 状态 + 操作（生成 / 上传并采用 / 编辑）。
+  function confirmCard(item, ctx) {
+    const { ep, adopted, aspectRatio } = ctx;
+    const card = el("div", "confirm-card" + (adopted[item.id] ? " is-adopted" : ""));
+    card.dataset.imgId = item.id;
+
+    const imgWrap = el("div", "confirm-img");
+    if (adopted[item.id]) imgWrap.appendChild(el("img", "confirm-thumb"));
+    else imgWrap.appendChild(el("span", "confirm-plus", "+"));
+    card.appendChild(imgWrap);
+
+    const meta = el("div", "confirm-meta");
+    meta.appendChild(el("span", "ai-id", escapeHtml(item.id)));
+    meta.appendChild(el("span", "ai-name", escapeHtml(item.name || "")));
+    meta.appendChild(el("span", "confirm-status", adopted[item.id] ? "已采用" : item.body ? "待出图" : "缺正文"));
+    card.appendChild(meta);
+
+    const actions = el("div", "confirm-actions");
+    const genBtn = el("button", "btn-primary confirm-gen", "生成");
+    genBtn.type = "button";
+    if (!item.body) { genBtn.disabled = true; genBtn.textContent = "缺正文"; genBtn.title = "该条没有可复制提示词正文，去「生图提示词」卡补一条"; }
+    const upBtn = el("button", "btn-ghost confirm-upload", "上传并采用");
+    upBtn.type = "button";
+    const editBtn = el("button", "btn-ghost confirm-edit", "编辑");
+    editBtn.type = "button";
+    actions.appendChild(genBtn);
+    actions.appendChild(upBtn);
+    actions.appendChild(editBtn);
+    card.appendChild(actions);
+
+    const setStatus = (txt, cls) => {
+      const s = card.querySelector(".confirm-status");
+      s.textContent = txt;
+      card.classList.remove("is-adopted", "is-generating", "is-failed");
+      if (cls) card.classList.add(cls);
+    };
+
+    // 上传并采用：手选本地图。
+    const upInput = document.createElement("input");
+    upInput.type = "file";
+    upInput.accept = "image/*";
+    upInput.style.display = "none";
+    card.appendChild(upInput);
+    upBtn.addEventListener("click", () => upInput.click());
+    upInput.addEventListener("change", async () => {
+      const file = upInput.files?.[0];
+      if (!file) return;
+      const name = await saveAssetBlob(ep, item.id, file, file.type || "image/png");
+      if (name) { setStatus("已采用", "is-adopted"); card.classList.add("is-adopted"); adoptIntoCard(card, item.id, name); }
+      upInput.value = "";
+    });
+
+    // 编辑：切到「生图提示词」tab 并展开该条。
+    editBtn.addEventListener("click", () => {
+      state.activeView = "资产生图提示词.md";
+      renderDesk();
+      window.setTimeout(() => {
+        const target = document.querySelector(`.prompt-item[data-img-id="${CSS.escape(item.id)}"]`);
+        if (target) target.classList.add("is-expanded");
+      }, 300);
+    });
+
+    // 生成（单张；可被顶部「停止」中止：controller 记在 card._genAbort）。
+    genBtn.addEventListener("click", async () => {
+      if (!item.body) return;
+      const ctrl = new AbortController();
+      card._genAbort = ctrl;
+      genBtn.disabled = true;
+      setStatus("生成中…", "is-generating");
+      try {
+        const result = await IMG.generateImage({ prompt: item.body, aspectRatio, imageSize: "2K", signal: ctrl.signal });
+        const blob = await IMG.resultToBlob(result, ctrl.signal);
+        const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
+        card.classList.remove("is-generating");
+        card.classList.add("is-adopted");
+        setStatus("已采用", "is-adopted");
+        adoptIntoCard(card, item.id, name);
+        toast(`已生成并采用 ${item.id}`);
+      } catch (error) {
+        card.classList.remove("is-generating");
+        const stopped = String(error?.message || "").startsWith("已停止");
+        card.classList.add(stopped ? "" : "is-failed");
+        setStatus(stopped ? "已停止" : "生成失败", stopped ? "is-adopted" : "is-failed");
+        if (!stopped) toast("生成失败：" + (error?.message || error), true);
+      } finally {
+        genBtn.disabled = false;
+        card._genAbort = null;
+      }
+    });
+
+    return card;
+  }
+
+  // 把某条最新采用图渲进卡片缩略区（读回 Blob→objectURL）。
+  function adoptIntoCard(card, imgId, fileName) {
+    const ep = currentEpisode();
+    if (!ep) return;
+    FS.readBlob(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${fileName}`)
+      .then((f) => {
+        const wrap = card.querySelector(".confirm-img");
+        wrap.replaceChildren();
+        const img = el("img", "confirm-thumb");
+        img.src = URL.createObjectURL(f);
+        img.dataset.file = fileName;
+        wrap.appendChild(img);
+      })
+      .catch(() => {});
+  }
+
+  // 存 Blob 到 剧集/<EP>/assets/，返回落盘文件名（nextAssetName 去重）。
+  async function saveAssetBlob(ep, imgId, blob, mime) {
+    const name = await nextAssetName(ep.name, imgId);
+    await FS.writeBinary(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${name}`, blob, mime);
+    return name;
   }
 
   /* ===== 路由 ===== */

@@ -329,6 +329,36 @@
     return { name, lastModified: Date.now() };
   }
 
+  // 写二进制（图片等）：与 writeText 同一套目录句柄/逐级建目录/覆盖同名逻辑，只是把
+  // text Blob 换成任意 Blob。FileSystemWritableFileStream.write 本就接受 Blob/BufferSource。
+  async function writeBinary(token, relPath, blob, mime) {
+    const root = await rootHandle(token, "readwrite");
+    const segments = splitRel(relPath);
+    if (!segments.length) throw new Error("文件路径为空");
+    const name = segments[segments.length - 1];
+    const parents = segments.slice(0, -1);
+    const parent = parents.length ? await ensureSubdirs(root, parents) : root;
+    const fileHandle = await parent.getFileHandle(name, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(blob instanceof Blob ? blob : new Blob([blob], mime ? { type: mime } : undefined));
+    await writable.close();
+    return { name, lastModified: Date.now() };
+  }
+
+  // 读二进制（图片等）：返回 File，调用方 URL.createObjectURL 回显。项目目录不在
+  // ALLOWED_FOLDERS，/ __media/ 读不到，只能走 FSA 本地读。
+  async function readBlob(token, relPath) {
+    try {
+      const root = await rootHandle(token);
+      const { parent, name } = await resolveFile(root, relPath);
+      const fileHandle = await parent.getFileHandle(name);
+      const file = await fileHandle.getFile();
+      return file;
+    } catch (error) {
+      throw friendlyError(error, relPath);
+    }
+  }
+
   async function fileMeta(token, relPath) {
     const root = await rootHandle(token);
     const { parent, name } = await resolveFile(root, relPath);
@@ -445,6 +475,8 @@
     isEmbedded,
     readText,
     writeText,
+    writeBinary,
+    readBlob,
     fileMeta,
     listDir,
     listDirDetail,

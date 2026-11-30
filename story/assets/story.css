@@ -513,6 +513,34 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .prompt-item.is-expanded .pi-head .scene-caret { transform: rotate(-90deg); }
 .prompt-item.is-missing .pi-count { color: var(--danger); font-weight: 700; }
 
+/* ===== 资产确认台（02 出图 + 采用） ===== */
+.confirm-batch { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+.confirm-batch .task-hint { font-size: 12px; color: var(--muted); }
+.confirm-batch .btn-primary, .confirm-batch .btn-ghost { padding: 9px 16px; font-size: 13px; }
+.confirm-abort { margin-left: auto; }
+.confirm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.confirm-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface);
+  box-shadow: var(--shadow-glow);
+}
+.confirm-card.is-adopted { border-color: rgba(22, 138, 91, 0.5); }
+.confirm-card.is-failed { border-color: #f0c4c0; background: #fdf6f5; }
+.confirm-img { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #f4f2ee; display: grid; place-items: center; }
+.confirm-img img { width: 100%; height: 100%; object-fit: cover; }
+.confirm-plus { font: 300 28px/1 var(--font-latin); color: var(--muted-deep); }
+.confirm-card.is-generating .confirm-img { background: repeating-linear-gradient(45deg, #f4f2ee 0 8px, #ece8e0 8px 16px); }
+.confirm-meta { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.confirm-meta .ai-id { font: 600 10px/1.5 var(--font-latin); color: var(--muted); letter-spacing: 0.02em; }
+.confirm-meta .ai-name { font-size: 13px; font-weight: 700; color: var(--primary); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.confirm-status { font-size: 11px; font-weight: 700; color: var(--muted-deep); padding: 2px 8px; border-radius: 999px; background: var(--surface-raised); }
+.confirm-card.is-adopted .confirm-status { color: var(--success); background: rgba(22, 138, 91, 0.1); }
+.confirm-card.is-failed .confirm-status { color: var(--danger); background: rgba(229, 77, 66, 0.08); }
+.confirm-card.is-generating .confirm-status { color: var(--secondary); background: rgba(124, 92, 255, 0.1); }
+.confirm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.confirm-actions .btn-primary, .confirm-actions .btn-ghost { padding: 6px 11px; font-size: 12px; border-radius: 9px; }
+.confirm-actions .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
 /* ===== 生成面板 ===== */.gen-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
 .gen-bar select {
   padding: 9px 14px; border-radius: 12px; border: 1px solid var(--border-strong);
