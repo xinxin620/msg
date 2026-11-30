@@ -798,20 +798,21 @@
     dropdown.appendChild(buildList(dropdown, base));
   }
 
-  /* ---------- 云雾节点下拉：注入「全部模型」段 ----------
-     与第三方一致**隐藏原生 4 预设**，只列该卡已拉取的全部图片模型；
+  /* ---------- 云雾节点下拉：注入「已勾选模型」段 ----------
+     与第三方一致**隐藏原生 4 预设**，只列该卡**已勾选**的图片模型（与设置页勾选一致、所见即所勾）；
      点选＝点同家族预设（定端点，隐藏不影响 click）+ 写云雾卡「模型名」框（定模型），
      复用 rewriteYunwuImage 就地改写，与设置页框同一字段。
      常驻「跟随内置预设映射」行＝清框回内置映射（尺寸感知），是唯一的回退入口。 */
 
   function yunwuCatalogModels() {
+    // 只列已勾选（曾列全部 catalog，用户要求改回与勾选一致）。
     try {
       const choices = window.__MS_API_PROFILES_PATCH__?.modelChoices?.(VENDOR_ID);
-      if (choices?.all?.length) return choices.all;
+      if (choices?.selected?.length) return choices.selected;
     } catch { /* 走兜底 */ }
     const profile = activeProfile();
-    if (!profile?.builtin || !Array.isArray(profile.modelCatalog)) return [];
-    return profile.modelCatalog;
+    if (!profile?.builtin || !Array.isArray(profile.selectedModels)) return [];
+    return profile.selectedModels;
   }
 
   function buildYunwuList(dropdown) {
@@ -834,7 +835,7 @@
         ? `已指定模型 · ${box}`
         : `已指定 ${box}（与当前预设家族不符，本节点仍按内置映射）`;
     } else {
-      header.textContent = "云雾模型（点选后按此模型出图）";
+      header.textContent = "云雾已勾选模型（点选后按此模型出图）";
     }
     wrap.appendChild(header);
 
@@ -883,7 +884,7 @@
     if (!models.length) {
       const note = document.createElement("div");
       note.className = "ms-model-list__empty";
-      note.textContent = "云雾还没有模型列表。到「图片API来源设置」点「拉取全部模型」后即可在这里直接选。";
+      note.textContent = "云雾还没有勾选模型。到「图片API来源设置」拉取并勾选后即可在这里选。";
       wrap.appendChild(note);
     }
     return wrap;
