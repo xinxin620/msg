@@ -27,6 +27,8 @@
 
   // 单次输出上限默认值：网关不传 max_tokens 时常见只给 1~4K，整集剧本必被截断。
   const GEN_MAX_TOKENS_DEFAULT = 32000;
+  // 界面侧可填的天花板：再大也只是超多数文本模型/网关的真实 max 输出，会被静默截到它自己的上限。
+  const GEN_MAX_TOKENS_CAP = 100000;
 
   const GEN_TASKS = {
     script: [
@@ -960,12 +962,48 @@
     const maxTok = el("input", "task-maxtok");
     maxTok.type = "number";
     maxTok.min = "1024";
+    maxTok.max = String(GEN_MAX_TOKENS_CAP);
     maxTok.step = "1024";
     maxTok.value = String(GEN_MAX_TOKENS_DEFAULT);
-    maxTok.title = "max_tokens：模型单次最多输出多少 token。推理模型的思考也算在这里，太小会把成稿拦腰截断";
+    maxTok.title =
+      "max_tokens：模型单次最多输出多少 token（推理模型的思考也算在这里）。" +
+      "填得比所选模型的真实 max 输出还大也不会多出，会被静默截到模型上限；太小会把成稿拦腰截断。";
     row3.appendChild(maxTok);
-    row3.appendChild(el("span", "task-hint", "token（调小省钱，调大防截断）"));
-    card.appendChild(row3);
+
+    const presetRow = el("div", "task-preset");
+    presetRow.appendChild(el("span", "task-hint", "预设"));
+    const PRESETS = [8192, 16384, 32768, 65536];
+    PRESETS.forEach((value) => {
+      const chip = el("button", "task-preset-chip", value >= 1024 ? (value / 1024) + "K" : String(value));
+      chip.type = "button";
+      chip.title = "设为 " + value.toLocaleString() + " token";
+      chip.addEventListener("click", () => {
+        maxTok.value = String(value);
+        syncPresetHighlight(value);
+      });
+      presetRow.appendChild(chip);
+    });
+    const capChip = el("button", "task-preset-chip", "封顶 " + (GEN_MAX_TOKENS_CAP / 1000) + "K");
+    capChip.type = "button";
+    capChip.title = "设为界面可填上限 " + GEN_MAX_TOKENS_CAP.toLocaleString() + " token（超模型真实上限无效）";
+    capChip.addEventListener("click", () => {
+      maxTok.value = String(GEN_MAX_TOKENS_CAP);
+      syncPresetHighlight(GEN_MAX_TOKENS_CAP);
+    });
+    presetRow.appendChild(capChip);
+    card.appendChild(presetRow);
+    card.appendChild(el("p", "task-hint task-hint-note", "调小省钱、调大防截断；超过所选模型的最大输出 token 不会再多，会到「续写」接着写。"));
+
+    PRESETS.forEach((value, i) => presetRow.children[i + 1]?.setAttribute("data-value", String(value)));
+    capChip.setAttribute("data-value", String(GEN_MAX_TOKENS_CAP));
+
+    function syncPresetHighlight(chosen) {
+      presetRow.querySelectorAll(".task-preset-chip").forEach((chip) => {
+        chip.classList.toggle("is-active", Number(chip.dataset.value) === chosen);
+      });
+    }
+    syncPresetHighlight(Number(maxTok.value));
+    maxTok.addEventListener("input", () => syncPresetHighlight(Number(maxTok.value)));
 
     const actions = el("div", "task-actions");
     const runBtn = el("button", "btn-primary", "生成");
@@ -1041,7 +1079,7 @@
       if (refText.trim()) userParts.push(`【参考：${state.activeEp}/${refSel.value}】\n${refText}`);
       userParts.push("请按骨架格式输出完整成稿，只输出成稿正文本身。");
 
-      const maxTokens = Math.max(1024, Number(maxTok.value) || GEN_MAX_TOKENS_DEFAULT);
+      const maxTokens = Math.min(GEN_MAX_TOKENS_CAP, Math.max(1024, Number(maxTok.value) || GEN_MAX_TOKENS_DEFAULT));
       return { system: tpl.content, user: userParts.join("\n\n"), maxTokens, model: info.model };
     }
 
