@@ -257,6 +257,13 @@
         typeof stored?.lastSavedAt === "string" ? stored.lastSavedAt : "",
       lastRestoredAt:
         typeof stored?.lastRestoredAt === "string" ? stored.lastRestoredAt : "",
+      // 本浏览器「拥有」的域：恢复过、或存过真实 Key 的域记在这里，
+      // 合并保存时只有拥有的域才覆盖文件，未拥有且此刻为空的域保留旧值。
+      // 默认空＝全新浏览器任何域都不覆盖（保护别的浏览器存好的配置）；
+      // 首次真正保存有 Key 的域时由 collectConfigDomains 自动补记。
+      seenDomains: Array.isArray(stored?.seenDomains)
+        ? stored.seenDomains.filter((k) => ["image", "text", "video", "voice"].includes(k))
+        : [],
     };
   }
 
@@ -1398,8 +1405,8 @@
         <p class="ms-api-storage-card__description">
           ${
             hasDirectory
-              ? `API 密钥、接口地址和模型勾选会同步写入已授权文件夹「${escapeHtml(directoryName)}」中的 ${API_CONFIG_FILE_NAME}。`
-              : `API 密钥、接口地址和模型勾选会同步写入应用数据目录中的 JSON 文件。目标目录：${escapeHtml(API_CONFIG_APP_DATA_DIR)}，首次保存前需要手动授权一次。`
+              ? `图片/文本/视频/语音四套 API 的密钥、接口地址和模型勾选会同步写入已授权文件夹「${escapeHtml(directoryName)}」中的 ${API_CONFIG_FILE_NAME}。`
+              : `图片/文本/视频/语音四套 API 的密钥、接口地址和模型勾选会同步写入应用数据目录中的 JSON 文件。目标目录：${escapeHtml(API_CONFIG_APP_DATA_DIR)}，首次保存前需要手动授权一次。`
           }
         </p>
         ${directoryMeta ? `<p class="ms-api-storage-card__meta">${escapeHtml(directoryMeta)}</p>` : ""}
@@ -1462,17 +1469,79 @@
     return profileState;
   }
 
-  function apiConfigFileContent() {
+  // v2 信封：state→domains.image，同时收文本/视频/语音三补丁的内存态。
+  // 补丁未加载/未就绪的域直接缺省（不写空壳），恢复端按存在与否分发。
+  const CONFIG_DOMAIN_PATCHES = [
+    ["text", "__MS_TEXT_API_PATCH__"],
+    ["video", "__MS_VIDEO_API_PATCH__"],
+    ["voice", "__MS_VOICE_API_PATCH__"],
+  ];
+
+  // 域是否「有内容」＝任一配置填了真实 Key，或存在非内置卡
+  // （无密钥的本地第三方如 ollama 也算用户配过的内容，不能当空壳保留旧值）。
+  function domainHasContent(state) {
+    if (!state || !Array.isArray(state.profiles)) return false;
+    return state.profiles.some(
+      (p) => String(p?.apiKey || "").trim() || p?.builtin === false,
+    );
+  }
+
+  function markDomainSeen(domain) {
+    if (!apiStorageState) apiStorageState = readApiStorageState();
+    if (!apiStorageState.seenDomains.includes(domain)) {
+      apiStorageState.seenDomains.push(domain);
+      saveApiStorageState();
+    }
+  }
+
+  function collectConfigDomains(imageState) {
+    const domains = { image: imageState };
+    CONFIG_DOMAIN_PATCHES.forEach(([key, globalName]) => {
+      try {
+        const state = window[globalName]?.state?.();
+        if (state && Array.isArray(state.profiles) && state.profiles.length) {
+          domains[key] = state;
+        }
+      } catch (_) { /* 域缺省 */ }
+    });
+    // 此刻有真实 Key 的域＝本浏览器拥有，标记 seen（之后即使清空也覆盖文件）。
+    Object.keys(domains).forEach((key) => {
+      if (domainHasContent(domains[key])) markDomainSeen(key);
+    });
+    return domains;
+  }
+
+  // 合并：本浏览器拥有的域用当前值；未拥有且当前为空的域保留文件旧值，
+  // 防止「没配过的浏览器一点保存就把别的浏览器存好的配置冲没」。
+  function mergeConfigDomains(current, oldDomains) {
+    const merged = {};
+    const keys = ["image", "text", "video", "voice"];
+    keys.forEach((key) => {
+      const cur = current[key];
+      const owns = (apiStorageState?.seenDomains || []).includes(key);
+      if (cur && (domainHasContent(cur) || owns)) {
+        merged[key] = cur;
+      } else if (oldDomains && oldDomains[key]) {
+        merged[key] = oldDomains[key];
+      } else if (cur) {
+        merged[key] = cur;
+      }
+    });
+    return merged;
+  }
+
+  function apiConfigFileContent(oldDomains) {
     const state = ensureProfileStateForStorage();
     if (!state) {
       throw new Error("尚未加载 API 配置，请先打开「图片API来源设置」并填写一个配置。");
     }
+    const domains = mergeConfigDomains(collectConfigDomains(state), oldDomains);
     return JSON.stringify(
       {
-        version: 1,
+        version: 2,
         kind: "manshiguang-api-config",
         savedAt: new Date().toISOString(),
-        state,
+        domains,
       },
       null,
       2,
@@ -1506,7 +1575,19 @@
       renderApiStorageCard();
     }
     try {
-      const content = apiConfigFileContent();
+      // 合并保存：先尽力读旧文件，读不到/解析失败就当没有（退化成全量写当前值）。
+      let oldDomains = null;
+      try {
+        const prev = await window.electronAPI.readApiConfigFile({
+          targetDir: apiStorageState.directoryToken,
+          fileName: API_CONFIG_FILE_NAME,
+        });
+        if (prev?.content?.trim()) {
+          const parsedPrev = JSON.parse(prev.content);
+          oldDomains = parsedPrev?.domains || (parsedPrev?.state ? { image: parsedPrev.state } : null);
+        }
+      } catch (_) { /* 无旧文件或读取失败，按当前值全量写 */ }
+      const content = apiConfigFileContent(oldDomains);
       const result = await window.electronAPI.saveApiConfigFile({
         targetDir: apiStorageState.directoryToken,
         fileName: API_CONFIG_FILE_NAME,
@@ -1538,6 +1619,15 @@
         scheduleApiStorageWrite(260);
       }
     }
+  }
+
+  // 文本/视频/语音补丁保存配置后的联动入口：确保图片态已加载再走同一防抖写入，
+  // 未授权目录时静默跳过（与图片自身自动续写口径一致）。
+  function requestConfigWrite() {
+    if (!apiStorageState) apiStorageState = readApiStorageState();
+    if (apiStorageState.mode !== "directory" || !apiStorageState.directoryToken) return;
+    ensureProfileStateForStorage();
+    scheduleApiStorageWrite();
   }
 
   function scheduleApiStorageWrite(delay = 500) {
@@ -1612,8 +1702,10 @@
         throw new Error("配置文件超过 5 MB，已拒绝读取");
       }
       const parsed = JSON.parse(result.content);
+      // v2 读 domains.image；旧 v1（state=图片态）与更早裸结构继续兼容。
+      const domains = parsed?.domains || { image: parsed?.state || parsed };
       const restored = normalizeProfileState(
-        parsed?.state || parsed,
+        domains.image,
         findNativeVendorCard(),
       );
       profileState = restored;
@@ -1621,11 +1713,28 @@
       saveProfileState({ skipStorage: true });
       syncActiveToCanvas();
       renderManager(true);
+      const restoredDomains = ["image"];
+      const skippedDomains = [];
+      CONFIG_DOMAIN_PATCHES.forEach(([key, globalName]) => {
+        if (!domains[key]) return;
+        const patch = window[globalName];
+        if (patch && typeof patch.restoreFrom === "function" && patch.restoreFrom(domains[key])) {
+          restoredDomains.push(key);
+        } else {
+          skippedDomains.push(key);
+        }
+      });
+      // 恢复进来的域＝本浏览器从此拥有它们，标记 seen（之后清空保存会写空、不保留旧值）。
+      restoredDomains.forEach((key) => markDomainSeen(key));
       apiStorageState.lastRestoredAt = new Date().toISOString();
       saveApiStorageState();
       renderApiStorageCard();
+      const domainText = restoredDomains.join("/");
+      const skipText = skippedDomains.length
+        ? `；${skippedDomains.join("/")} 对应设置未加载，打开后再恢复一次`
+        : "";
       setApiStorageStatus(
-        `恢复成功：已从「${apiStorageState.directoryName || API_CONFIG_APP_DATA_DIR}」读取 ${restored.profiles.length} 个 API 配置。`,
+        `恢复成功：已从「${apiStorageState.directoryName || API_CONFIG_APP_DATA_DIR}」读取 ${domainText} 配置（图片 ${restored.profiles.length} 个）。${skipText}`,
         false,
         false,
       );
@@ -2391,9 +2500,9 @@
   }
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
-  // 图片卡没有独立全局对象，挂这个供共享下拉组件读取候选。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261128-1",
+    version: "20261130-3",
+    requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
       if (!profile) return { all: [], selected: [] };
@@ -2403,6 +2512,16 @@
           new Set(listableModels(profile)).has(model),
         ),
       };
+    },
+    // model-patch 云雾节点下拉用：点选模型=写该卡「模型名」框（与设置页同一字段同一落盘），
+    // 传空串＝清除接管、云雾回到内置预设映射。
+    setImageModel: (id, value) => {
+      const profile = profileState?.profiles.find((item) => item.id === id);
+      if (!profile) return false;
+      profile.imageModel = String(value || "").trim();
+      saveProfileState();
+      renderManager(false);
+      return true;
     },
   };
 

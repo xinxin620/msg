@@ -15,6 +15,8 @@
   }
 
   function getModels(profile) {
+    // 节点下拉只列**已勾选**模型（用户明确要求，与设置页勾选一致、所见即所勾）。
+    // 曾试过列全部已拉取模型+点选自动勾选，但下拉里看不出勾选状态、观感像「不对应」，已回退。
     const catalog = Array.isArray(profile?.modelCatalog) ? profile.modelCatalog : [];
     const selected = Array.isArray(profile?.selectedModels) ? profile.selectedModels : [];
     const re = /tts|text-to-speech|speech|voice|audio[-_.]?(?:gen|synthesis)|t2a|cosyvoice|sambert|volctts|minimax[-_.]?tts|eleven|fish[-_.]?speech|chat[-_.]?tts|doubao[-_.]?speech|paraformer|whisper|transcri|ocr|embedding|rerank|moderation|realtime|safety/i;
@@ -38,8 +40,14 @@
   }
 
   function currentModel(profile, models) {
+    // 与改写 buildRewrite 同一优先级：textModel 显式值 > 首个已勾选 > 空（=不接管，
+    // 走 bundle 默认，此时标签必须还原原生名，绝不能显示 catalog[0] 造成显示≠实发）。
     const configured = String(profile?.textModel || "").trim();
-    return models.includes(configured) ? configured : models[0];
+    if (configured) return configured;
+    const catalog = Array.isArray(profile?.modelCatalog) ? profile.modelCatalog : [];
+    const selected = (Array.isArray(profile?.selectedModels) ? profile.selectedModels : [])
+      .filter((m) => catalog.includes(m) && models.includes(m));
+    return selected[0] || "";
   }
 
   // 当前启用的文本 API 地址：与模型列表同源（先读存储里的启用配置），
@@ -141,6 +149,16 @@
     });
   }
 
+  // 下拉列表项在模型名后追加价目表单价；价目表没有就显示裸名（不猜价）。
+  // 只加列表项、不加触发器 span——patchTrigger 等靠 textContent===模型名 比对，加价会破判定。
+  function priceSuffix(model) {
+    try {
+      return String(window.__MS_USAGE__?.priceLabel?.(activeBaseUrl(), model) || "");
+    } catch {
+      return "";
+    }
+  }
+
   function buildItem(model, isActive, onPick) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -160,7 +178,7 @@
     info.className = "action-panel__model-info";
     const name = document.createElement("span");
     name.className = "name";
-    name.textContent = model;
+    name.textContent = model + priceSuffix(model);
     info.appendChild(name);
 
     btn.append(svg, info);
@@ -393,7 +411,13 @@
     if (!select) return;
 
     const chosen = currentModel(profile, models);
-    setTriggerLabel(select, chosen);
+    if (chosen) setTriggerLabel(select, chosen);
+    else {
+      // 不接管（无显式模型名、无勾选）＝走 bundle 默认，标签必须还原原生名，
+      // 残留上一次的模型名就是显示≠实发。
+      const span = triggerSpan(select);
+      if (span?.dataset.msTextNativeLabel) span.textContent = span.dataset.msTextNativeLabel;
+    }
 
     const dropdown = select.querySelector(".action-panel__dropdown--model");
     if (dropdown) fillDropdown(select, dropdown, models, chosen);

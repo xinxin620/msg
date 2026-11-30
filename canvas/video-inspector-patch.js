@@ -717,12 +717,18 @@
     });
   }
 
+  // 节点下拉只列**已勾选**视频模型（用户要求，与设置页勾选一致）。
+  // 曾试过列全部+点选自动勾选，但下拉看不出勾选状态、观感像不对应，已回退。
+  function menuVideoModels(profile) {
+    return selectedVideoModels(profile);
+  }
+
   function currentModelMenuSignature() {
     const profile = activeVideoProfile();
     const node = getSelectedVideoNode();
     return [
       profile && profile.id || "",
-      selectedVideoModels(profile).join(","),
+      menuVideoModels(profile).join(","),
       node && node.data && node.data.videoModelId || "",
     ].join("|");
   }
@@ -755,9 +761,18 @@
     if (row) row.setAttribute("aria-expanded", "false");
   }
 
+  // 下拉项模型名后追加价目表单价（价目表没有则裸名，不猜价）；host 取启用卡 baseUrl
+  function priceSuffix(profile, model) {
+    try {
+      return String(window.__MS_USAGE__?.priceLabel?.(profile?.baseUrl || "", model) || "");
+    } catch {
+      return "";
+    }
+  }
+
   function buildModelMenu() {
     const profile = activeVideoProfile();
-    const models = selectedVideoModels(profile);
+    const models = menuVideoModels(profile);
     const node = getSelectedVideoNode();
     const chosen = node && node.data && node.data.videoModelId || "";
     const menu = document.createElement("div");
@@ -778,7 +793,7 @@
         item.title = model;
         const name = document.createElement("span");
         name.className = CARD_CLASS + "__menu-name";
-        name.textContent = model;
+        name.textContent = model + priceSuffix(profile, model);
         item.appendChild(name);
         if (model === chosen) {
           const badge = document.createElement("span");
@@ -796,6 +811,8 @@
             return;
           }
           try {
+            // 先补勾选（接管改写只认勾选集合），再写节点模型字段
+            window.__MS_VIDEO_API_PATCH__?.selectModel?.(model);
             st.updateNodeData(node.id, { videoModelId: model });
             localStorage.setItem("ms_video_model", model);
             closeModelMenu();
@@ -810,7 +827,7 @@
       const empty = document.createElement("div");
       empty.className = CARD_CLASS + "__menu-empty";
       empty.textContent = profile
-        ? "当前视频 API 还没有勾选模型，请到设置里勾选。"
+        ? "当前视频 API 还没有勾选模型，请到设置里拉取并勾选。"
         : "请先完成视频 API 来源设置。";
       menu.appendChild(empty);
       const settings = document.createElement("button");

@@ -19,12 +19,16 @@
   // 顶栏分区 tab（工作台左栏为「设置」，本页按分区切换）；后续新增设置分区往这里加一项。
   const TOP_TABS = [
     { id: "api", label: "API设置" },
+    { id: "general", label: "常用" },
     { id: "skill", label: "SKILL 模板" },
   ];
   // 本页不属于「API设置」的原生分区（按 label 精确匹配，避免误伤补丁注入的 API tab）。
   const OFF_PAGE_LABELS = ["常规设置", "快捷键设置"];
+  // 「常用」分区反过来只显示这两项原生 React 分区，其余（含补丁注入的 tab）全部隐藏。
+  const GENERAL_LABELS = /^(常规设置|快捷键设置)$/;
   // 优先落地的默认分区（改名前后两种写法都认），找不到再退到第一个可见分区。
   const PREFERRED_TAB = /^(图片API来源设置|API\s*来源设置)$/;
+  const PREFERRED_GENERAL = /^常规设置$/;
 
   function installStyles() {
     if (document.getElementById(STYLE_ID)) return;
@@ -128,7 +132,8 @@
       }
       #${BAR_ID} button:hover { transform: translateY(-1px); box-shadow: 0 16px 28px #372b2133; }
       #${BAR_ID} button:disabled { opacity: .6; cursor: default; transform: none; }
-      #${BAR_ID} .ms-sp-reopen {
+      #${BAR_ID} .ms-sp-reopen,
+      #${BAR_ID} .ms-sp-back {
         background: var(--float-bg, #fff); color: var(--text-primary, #3a3027);
         border-color: var(--panel-border-strong, #8f7c6840); box-shadow: none;
       }
@@ -193,6 +198,10 @@
       trimSkillSections(nav);
       return;
     }
+    if (topTab === "general") {
+      trimGeneralSections(nav);
+      return;
+    }
     const offLabels = topTab === "api" ? OFF_PAGE_LABELS : [];
     const visible = [];
     [...nav.querySelectorAll(".settings-sidebar__item")].forEach((item) => {
@@ -212,6 +221,30 @@
       visible.find((item) => PREFERRED_TAB.test((item.textContent || "").trim())) || visible[0];
     // 同一个目标 1.2 秒内只点一次：React 尚未接管时点了不会有 is-active，
     // 既不能和 MutationObserver 成环，也不能就此放弃（超时后允许重试）。
+    const pick = nav.__msSpPick;
+    if (pick && pick.item === target && Date.now() - pick.at < 1200) return;
+    nav.__msSpPick = { item: target, at: Date.now() };
+    target.click();
+  }
+
+  // 「常用」分区：侧栏只剩 bundle 原生的「常规设置 / 快捷键设置」两项 React 分区，
+  // 补丁注入的 API tab 与「SKILL 模板」项全部隐藏。点原生项会触发各补丁捕获监听里的
+  // deactivate（非自身项被点 → 撤 VIEW_CLASS 并清 section），API 视图自然让位。
+  // 默认落「常规设置」（PREFERRED_GENERAL），同样 1.2s 节流防 observer 成环。
+  function trimGeneralSections(nav) {
+    const visible = [];
+    [...nav.querySelectorAll(".settings-sidebar__item")].forEach((item) => {
+      const onPage = GENERAL_LABELS.test((item.textContent || "").trim());
+      item.hidden = !onPage;
+      if (onPage) visible.push(item);
+    });
+    if (!visible.length) return;
+    if (visible.some((item) => item.classList.contains("is-active"))) {
+      nav.__msSpPick = null;
+      return;
+    }
+    const target =
+      visible.find((item) => PREFERRED_GENERAL.test((item.textContent || "").trim())) || visible[0];
     const pick = nav.__msSpPick;
     if (pick && pick.item === target && Date.now() - pick.at < 1200) return;
     nav.__msSpPick = { item: target, at: Date.now() };
@@ -283,6 +316,7 @@
         '<button type="button" role="tab" data-tab="' + tab.id + '">' + tab.label + "</button>",
       ).join("") +
       "</span>" +
+      '<button type="button" class="ms-sp-back" hidden>返回</button>' +
       '<button type="button" class="ms-sp-reopen">重新打开设置</button>' +
       '<button type="button" class="ms-sp-apply">应用到画布</button>' +
       "</span>";
@@ -293,12 +327,27 @@
     bar.querySelector(".ms-sp-apply").addEventListener("click", (event) => {
       applyToCanvas(event.currentTarget);
     });
+    // 嵌入工作台时才有「返回」：外壳记住进入设置前的工作区，settings-back 切回去。
+    const backBtn = bar.querySelector(".ms-sp-back");
+    if (window.self !== window.top) {
+      backBtn.hidden = false;
+      backBtn.title = "返回进入设置前的工作区";
+      backBtn.addEventListener("click", () => {
+        try {
+          window.parent.postMessage(
+            { source: "manshiguang-canvas-settings", type: "settings-back" },
+            window.location.origin,
+          );
+        } catch (_) { /* 外壳已卸载 */ }
+      });
+    }
     document.body.appendChild(bar);
     return bar;
   }
 
   const BAR_HINTS = {
-    api: "与画布共用同一份本地配置；资产目录和「从本地恢复」仍在画布「常规设置」里",
+    api: "与画布共用同一份本地配置；资产目录、快捷键与「从本地恢复」在「常用」分区",
+    general: "资产存储目录、工作流并发、生成文件命名、自动保存文本与图片保存格式；与画布「常规设置」同一份数据",
     skill: "提示词模板在本页管理，画布文本节点卡片直接选用；自定义模板存当前浏览器，可导出 JSON 备份",
   };
 

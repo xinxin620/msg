@@ -150,6 +150,8 @@
 
   const frames = new Map();
   let activeId = "";
+  // 进入「设置」前的工作区，供设置页「返回」切回（story 徽标跳转即记 story）。
+  let settingsReturnId = "";
 
   function findWorkspace(id) {
     return WORKSPACES.find((item) => item.id === id) || null;
@@ -282,6 +284,8 @@
   function activate(id, options) {
     const workspace = findWorkspace(id);
     if (!workspace) return;
+    // 切进设置前记下来源工作区（重复切设置不覆盖，返回后仍回原处）。
+    if (id === "settings" && activeId && activeId !== "settings") settingsReturnId = activeId;
     activeId = id;
     writeState({ workspace: id });
     if (!options || !options.keepHash) {
@@ -566,6 +570,14 @@
       data.type === "open-settings"
     ) {
       focusSettingsSection("text-api");
+      return;
+    }
+    // 设置页「返回」：切回进入设置前的工作区（story 等 frame 只隐藏不销毁，状态还在）。
+    if (
+      data.source === "manshiguang-canvas-settings" &&
+      data.type === "settings-back"
+    ) {
+      activate(settingsReturnId || "story");
       return;
     }
     if (data.source !== "manshiguang-asset-embed") return;

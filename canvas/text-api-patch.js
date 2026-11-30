@@ -150,13 +150,18 @@
     return name || "云雾";
   }
 
-  function readTextState() {
+  // storedOverride：从本地 JSON 恢复时传入文件里的结构，缺省读 localStorage。
+  function readTextState(storedOverride) {
     let stored = null;
-    try {
-      const raw = window.localStorage.getItem(TEXT_PROFILES_KEY);
-      stored = raw ? JSON.parse(raw) : null;
-    } catch {
-      stored = null;
+    if (storedOverride !== undefined) {
+      stored = storedOverride;
+    } else {
+      try {
+        const raw = window.localStorage.getItem(TEXT_PROFILES_KEY);
+        stored = raw ? JSON.parse(raw) : null;
+      } catch {
+        stored = null;
+      }
     }
     const list = Array.isArray(stored?.profiles) ? stored.profiles : [];
     // 内置云雾卡始终排在最前，并回填用户填过的文本接口 Key/Base URL，
@@ -183,12 +188,26 @@
     return { version: 3, activeId, profiles };
   }
 
-  function saveTextState() {
+  function saveTextState(options = {}) {
     if (!textState) return;
     try {
       window.localStorage.setItem(TEXT_PROFILES_KEY, JSON.stringify(textState));
     } catch {}
     publishActiveText();
+    // 文本配置变了：让「API 配置存储」把四域一起续写进本地 JSON（防抖在其内部）。
+    // skipStorage＝恢复流程自身在写，不再回环触发。
+    if (!options.skipStorage) {
+      window.__MS_API_PROFILES_PATCH__?.requestConfigWrite?.();
+    }
+  }
+
+  // 「从本地恢复」分发入口：文件里的文本结构 → 归一化落 localStorage 并刷新界面。
+  function restoreFrom(stored) {
+    if (!stored || !Array.isArray(stored.profiles)) return false;
+    textState = readTextState(stored);
+    saveTextState({ skipStorage: true });
+    if (textActive) renderSection(true);
+    return true;
   }
 
   function profileFor(id) {
@@ -833,13 +852,14 @@
         ? init.headers.get("Accept") || ""
         : String(init?.headers?.Accept || "");
     if (/text\/event-stream/i.test(accept)) return null;
-    // 勾选集合决定哪些模型名可以直送第三方：节点原本选中的模型若已勾选就沿用，
-    // 否则退到「模型名」输入框，再退到第一个勾选项。
+    // 勾选集合决定哪些模型名可以直送第三方。文本节点**没有**逐节点模型字段
+    // （下拉选择写的是全局 textModel），payload.model 恒为 bundle 默认名、不是用户选择，
+    // 所以显式 textModel 优先，其余情况才沿用节点名/首个勾选项——保证下拉标签「显示=实发」。
     let nextModel = "";
-    if (selected.length) {
+    if (model) nextModel = model;
+    else if (selected.length) {
       const requested = String(payload.model || "");
       if (selected.includes(requested)) nextModel = requested;
-      else if (selected.includes(model)) nextModel = model;
       else if (!profile.builtin) nextModel = selected[0];
     }
     if (!nextModel && model) nextModel = model;
@@ -1034,9 +1054,10 @@
   }
 
   window.__MS_TEXT_API_PATCH__ = {
-    version: "20261114-8",
+    version: "20261130-2",
     state: () => textState,
     active: () => textActive,
+    restoreFrom,
     // model-combo-patch 用：返回该卡可选文本模型（all）与已勾选（selected），筛选口径在此。
     modelChoices: (id) => {
       const profile = profileFor(id);
@@ -1052,14 +1073,29 @@
     },
     close: deactivate,
     // 文本节点弹框选择模型时写入当前启用的文本配置，保证请求真正使用该模型。
+    // 同时自动补勾选：接管改写只认勾选集合内的模型名，不勾的话「显示什么就发什么」会破。
     setModel: (model) => {
       const value = String(model || "").trim();
       const profile = activeTextProfile();
       if (!value || !profile) return false;
+      if (isTextModel(value) && profile.modelCatalog.includes(value)) {
+        const selected = new Set(uniqueStringList(profile.selectedModels));
+        selected.add(value);
+        profile.selectedModels = profile.modelCatalog.filter(
+          (m) => isTextModel(m) && selected.has(m),
+        );
+      }
       profile.textModel = value;
       saveTextState();
       refreshModelUi(profile);
       return true;
+    },
+    // 文本节点下拉候选：该卡已拉取的全部文本模型（不再只列已勾选）；没拉到列表退回勾选。
+    menuModels: () => {
+      const profile = activeTextProfile();
+      if (!profile) return [];
+      const all = profile.modelCatalog.filter(isTextModel);
+      return all.length ? all : selectedTextModels(profile);
     },
     // 文本节点弹框标题用：当前启用文本配置的生效 Base URL（内置云雾留空时回落默认地址）。
     activeBaseUrl: () => {

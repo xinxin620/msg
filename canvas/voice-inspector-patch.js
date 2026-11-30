@@ -794,12 +794,18 @@
     });
   }
 
+  // 节点下拉只列**已勾选**语音模型（用户要求，与设置页勾选一致）。
+  // 曾试过列全部+点选自动勾选，但下拉看不出勾选状态、观感像不对应，已回退。
+  function menuVoiceModels(profile) {
+    return selectedVoiceModels(profile);
+  }
+
   function currentModelMenuSignature() {
     const profile = activeVoiceProfile();
     const node = getSelectedAudioNode();
     return [
       profile && profile.id || "",
-      selectedVoiceModels(profile).join(","),
+      menuVoiceModels(profile).join(","),
       displayModel(node),
     ].join("|");
   }
@@ -834,7 +840,7 @@
 
   function buildModelMenu() {
     const profile = activeVoiceProfile();
-    const models = selectedVoiceModels(profile);
+    const models = menuVoiceModels(profile);
     const node = getSelectedAudioNode();
     const chosen = displayModel(node);
     const menu = document.createElement("div");
@@ -855,7 +861,8 @@
         item.title = model;
         const name = document.createElement("span");
         name.className = CARD_CLASS + "__menu-name";
-        name.textContent = model;
+        // 价目表有价就追加「（0.1元/次）」，没有则裸名（不猜价）
+        name.textContent = model + (window.__MS_USAGE__?.priceLabel?.(profile?.baseUrl || "", model) || "");
         item.appendChild(name);
         if (model === chosen) {
           const badge = document.createElement("span");
@@ -873,6 +880,8 @@
             return;
           }
           try {
+            // 先补勾选（pickVoiceModel 只认勾选集合），再写节点模型字段
+            window.__MS_VOICE_API_PATCH__?.selectModel?.(model);
             st.updateNodeData(node.id, { audioModelId: model });
             closeModelMenu();
             refreshCard();
@@ -886,7 +895,7 @@
       const empty = document.createElement("div");
       empty.className = CARD_CLASS + "__menu-empty";
       empty.textContent = profile
-        ? "当前语音 API 还没有勾选模型，请到设置里勾选。"
+        ? "当前语音 API 还没有勾选模型，请到设置里拉取并勾选。"
         : "请先完成语音 API 来源设置。";
       menu.appendChild(empty);
       const settings = document.createElement("button");
