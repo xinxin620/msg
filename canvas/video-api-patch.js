@@ -142,13 +142,18 @@
     };
   }
 
-  function readVideoState() {
+  // storedOverride：从本地 JSON 恢复时传入文件里的结构，缺省读 localStorage。
+  function readVideoState(storedOverride) {
     let stored = null;
-    try {
-      const raw = window.localStorage.getItem(VIDEO_PROFILES_KEY);
-      stored = raw ? JSON.parse(raw) : null;
-    } catch {
-      stored = null;
+    if (storedOverride !== undefined) {
+      stored = storedOverride;
+    } else {
+      try {
+        const raw = window.localStorage.getItem(VIDEO_PROFILES_KEY);
+        stored = raw ? JSON.parse(raw) : null;
+      } catch {
+        stored = null;
+      }
     }
     const list = Array.isArray(stored?.profiles) ? stored.profiles : [];
     const defaults = builtinProfile();
@@ -174,12 +179,24 @@
     return { version: 1, activeId, profiles };
   }
 
-  function saveVideoState() {
+  function saveVideoState(options = {}) {
     if (!videoState) return;
     try {
       window.localStorage.setItem(VIDEO_PROFILES_KEY, JSON.stringify(videoState));
     } catch {}
     publishActiveVideo();
+    if (!options.skipStorage) {
+      window.__MS_API_PROFILES_PATCH__?.requestConfigWrite?.();
+    }
+  }
+
+  // 「从本地恢复」分发入口：文件里的视频结构 → 归一化落 localStorage 并刷新界面。
+  function restoreFrom(stored) {
+    if (!stored || !Array.isArray(stored.profiles)) return false;
+    videoState = readVideoState(stored);
+    saveVideoState({ skipStorage: true });
+    if (videoActive) renderSection(true);
+    return true;
   }
 
   function profileFor(id) {
@@ -1331,9 +1348,10 @@
   }
 
   window.__MS_VIDEO_API_PATCH__ = {
-    version: "20261114-8",
+    version: "20261130-2",
     state: () => videoState,
     active: () => videoActive,
+    restoreFrom,
     // model-combo-patch 用：返回该卡可选视频模型（all）与已勾选（selected）。
     modelChoices: (id) => {
       const profile = profileFor(id);

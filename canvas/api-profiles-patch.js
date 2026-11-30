@@ -1398,8 +1398,8 @@
         <p class="ms-api-storage-card__description">
           ${
             hasDirectory
-              ? `API 密钥、接口地址和模型勾选会同步写入已授权文件夹「${escapeHtml(directoryName)}」中的 ${API_CONFIG_FILE_NAME}。`
-              : `API 密钥、接口地址和模型勾选会同步写入应用数据目录中的 JSON 文件。目标目录：${escapeHtml(API_CONFIG_APP_DATA_DIR)}，首次保存前需要手动授权一次。`
+              ? `图片/文本/视频/语音四套 API 的密钥、接口地址和模型勾选会同步写入已授权文件夹「${escapeHtml(directoryName)}」中的 ${API_CONFIG_FILE_NAME}。`
+              : `图片/文本/视频/语音四套 API 的密钥、接口地址和模型勾选会同步写入应用数据目录中的 JSON 文件。目标目录：${escapeHtml(API_CONFIG_APP_DATA_DIR)}，首次保存前需要手动授权一次。`
           }
         </p>
         ${directoryMeta ? `<p class="ms-api-storage-card__meta">${escapeHtml(directoryMeta)}</p>` : ""}
@@ -1462,6 +1462,27 @@
     return profileState;
   }
 
+  // v2 信封：state→domains.image，同时收文本/视频/语音三补丁的内存态。
+  // 补丁未加载/未就绪的域直接缺省（不写空壳），恢复端按存在与否分发。
+  const CONFIG_DOMAIN_PATCHES = [
+    ["text", "__MS_TEXT_API_PATCH__"],
+    ["video", "__MS_VIDEO_API_PATCH__"],
+    ["voice", "__MS_VOICE_API_PATCH__"],
+  ];
+
+  function collectConfigDomains(imageState) {
+    const domains = { image: imageState };
+    CONFIG_DOMAIN_PATCHES.forEach(([key, globalName]) => {
+      try {
+        const state = window[globalName]?.state?.();
+        if (state && Array.isArray(state.profiles) && state.profiles.length) {
+          domains[key] = state;
+        }
+      } catch (_) { /* 域缺省 */ }
+    });
+    return domains;
+  }
+
   function apiConfigFileContent() {
     const state = ensureProfileStateForStorage();
     if (!state) {
@@ -1469,10 +1490,10 @@
     }
     return JSON.stringify(
       {
-        version: 1,
+        version: 2,
         kind: "manshiguang-api-config",
         savedAt: new Date().toISOString(),
-        state,
+        domains: collectConfigDomains(state),
       },
       null,
       2,
@@ -1538,6 +1559,15 @@
         scheduleApiStorageWrite(260);
       }
     }
+  }
+
+  // 文本/视频/语音补丁保存配置后的联动入口：确保图片态已加载再走同一防抖写入，
+  // 未授权目录时静默跳过（与图片自身自动续写口径一致）。
+  function requestConfigWrite() {
+    if (!apiStorageState) apiStorageState = readApiStorageState();
+    if (apiStorageState.mode !== "directory" || !apiStorageState.directoryToken) return;
+    ensureProfileStateForStorage();
+    scheduleApiStorageWrite();
   }
 
   function scheduleApiStorageWrite(delay = 500) {
@@ -1612,8 +1642,10 @@
         throw new Error("配置文件超过 5 MB，已拒绝读取");
       }
       const parsed = JSON.parse(result.content);
+      // v2 读 domains.image；旧 v1（state=图片态）与更早裸结构继续兼容。
+      const domains = parsed?.domains || { image: parsed?.state || parsed };
       const restored = normalizeProfileState(
-        parsed?.state || parsed,
+        domains.image,
         findNativeVendorCard(),
       );
       profileState = restored;
@@ -1621,11 +1653,26 @@
       saveProfileState({ skipStorage: true });
       syncActiveToCanvas();
       renderManager(true);
+      const restoredDomains = ["image"];
+      const skippedDomains = [];
+      CONFIG_DOMAIN_PATCHES.forEach(([key, globalName]) => {
+        if (!domains[key]) return;
+        const patch = window[globalName];
+        if (patch && typeof patch.restoreFrom === "function" && patch.restoreFrom(domains[key])) {
+          restoredDomains.push(key);
+        } else {
+          skippedDomains.push(key);
+        }
+      });
       apiStorageState.lastRestoredAt = new Date().toISOString();
       saveApiStorageState();
       renderApiStorageCard();
+      const domainText = restoredDomains.join("/");
+      const skipText = skippedDomains.length
+        ? `；${skippedDomains.join("/")} 对应设置未加载，打开后再恢复一次`
+        : "";
       setApiStorageStatus(
-        `恢复成功：已从「${apiStorageState.directoryName || API_CONFIG_APP_DATA_DIR}」读取 ${restored.profiles.length} 个 API 配置。`,
+        `恢复成功：已从「${apiStorageState.directoryName || API_CONFIG_APP_DATA_DIR}」读取 ${domainText} 配置（图片 ${restored.profiles.length} 个）。${skipText}`,
         false,
         false,
       );
@@ -2392,7 +2439,8 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261128-2",
+    version: "20261130-2",
+    requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
       if (!profile) return { all: [], selected: [] };

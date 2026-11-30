@@ -155,13 +155,18 @@
     return name || "云雾";
   }
 
-  function readVoiceState() {
+  // storedOverride：从本地 JSON 恢复时传入文件里的结构，缺省读 localStorage。
+  function readVoiceState(storedOverride) {
     let stored = null;
-    try {
-      const raw = window.localStorage.getItem(VOICE_PROFILES_KEY);
-      stored = raw ? JSON.parse(raw) : null;
-    } catch {
-      stored = null;
+    if (storedOverride !== undefined) {
+      stored = storedOverride;
+    } else {
+      try {
+        const raw = window.localStorage.getItem(VOICE_PROFILES_KEY);
+        stored = raw ? JSON.parse(raw) : null;
+      } catch {
+        stored = null;
+      }
     }
     const list = Array.isArray(stored?.profiles) ? stored.profiles : [];
     // 内置云雾卡始终排在最前，并回填用户填过的语音接口 Key/Base URL，
@@ -188,12 +193,24 @@
     return { version: 3, activeId, profiles };
   }
 
-  function saveVoiceState() {
+  function saveVoiceState(options = {}) {
     if (!voiceState) return;
     try {
       window.localStorage.setItem(VOICE_PROFILES_KEY, JSON.stringify(voiceState));
     } catch {}
     publishActiveVoice();
+    if (!options.skipStorage) {
+      window.__MS_API_PROFILES_PATCH__?.requestConfigWrite?.();
+    }
+  }
+
+  // 「从本地恢复」分发入口：文件里的语音结构 → 归一化落 localStorage 并刷新界面。
+  function restoreFrom(stored) {
+    if (!stored || !Array.isArray(stored.profiles)) return false;
+    voiceState = readVoiceState(stored);
+    saveVoiceState({ skipStorage: true });
+    if (voiceActive) renderSection(true);
+    return true;
   }
 
   function profileFor(id) {
@@ -1561,9 +1578,10 @@
   }
 
   window.__MS_VOICE_API_PATCH__ = {
-    version: "20261114-8",
+    version: "20261130-2",
     state: () => voiceState,
     active: () => voiceActive,
+    restoreFrom,
     // model-combo-patch 用：返回该卡可选语音模型（all）与已勾选（selected）。
     modelChoices: (id) => {
       const profile = profileFor(id);
