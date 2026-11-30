@@ -340,7 +340,7 @@
       const trimmed = line.trim();
       const m = PROMPT_ITEM_RE.exec(trimmed);
       if (m) {
-        item = { id: m[1], name: (m[2] || "").trim(), copyLines: 0 };
+        item = { id: m[1], name: (m[2] || "").trim(), copyLines: 0, body: "" };
         items.push(item);
         inCopy = false;
         return;
@@ -349,7 +349,10 @@
       if (!item) return;
       if (/^###\s*可复制提示词/.test(trimmed)) { inCopy = true; return; }
       if (/^###\s/.test(trimmed)) { inCopy = false; return; }
-      if (inCopy && trimmed.startsWith(">")) item.copyLines += 1;
+      if (inCopy && trimmed.startsWith(">")) {
+        item.copyLines += 1;
+        item.body = (item.body ? item.body + "\n" : "") + trimmed.replace(/^>\s?/, "");
+      }
     });
     return { items, missingCopy: items.filter((i) => !i.copyLines).length };
   }

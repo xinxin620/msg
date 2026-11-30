@@ -1634,12 +1634,21 @@
     }
 
     parsed.items.forEach((item) => {
-      const card = el("div", "prompt-item" + (item.copyLines ? "" : " is-missing"));
-      const head = el("div", "pi-head");
+      const has = !!item.body;
+      const card = el("div", "prompt-item" + (has ? "" : " is-missing"));
+      const head = el("div", "pi-head" + (has ? " is-clickable" : ""));
       head.appendChild(el("span", "ai-id", escapeHtml(item.id)));
       head.appendChild(el("span", "ai-name", escapeHtml(item.name || "")));
-      head.appendChild(el("span", "pi-count", item.copyLines ? item.copyLines + " 行正文" : "缺正文 ⚠"));
+      head.appendChild(el("span", "pi-count", has ? item.copyLines + " 行正文" : "缺正文 ⚠"));
+      if (has) head.appendChild(el("span", "scene-caret", '<svg class="icon"><use href="#s-icon-script"></use></svg>'));
       card.appendChild(head);
+
+      const bodyEl = el("div", "pi-body");
+      if (has) bodyEl.appendChild(copyBlock("可复制提示词（整段粘出去就能用）", item.body, "en"));
+      else bodyEl.appendChild(el("p", "gen-hint", "本条目没解析出 `### 可复制提示词` 正文（应落在《资产生图提示词.md》对应条目下）。"));
+      card.appendChild(bodyEl);
+
+      if (has) head.addEventListener("click", () => card.classList.toggle("is-expanded"));
       content.appendChild(card);
     });
   }

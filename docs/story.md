@@ -38,7 +38,7 @@
 项目内按制作阶段分三个 tab（`STAGES` 注册表，files 顺序即子标签顺序）：
 1. **原文与剧本**：`原文.md`（小说/大纲原文，raw 预览）+ `剧本.md`（专用渲染）。`原文.md` 是本域新增约定（skills 没有这个契约），生成批次「小说转剧本」从这里取输入。
 2. **分镜工作台**：`H3分镜.md` → `parseH3` 单元卡（时长徽标 **4–15 秒越界标红**、模式、SHOT 表、英文正文块/中文对照块分块 + 一键复制）。
-3. **资产列表**：`视觉设定.md` → `parseVisualAssets` 按四类分组（空组也显示）；`资产生图提示词.md` → `parseAssetPrompts` IMG 项 + 缺可复制正文计数。
+3. **资产列表**：`视觉设定.md` → `parseVisualAssets` 按四类分组（空组也显示）；`资产生图提示词.md` → `parseAssetPrompts` IMG 项 + 缺可复制正文计数。**生图提示词卡可展开**（`20261130-10`）：`parseAssetPrompts` 把每条 `### 可复制提示词` 下的 `>` 引用行剥成 `item.body`，`renderPrompts` 每张有正文的卡头部点一下展开 `copyBlock`（复用 H3 视图那套复制块，「复制」按钮整段粘走、缺正文的显示提示、`is-expanded` 控显隐 + caret 旋转，缺正文卡不可点）。
 剧集树状态点随之改为按阶段 3 个（script=紫 / storyboard=粉 / assets=绿）。
 
 ## 实体与键位
