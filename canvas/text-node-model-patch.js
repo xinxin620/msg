@@ -15,17 +15,12 @@
   }
 
   function getModels(profile) {
-    // 优先宿主补丁 menuModels（该卡全部已拉取文本模型，口径=接管筛选 isTextModel）；
-    // 兜底：catalog 全量过语音/图片名单（宿主补丁未就绪时），再退已勾选。
-    try {
-      const all = window.__MS_TEXT_API_PATCH__?.menuModels?.();
-      if (Array.isArray(all) && all.length) return all;
-    } catch { /* 走兜底 */ }
+    // 节点下拉只列**已勾选**模型（用户明确要求，与设置页勾选一致、所见即所勾）。
+    // 曾试过列全部已拉取模型+点选自动勾选，但下拉里看不出勾选状态、观感像「不对应」，已回退。
     const catalog = Array.isArray(profile?.modelCatalog) ? profile.modelCatalog : [];
     const selected = Array.isArray(profile?.selectedModels) ? profile.selectedModels : [];
     const re = /tts|text-to-speech|speech|voice|audio[-_.]?(?:gen|synthesis)|t2a|cosyvoice|sambert|volctts|minimax[-_.]?tts|eleven|fish[-_.]?speech|chat[-_.]?tts|doubao[-_.]?speech|paraformer|whisper|transcri|ocr|embedding|rerank|moderation|realtime|safety/i;
-    const fromCatalog = catalog.filter((m) => !re.test(m));
-    return fromCatalog.length ? fromCatalog : selected.filter((m) => catalog.includes(m) && !re.test(m));
+    return selected.filter((m) => catalog.includes(m) && !re.test(m));
   }
 
   function persistModel(model) {
