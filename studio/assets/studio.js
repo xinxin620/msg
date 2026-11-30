@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261127-30";
+  const VERSION = "20261127-32";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";

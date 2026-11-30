@@ -966,6 +966,7 @@
       "max_tokens：模型单次最多输出多少 token（推理模型的思考也算在这里）。" +
       "填得比所选模型的真实 max 输出还大也不会多出，会被静默截到模型上限；太小会把成稿拦腰截断。";
     row3.appendChild(maxTok);
+    card.appendChild(row3);
 
     const presetRow = el("div", "task-preset");
     presetRow.appendChild(el("span", "task-hint", "预设"));
