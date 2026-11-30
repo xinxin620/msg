@@ -126,11 +126,11 @@
       {
         key: "language",
         label: "提示词语言",
-        def: "mix",
+        def: "en",
         options: [
+          { value: "en", label: "英文为主", brief: "正文用英文书写，人物/地名可括注中文参考" },
           { value: "mix", label: "中英结合、中文为主", brief: "中英结合、中文为主，关键材质/风格/镜头词用英文" },
           { value: "zh", label: "纯中文", brief: "纯中文" },
-          { value: "en", label: "纯英文", brief: "纯英文（人物/地点名用中文原名括注）" },
         ],
       },
       {
