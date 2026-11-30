@@ -208,7 +208,13 @@
   function closeCombo() { if (openCombo) openCombo.setOpen(false); }
   document.addEventListener("pointerdown", (e) => { if (openCombo && !openCombo.el.contains(e.target)) closeCombo(); }, true);
   window.addEventListener("resize", closeCombo);
-  window.addEventListener("scroll", closeCombo, true);
+  // 页面滚动会让 fixed 面板脱离按钮，要关；但面板自身滚动必须放过——
+  // 旧版无条件关，列表一多滚一下轮子面板就消失，看着像「不能滚动」。
+  window.addEventListener("scroll", (e) => {
+    if (!openCombo) return;
+    if (openCombo.el.contains(e.target)) return;
+    closeCombo();
+  }, true);
 
   function comboSelect(opts) {
     const control = el("div", "combo");
@@ -251,8 +257,13 @@
       const r = btn.getBoundingClientRect();
       list.style.left = r.left + "px";
       list.style.minWidth = r.width + "px";
-      const below = window.innerHeight - r.bottom;
-      if (below < 200 && r.top > below) {
+      const below = window.innerHeight - r.bottom - 12;
+      const above = r.top - 12;
+      const up = below < 200 && r.top > below;
+      // max-height 按实际展开方向的可用空间算：写死 320 时，卡片靠窗口底部
+      // 面板会伸出屏幕，出屏那截既滚不到也点不着，看着就是「滚不动」。
+      list.style.maxHeight = Math.min(320, Math.max(120, up ? above : below)) + "px";
+      if (up) {
         list.classList.add("is-up");
         list.style.top = "auto";
         list.style.bottom = window.innerHeight - r.top + 6 + "px";

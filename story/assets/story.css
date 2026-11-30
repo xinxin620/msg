@@ -133,6 +133,8 @@ button { color: inherit; font: inherit; cursor: pointer; }
   padding: 8px; border: 1px solid var(--border); border-radius: 14px;
   background: var(--bg-soft); box-shadow: var(--shadow-lg);
   display: flex; flex-direction: column; gap: 6px; animation: comboPop 0.14s ease;
+  /* 触控板/滚轮滚到底不要带着整页一起滚（滚链会把面板推出视野） */
+  overscroll-behavior: contain;
 }
 .combo-list[hidden] { display: none; }
 @keyframes comboPop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
