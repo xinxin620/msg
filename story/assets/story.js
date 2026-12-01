@@ -165,9 +165,9 @@
         label: "提示词语言",
         def: "en",
         options: [
-          { value: "pure", label: "纯英文", brief: "纯英文：正文全部用英文书写，不出现任何中文；人物/地点用《视觉设定.md》的英文画面代称点名" },
-          { value: "en", label: "中英结合（英文为主）", brief: "中英结合、英文为主：句法用英文，但必须带中文括注——资产名（Lin Zhao 林昭）、关键外观词组（pale blue chunky knit wool sweater 浅蓝粗针织羊毛毛衣）、逐件写的部件名（mandarin-collar jacket 立领夹克）三类各至少一处，每条正文至少 3 处中文；中文只跟英文之后作括注，不单独成句" },
-          { value: "zh", label: "纯中文", brief: "纯中文：正文全部用中文书写，不出现英文术语" },
+          { value: "pure", label: "纯英文", brief: "纯英文：可复制正文只出一段英文，不写中文对照段；人物/地点用《视觉设定.md》的英文画面代称点名" },
+          { value: "en", label: "中英结合（英文为主）", brief: "中英结合、英文为主：可复制正文写两段——第 1 段整段英文（出图喂这段），空一行，第 2 段整段中文逐句对照（给人看的，不参与出图）；中文段不是摘要，不得只翻前几句，也不做中英逐词括注" },
+          { value: "zh", label: "纯中文", brief: "纯中文：可复制正文只出一段中文，不写英文段，正文不出现英文术语" },
         ],
       },
     ],
@@ -1853,8 +1853,9 @@
       card.appendChild(head);
 
       const bodyEl = el("div", "pi-body");
-      if (has) bodyEl.appendChild(copyBlock("可复制提示词（整段粘出去就能用）", item.body, "en"));
-      else bodyEl.appendChild(el("p", "gen-hint", "本条目没解析出 `### 可复制提示词` 正文（应落在《资产生图提示词.md》对应条目下）。"));
+      if (has) bodyEl.appendChild(copyBlock(item.bodyZh ? "可复制提示词 · 英文正文（出图用这段）" : "可复制提示词（整段粘出去就能用）", item.bodyEn || item.body, "en"));
+      if (item.bodyZh) bodyEl.appendChild(copyBlock("中文对照", item.bodyZh, "zh"));
+      else if (!has) bodyEl.appendChild(el("p", "gen-hint", "本条目没解析出 `### 可复制提示词` 正文（应落在《资产生图提示词.md》对应条目下）。"));
       card.appendChild(bodyEl);
 
       if (has) head.addEventListener("click", (e) => {
@@ -1888,8 +1889,10 @@
         ta.focus();
         cancelBtn.addEventListener("click", () => {
           bodyEl.replaceChildren();
-          if (has) bodyEl.appendChild(copyBlock("可复制提示词（整段粘出去就能用）", item.body, "en"));
-          else bodyEl.appendChild(el("p", "gen-hint", "本条目没解析出 `### 可复制提示词` 正文。"));
+          if (has) {
+            bodyEl.appendChild(copyBlock(item.bodyZh ? "可复制提示词 · 英文正文（出图用这段）" : "可复制提示词（整段粘出去就能用）", item.bodyEn || item.body, "en"));
+            if (item.bodyZh) bodyEl.appendChild(copyBlock("中文对照", item.bodyZh, "zh"));
+          } else bodyEl.appendChild(el("p", "gen-hint", "本条目没解析出 `### 可复制提示词` 正文。"));
         });
         saveBtn.addEventListener("click", async () => {
           const ep = currentEpisode();
@@ -2005,20 +2008,22 @@
   }
 
   // 出一张图 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
+  // 正文只喂英文段（`bodyEn`）：「中英结合」条目里中文对照段不参与出图，否则模型会把汉字当画面文字。
   async function generateOne(item, ctx, signal) {
     const { ep } = ctx;
+    const prompt = item.bodyEn || item.body;
     const aspectRatio = ctx.ratioOf ? ctx.ratioOf(item) : (ctx.aspectRatio || "16:9");
     if (confirmBackend === "comfy") {
       if (!confirmComfyWorkflow) throw new Error("ComfyUI 没选工作流，请到顶部「ComfyUI 工作流」下拉选一个。");
       const result = await IMG.generateImageComfy({
-        prompt: item.body,
+        prompt,
         workflowPath: confirmComfyWorkflow,
         signal,
       });
       return await IMG.resultToBlob(result, signal);
     }
     const result = await IMG.generateImage({
-      prompt: item.body, aspectRatio, imageSize: "2K",
+      prompt, aspectRatio, imageSize: "2K",
       profileId: confirmApiTransit || undefined,
       model: confirmApiModel || undefined,
       signal,

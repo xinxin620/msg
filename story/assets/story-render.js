@@ -330,6 +330,28 @@
 
   // 资产生图提示词.md：## IMG-xxx · 名 条目；### 可复制提示词 下引用块行（> 开头）算有正文。
   const PROMPT_ITEM_RE = /^##\s+(IMG-[A-Z0-9-]+)\s*(?:·\s*(.*))?$/;
+  const HAS_CJK_RE = /[㐀-鿿　-〿＀-￯]/;
+
+  // 「中英结合」正文＝整段英文 + 空一行 + 整段中文对照。按空行切段，含汉字的段算中文。
+  // 模型漏了那个空行时退一步：在「前面几行都不含汉字」的第一条含汉字行处切。
+  // 首段就是中文（纯中文档）或整段每行都混着汉字（旧逐词括注）时不算双语，en 留空/单段。
+  function splitBilingualBody(body) {
+    const text = String(body || "").replace(/\r\n?/g, "\n").trim();
+    if (!text) return { en: "", zh: "", bilingual: false };
+    let blocks = text.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
+    if (blocks.length === 1) {
+      const lines = blocks[0].split("\n");
+      const cut = lines.findIndex((l, i) => i > 0 && HAS_CJK_RE.test(l) && !lines.slice(0, i).some((s) => HAS_CJK_RE.test(s)));
+      if (cut > 0) blocks = [lines.slice(0, cut).join("\n"), lines.slice(cut).join("\n")];
+    }
+    const zhIdx = blocks.findIndex((b) => HAS_CJK_RE.test(b));
+    if (zhIdx < 0) return { en: blocks.join("\n\n"), zh: "", bilingual: false };
+    return {
+      en: blocks.slice(0, zhIdx).join("\n\n"),
+      zh: blocks.slice(zhIdx).join("\n\n"),
+      bilingual: zhIdx > 0,
+    };
+  }
 
   function parseAssetPrompts(text) {
     const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
@@ -365,7 +387,18 @@
       }
     });
     if (item) item.endLine = lines.length;
+    items.forEach((it) => applyBilingual(it));
     return { items, missingCopy: items.filter((i) => !i.copyLines).length };
+  }
+
+  // 给条目补 bodyEn/bodyZh/bilingual：bodyEn＝喂生图模型的那段（中英结合时只取英文段），
+  // bodyZh＝中文对照段。单语（纯英文/纯中文/旧的逐词括注混排）时 bodyEn＝整段正文、bodyZh 空，
+  // 行为与改动前一致。
+  function applyBilingual(item) {
+    const parts = splitBilingualBody(item.body);
+    item.bilingual = parts.bilingual;
+    item.bodyEn = parts.bilingual ? parts.en : item.body;
+    item.bodyZh = parts.bilingual ? parts.zh : "";
   }
 
   // 把某 IMG 条目 `### 可复制提示词` 下的引用正文整段换成 newBody（每行重新加 `> ` 前缀）。
@@ -428,5 +461,5 @@
     return lines.join("\n") + "\n";
   }
 
-  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, parseAssetPrompts, replacePromptCopyBody, mergePromptSections, TAGS };
+  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, parseAssetPrompts, replacePromptCopyBody, mergePromptSections, splitBilingualBody, TAGS };
 })();
