@@ -1687,6 +1687,43 @@
   const ASSETS_DIR = "assets"; // 相对本集目录，存生成/上传的图片
   let confirmAbort = null; // 批量生成的中止器（顶部「停止」触发）
 
+  // 出图后端：api=画布图片 API（grsai/云雾），comfy=画布 ComfyUI（工作流出图）。选择沿用一次。
+  const CONFIRM_BACKEND_KEY = "manshiguang:story:confirm-backend";
+  let confirmBackend = "api";
+  try { const b = localStorage.getItem(CONFIRM_BACKEND_KEY); if (b === "comfy" || b === "api") confirmBackend = b; } catch (_) {}
+  function persistConfirmBackend() {
+    try { localStorage.setItem(CONFIRM_BACKEND_KEY, confirmBackend); } catch (_) {}
+  }
+  // ComfyUI 后端选的工作流（相对 workflows/ 的路径）。
+  const CONFIRM_COMFY_WF_KEY = "manshiguang:story:confirm-comfy-workflow";
+  let confirmComfyWorkflow = "";
+  try { confirmComfyWorkflow = localStorage.getItem(CONFIRM_COMFY_WF_KEY) || ""; } catch (_) {}
+  function persistConfirmComfyWorkflow(p) {
+    confirmComfyWorkflow = p;
+    try { localStorage.setItem(CONFIRM_COMFY_WF_KEY, p); } catch (_) {}
+  }
+
+  // 当前后端就绪？（api 看图片 API 配置；comfy 看 ComfyUI 配置 + 已勾选工作流）
+  function confirmBackendReady() {
+    return confirmBackend === "comfy" ? IMG.comfyReady() : IMG.imageConfig().ready;
+  }
+
+  // 出一张图 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
+  async function generateOne(item, ctx, signal) {
+    const { ep, aspectRatio } = ctx;
+    if (confirmBackend === "comfy") {
+      if (!confirmComfyWorkflow) throw new Error("ComfyUI 没选工作流，请到顶部「ComfyUI 工作流」下拉选一个。");
+      const result = await IMG.generateImageComfy({
+        prompt: item.body,
+        workflowPath: confirmComfyWorkflow,
+        signal,
+      });
+      return await IMG.resultToBlob(result, signal);
+    }
+    const result = await IMG.generateImage({ prompt: item.body, aspectRatio, imageSize: "2K", signal });
+    return await IMG.resultToBlob(result, signal);
+  }
+
   // 某 ID 已存哪些图片文件（`<id>.png`/`<id>-2.png`…），返回最新一个文件名；目录没有/读失败→空。
   async function latestAdopted(epName, imgId) {
     let files;
@@ -1765,14 +1802,75 @@
     host.appendChild(abortBtn);
 
     // 批量栏：生成全部缺图 / 生成角色四宫格 / 停止。
+    // 批量栏：出图后端切换（图片 API / ComfyUI）+ ComfyUI 工作流下拉 + 生成全部缺图 / 四宫格。
     const batch = el("div", "confirm-batch");
+
+    const backRow = el("div", "confirm-backrow");
+    backRow.appendChild(el("span", "task-label", "出图后端"));
+    const apiBtn = el("button", "btn-ghost confirm-back" + (confirmBackend === "api" ? " is-active" : ""), "图片 API");
+    apiBtn.type = "button";
+    const comfyBtn = el("button", "btn-ghost confirm-back" + (confirmBackend === "comfy" ? " is-active" : ""), "ComfyUI");
+    comfyBtn.type = "button";
+    backRow.appendChild(apiBtn);
+    backRow.appendChild(comfyBtn);
+    batch.appendChild(backRow);
+
+    // ComfyUI 工作流下拉（仅 ComfyUI 后端显示）：列当前 ComfyUI 已存工作流。
+    const wfRow = el("div", "confirm-wfrow" + (confirmBackend === "comfy" ? "" : " is-hidden"));
+    wfRow.appendChild(el("span", "task-label", "ComfyUI 工作流"));
+    const wfCombo = comboSelect([]);
+    wfCombo.el.classList.add("confirm-wf-combo");
+    wfCombo.onChange((p) => persistConfirmComfyWorkflow(p));
+    wfRow.appendChild(wfCombo.el);
+    const wfNote = el("span", "task-hint confirm-wf-note", "");
+    wfRow.appendChild(wfNote);
+    batch.appendChild(wfRow);
+
     const all = el("button", "btn-primary confirm-all", "生成全部缺图");
     all.type = "button";
     const quad = el("button", "btn-ghost confirm-quad", "生成角色四宫格");
     quad.type = "button";
-    batch.appendChild(all);
-    batch.appendChild(quad);
+    const actions = el("div", "confirm-actions-row");
+    actions.appendChild(all);
+    actions.appendChild(quad);
+    batch.appendChild(actions);
     host.appendChild(batch);
+
+    // 加载 ComfyUI 工作流清单（按需；选 ComfyUI 后端时拉一次）。
+    let comfyLoaded = false;
+    async function loadComfyWorkflows() {
+      if (comfyLoaded) return;
+      comfyLoaded = true;
+      wfNote.textContent = "正在读取 ComfyUI 工作流…";
+      try {
+        const cfg = IMG.comfyConfig();
+        if (!cfg.ready || !cfg.profile) { wfNote.textContent = "ComfyUI 未配置（去「设置 · ComfyUI 设置」填地址并勾选工作流）"; return; }
+        const list = await IMG.comfyWorkflowList(cfg.profile);
+        wfCombo.setOptions(list.map((w) => ({ value: w.path, label: w.name })));
+        const picked = list.some((w) => w.path === confirmComfyWorkflow) ? confirmComfyWorkflow : (list[0]?.path || "");
+        wfCombo.value = picked;
+        persistConfirmComfyWorkflow(picked);
+        wfNote.textContent = list.length ? `共 ${list.length} 个工作流` : "这个 ComfyUI 里没有已保存的工作流";
+      } catch (error) {
+        wfNote.textContent = "读工作流失败：" + (error?.message || error);
+      }
+    }
+    apiBtn.addEventListener("click", () => {
+      confirmBackend = "api";
+      persistConfirmBackend();
+      apiBtn.classList.add("is-active");
+      comfyBtn.classList.remove("is-active");
+      wfRow.classList.add("is-hidden");
+    });
+    comfyBtn.addEventListener("click", () => {
+      confirmBackend = "comfy";
+      persistConfirmBackend();
+      comfyBtn.classList.add("is-active");
+      apiBtn.classList.remove("is-active");
+      wfRow.classList.remove("is-hidden");
+      loadComfyWorkflows();
+    });
+    if (confirmBackend === "comfy") loadComfyWorkflows();
 
     const grid = el("div", "confirm-grid");
     items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, aspectRatio })));
@@ -1808,8 +1906,12 @@
 
   // 串行跑一批「生成→存盘→采用」，共享 abort（停止按钮）。kind 仅供 toast 措辞。
   async function runBatch(items, ep, adopted, aspectRatio, kind, abortBtn) {
-    const cfg = IMG.imageConfig();
-    if (!cfg.ready) { toast(`图片 API 未就绪（缺 ${cfg.missing.join("、")}），先去「设置 · API设置」`, true); return; }
+    if (!confirmBackendReady()) {
+      toast(confirmBackend === "comfy"
+        ? "ComfyUI 未就绪（缺已勾选工作流或配置），切到「图片 API」后端或先去 ComfyUI 设置"
+        : "图片 API 未就绪，先去「设置 · API设置」", true);
+      return;
+    }
     const targets = items.filter((i) => i.body && !(kind === "missing" && adopted[i.id]));
     if (!targets.length) { toast(kind === "quad" ? "人物条目都已采用" : "没有待出图条目"); return; }
     confirmAbort = new AbortController();
@@ -1829,8 +1931,7 @@
       if (genBtn) genBtn.disabled = true;
       setStatus("生成中…", "is-generating");
       try {
-        const result = await IMG.generateImage({ prompt: item.body, aspectRatio, imageSize: "2K", signal: confirmAbort.signal });
-        const blob = await IMG.resultToBlob(result, confirmAbort.signal);
+        const blob = await generateOne(item, { ep, aspectRatio }, confirmAbort.signal);
         const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
         adopted[item.id] = name;
         card.classList.remove("is-generating");
@@ -1918,16 +2019,20 @@
       }, 300);
     });
 
-    // 生成（单张；可被顶部「停止」中止：controller 记在 card._genAbort）。
+    // 生成（单张；可被顶部「停止」中止：controller 记在 card._genAbort）。按当前后端（图片 API / ComfyUI）。
     genBtn.addEventListener("click", async () => {
       if (!item.body) return;
+      if (!confirmBackendReady()) {
+        setStatus(confirmBackend === "comfy" ? "缺 ComfyUI" : "缺图片 API", "is-failed");
+        toast(confirmBackend === "comfy" ? "ComfyUI 未就绪：选工作流或切「图片 API」" : "图片 API 未就绪，先去「设置 · API设置」", true);
+        return;
+      }
       const ctrl = new AbortController();
       card._genAbort = ctrl;
       genBtn.disabled = true;
       setStatus("生成中…", "is-generating");
       try {
-        const result = await IMG.generateImage({ prompt: item.body, aspectRatio, imageSize: "2K", signal: ctrl.signal });
-        const blob = await IMG.resultToBlob(result, ctrl.signal);
+        const blob = await generateOne(item, { ep, aspectRatio }, ctrl.signal);
         const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
         card.classList.remove("is-generating");
         card.classList.add("is-adopted");

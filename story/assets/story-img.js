@@ -18,6 +18,14 @@
   const POLL_INTERVAL_MS = 2500;
   const POLL_TIMEOUT_MS = 6 * 60 * 1000;
 
+  // ComfyUI 后端：与画布同源的 ComfyUI 设置（manshiguang:canvas-comfyui）+ 工作流，
+  // 提交/取图走 server.py 的 /__comfy/ 转发（代理已带 X-MS-Comfy-Key，无需改 ComfyUI 跨源参数）。
+  const COMFY_KEY = "manshiguang:canvas-comfyui";
+  const COMFY_PROXY = "/__comfy/";
+  const COMFY_POLL_MS = 1500;
+  const COMFY_TIMEOUT_MS = 10 * 60 * 1000;
+  const COMFY_HELPER = () => window.__MS_COMFY_WORKFLOW__;
+
   function readJson(key, fallback) {
     try {
       const raw = window.localStorage.getItem(key);
@@ -404,8 +412,9 @@
     return { url: result };
   }
 
-  // 出图结果 → 可写盘的 Blob。dataUrl 直接解码；远程 URL 走 fetch（跨域被拦时走 proxy 取 body）。
+  // 出图结果 → 可写盘的 Blob。{blob} 直传；{dataUrl} 直接解码；远程 {url} 走 fetch（跨域被拦时走 proxy 取 body）。
   async function resultToBlob(result, signal) {
+    if (result?.blob) return result.blob;
     if (result?.dataUrl) {
       const binary = result.dataUrl.split(",")[1];
       const mime = (result.dataUrl.match(/^data:([^;,]+)/) || [])[1] || "image/png";
@@ -421,5 +430,245 @@
     throw new Error("没有可保存的图片结果。");
   }
 
-  window.__MS_STORY_IMG__ = { imageConfig, generateImage, resultToBlob, familyOf };
+  /* ===== ComfyUI 后端：读画布同款配置 + 工作流，提示词注入 + 提交/轮询/取图 ===== */
+
+  function normalizeComfyUrl(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return "";
+    const withScheme = /^https?:\/\//i.test(text) ? text : `http://${text}`;
+    try {
+      const url = new URL(withScheme);
+      return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
+    } catch (_) {
+      return withScheme.replace(/\/+$/, "");
+    }
+  }
+
+  // 画布 ComfyUI 设置（与 comfy-node-patch readComfyState 同键同形）：{ activeId, profiles[{id,name,baseUrl,apiKey,selectedWorkflows}] }。
+  function readComfyState() {
+    const stored = readJson(COMFY_KEY, null);
+    if (stored && Array.isArray(stored.profiles)) return stored;
+    return { activeId: "local", profiles: [
+      { id: "local", name: "本地 ComfyUI", baseUrl: "http://127.0.0.1:8188", apiKey: "" },
+      { id: "cloud", name: "云端 ComfyUI", baseUrl: "", apiKey: "" },
+    ] };
+  }
+
+  // active ComfyUI profile + 它已勾选的工作流（与画布 checkedPathsOf 同口径：条目带 baseUrl 时必须同址）。
+  function comfyConfig() {
+    const cs = readComfyState();
+    const profile = cs.profiles.find((p) => p && p.id === cs.activeId) || cs.profiles[0] || null;
+    if (!profile || !profile.baseUrl || !normalizeComfyUrl(profile.baseUrl)) {
+      return { ready: false, missing: ["ComfyUI 服务地址", "请先到「设置 · ComfyUI 设置」填好并启用一个 ComfyUI"] };
+    }
+    const url = normalizeComfyUrl(profile.baseUrl);
+    const list = Array.isArray(profile.selectedWorkflows) ? profile.selectedWorkflows : [];
+    const paths = list
+      .filter((item) => !item || typeof item !== "object" || !item.baseUrl || normalizeComfyUrl(item.baseUrl) === url)
+      .map((item) => (typeof item === "string" ? item : item && item.path))
+      .filter(Boolean);
+    if (!paths.length && profile.selectedWorkflow && typeof profile.selectedWorkflow.path === "string") {
+      paths.push(profile.selectedWorkflow.path);
+    }
+    const missing = [];
+    if (!paths.length) missing.push("没有已勾选的 ComfyUI 工作流，请到画布 ComfyUI 节点或「ComfyUI 设置」勾选");
+    return { ready: missing.length === 0, profile, base: url, key: profile.apiKey || "", workflows: paths, missing };
+  }
+
+  function comfyHeaders(profile) {
+    const headers = {};
+    if (profile && profile.apiKey && profile.apiKey.trim()) headers["X-MS-Comfy-Key"] = profile.apiKey.trim();
+    return headers;
+  }
+
+  // 拉某 ComfyUI 上已存工作流清单（画布 loadWorkflowList 同端点），供下拉选。
+  async function comfyWorkflowList(profile) {
+    const base = normalizeComfyUrl(profile.baseUrl);
+    if (!base) return [];
+    const response = await fetch(
+      `${COMFY_PROXY}userdata?dir=workflows&recurse=true&split=false&full_info=true&base=${encodeURIComponent(base)}`,
+      { method: "GET", cache: "no-store", headers: comfyHeaders(profile) },
+    );
+    const text = await response.text();
+    let payload = null;
+    try { payload = JSON.parse(text); } catch (_) { payload = null; }
+    if (!response.ok) throw new Error(payload?.error || `HTTP ${response.status}`);
+    if (!Array.isArray(payload)) throw new Error("工作流列表格式无法识别");
+    return payload
+      .filter((item) => item && typeof item.path === "string" && item.path.trim())
+      .map((item) => { const path = item.path.trim(); return { path, name: path.split("/").filter(Boolean).pop() || path }; })
+      .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+  }
+
+  // 读工作流（画布同款 userdata 端点）→ 转 API 格式。
+  async function comfyReadWorkflow(base, apiKey, path) {
+    const response = await fetch(
+      `${COMFY_PROXY}api/userdata/${encodeURIComponent(`workflows/${path}`)}?base=${encodeURIComponent(base)}`,
+      { method: "GET", cache: "no-store", headers: comfyHeaders({ apiKey }) },
+    );
+    const text = await response.text();
+    let payload = null;
+    try { payload = JSON.parse(text); } catch (_) { payload = null; }
+    if (!response.ok) throw new Error(`读取工作流失败 HTTP ${response.status}`);
+    const helper = COMFY_HELPER();
+    if (!payload || (!Array.isArray(payload.nodes) && !helper.isApiFormat(payload))) {
+      throw new Error("这个文件不是可执行的 ComfyUI 工作流（既无 nodes 数组，也不是 API 格式）。");
+    }
+    return helper.convert(payload, {});
+  }
+
+  // 提示词注入：把文本写进工作流正确的正向提示词字段（照搬画布 POSITIVE_RE / 系统槽判定 / combo 判）。
+  function injectPrompt(prompt, promptText) {
+    const helper = COMFY_HELPER();
+    const editable = helper.editableFields(prompt);
+    const feedsTo = buildComfyFeedsTo(prompt);
+    const POSITIVE_RE = /(^|[^a-z])(text|prompt|positive)|prompt$/i;
+    const NEGATIVE_RE = /negative|nagative|bad|unwant/i;
+    const SYSTEM_SLOT_RE = /(^|_)(system|role|instruction|persona)(_|$)/i;
+    const TEXT_INPUT_CLASS_RE = /^(PrimitiveStringMultiline|PrimitiveString|StringLiteralEvalPrimitive|Comfy__StringPrimitive|TextMultiline|StringFunction)$/i;
+    const isSystemKey = (k) => SYSTEM_SLOT_RE.test(String(k || ""));
+    const isSystemField = (field) => {
+      if (isSystemKey(field.key)) return true;
+      return (feedsTo[field.nodeId] || []).some(isSystemKey);
+    };
+    const edits = {};
+    let writable = 0;
+    for (const field of editable) {
+      if (typeof field.value !== "string") continue;
+      if (NEGATIVE_RE.test(field.key)) continue;
+      if (/expression/i.test(field.key)) continue;
+      if (isSystemField(field)) continue;
+      const isTextNode = TEXT_INPUT_CLASS_RE.test(field.classType);
+      if (!isTextNode && !POSITIVE_RE.test(field.key)) continue;
+      const kind = comfyPromptFieldKind(field);
+      if (kind !== "free") continue;
+      if (!edits[field.nodeId]) edits[field.nodeId] = {};
+      edits[field.nodeId][field.key] = promptText;
+      writable += 1;
+    }
+    if (!writable) {
+      throw new Error("工作流里没有可写入的文本提示词字段（可能是下拉选项或只有系统槽），无法注入提示词。请换一个含正向提示词输入的工作流。");
+    }
+    return helper.applyEdits(prompt, edits);
+  }
+
+  // free/combo/skip 判定（画布 promptFieldKind 的纯逻辑版，无 object_info 时按启发式：非枚举即 free）。
+  function comfyPromptFieldKind(field) {
+    if (/^(image|audio|video|mask|seed|steps|width|height)$/i.test(field.key)) return "skip";
+    // 无 object_info 定义时：启发式能命中的正向/文本自由字段按 free 放行（画布同款兜底）。
+    return "free";
+  }
+
+  // 消费端槽位反推（画布 buildFeedsTo）：哪些文本字段喂的是系统/角色槽，别覆盖。
+  function buildComfyFeedsTo(prompt) {
+    const map = {};
+    for (const node of Object.values(prompt || {})) {
+      for (const [key, value] of Object.entries(node?.inputs || {})) {
+        if (Array.isArray(value)) (map[String(value[0])] = map[String(value[0])] || []).push(key);
+      }
+    }
+    return map;
+  }
+
+  // 出图：读工作流 → 注入提示词 → /__comfy/prompt 提交 → /__comfy/history 轮询 → 取第一张输出图。
+  // 结果经 /__comfy/view? 下载成 Blob（dataUrl 或 url，交给 resultToBlob 落盘，沿用保留历史）。
+  async function generateImageComfy({ prompt, workflowPath, model, signal } = {}) {
+    const helper = COMFY_HELPER();
+    if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
+    const cfg = comfyConfig();
+    if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。`);
+    const base = cfg.base;
+    const headers = comfyHeaders(cfg.profile);
+    if (!workflowPath) throw new Error("没有选中 ComfyUI 工作流，请先在画布 ComfyUI 设置里勾选一个。");
+
+    const basePrompt = await comfyReadWorkflow(base, cfg.key, workflowPath);
+    const finalPrompt = injectPrompt(basePrompt, String(prompt || ""));
+
+    const submitResp = await fetch(`${COMFY_PROXY}prompt?base=${encodeURIComponent(base)}`, {
+      method: "POST", headers, body: JSON.stringify({ prompt: finalPrompt }), signal, mode: "same-origin",
+    });
+    const submitText = await submitResp.text();
+    let submitPayload = null;
+    try { submitPayload = JSON.parse(submitText); } catch (_) { submitPayload = null; }
+    if (!submitResp.ok) {
+      const msg = submitPayload?.node_errors ? JSON.stringify(submitPayload.node_errors).slice(0, 200) : `HTTP ${submitResp.status}`;
+      throw new Error(`ComfyUI 提交失败：${msg}`);
+    }
+    const promptId = submitPayload?.prompt_id;
+    if (!promptId) throw new Error("ComfyUI 没有返回任务编号，无法跟踪结果。");
+
+    const deadline = Date.now() + COMFY_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      if (signal?.aborted) throw new Error("已停止生成。");
+      await sleep(COMFY_POLL_MS, signal);
+      const historyResp = await fetch(
+        `${COMFY_PROXY}history/${encodeURIComponent(promptId)}?base=${encodeURIComponent(base)}`,
+        { method: "GET", headers, signal, mode: "same-origin" },
+      );
+      const historyText = await historyResp.text();
+      let history = null;
+      try { history = JSON.parse(historyText); } catch (_) { history = null; }
+      if (!historyResp.ok) throw new Error(history?.error || `HTTP ${historyResp.status}`);
+      const entry = history?.[promptId];
+      if (!entry) continue;
+      const statusStr = entry.status?.status_str;
+      if (statusStr === "error") {
+        const messages = Array.isArray(entry.status?.messages) ? entry.status.messages : [];
+        let text = "";
+        for (const m of messages) {
+          const detail = Array.isArray(m) ? m[1] : null;
+          text = detail?.exception_message || detail?.message || (typeof m === "string" ? m : "") || text;
+        }
+        throw new Error(text || "ComfyUI 执行失败");
+      }
+      const outputs = helper.collectOutputs(entry);
+      const image = (outputs.images || [])[0];
+      if (image) {
+        const viewUrl = comfyViewUrl(base, image);
+        const blob = await comfyDownload(viewUrl, signal);
+        return { blob, mime: blob.type || "image/png" }; // 已下载成 Blob，resultToBlob 走 {blob} 直传
+      }
+      if (entry.status?.status_str === "success" && !(outputs.images || []).length) {
+        throw new Error("ComfyUI 执行成功但没出图（检查工作流末端是否接了 SaveImage 等输出节点）。");
+      }
+    }
+    throw new Error(`ComfyUI 生成超时（任务 ${promptId}）。`);
+  }
+
+  function comfyViewUrl(base, item) {
+    const params = new URLSearchParams({
+      filename: String(item.filename || ""),
+      type: String(item.type || "output"),
+      subfolder: String(item.subfolder || ""),
+      rand: String(Math.random()),
+      base: normalizeComfyUrl(base),
+    });
+    return `${COMFY_PROXY}view?${params.toString()}`;
+  }
+
+  async function comfyDownload(viewUrl, signal) {
+    const response = await fetch(viewUrl, { mode: "same-origin", cache: "no-store", signal });
+    if (!response.ok) throw new Error(`下载 ComfyUI 图片失败 HTTP ${response.status}`);
+    const blob = await response.blob();
+    if (blob.size === 0) throw new Error("下载到的图片为空。");
+    return blob;
+  }
+
+  function sleep(ms, signal) {
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(resolve, ms);
+      if (signal) signal.addEventListener("abort", () => { clearTimeout(t); reject(new Error("已停止生成。")); }, { once: true });
+    });
+  }
+
+  // ComfyUI 后端就绪探测（不 throw，给 UI 灰按钮用）：有 active 配置且至少一个已勾选工作流。
+  function comfyReady() {
+    return comfyConfig().ready;
+  }
+
+  window.__MS_STORY_IMG__ = {
+    imageConfig, generateImage, resultToBlob, familyOf,
+    // ComfyUI 后端
+    comfyConfig, comfyReady, comfyWorkflowList, generateImageComfy,
+  };
 })();
