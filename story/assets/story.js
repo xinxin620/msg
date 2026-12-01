@@ -2134,15 +2134,21 @@
       `<span class="sp-stat"><b>${adoptedCount}</b>已采用</span>` +
       `<span class="sp-stat${adoptedCount < items.length ? " is-warn" : ""}"><b>${items.length - adoptedCount}</b>待出图</span>`;
 
-    const abortBtn = el("button", "btn-ghost confirm-abort", "停止");
+    const abortBtn = el("button", "btn-ghost btn-danger confirm-abort", "停止生成");
     abortBtn.type = "button";
     abortBtn.hidden = true;
+    abortBtn.title = "中止当前出图：停掉批量「生成已勾缺图」队列，同时中止所有正在单张生成的卡片；已生成并采用的图不回收。没有出图在跑时本按钮隐藏。";
     abortBtn.addEventListener("click", () => {
       if (confirmAbort) confirmAbort.abort(); // 批量
       document.querySelectorAll(".confirm-card").forEach((c) => c._genAbort?.abort?.()); // 单张
     });
+    // 引用计数：批量与单张可能同时在跑，任一在跑就显「停止生成」，全停了才隐。
+    let genCount = 0;
+    const setGenActive = (on) => {
+      genCount = Math.max(0, genCount + (on ? 1 : -1));
+      abortBtn.hidden = genCount === 0;
+    };
     host.appendChild(statBar);
-    host.appendChild(abortBtn);
 
     // 批量栏：出图后端切换（图片 API / ComfyUI）+ ComfyUI 工作流下拉 + 生成已勾缺图 / 全勾 / 全不勾 / 停止。
     const batch = el("div", "confirm-batch");
@@ -2237,6 +2243,7 @@
     actions.appendChild(all);
     actions.appendChild(selectAll);
     actions.appendChild(selectNone);
+    actions.appendChild(abortBtn); // 生成中才显形，靠右（CSS margin-left:auto）
     batch.appendChild(actions);
     host.appendChild(batch);
 
@@ -2288,7 +2295,7 @@
     else { try { loadApiTransits(); } catch (e) { toast("读图片 API 中转失败：" + (e?.message || e), true); } }
 
     const grid = el("div", "confirm-grid");
-    items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, ratioOf })));
+    items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, ratioOf, setGenActive })));
     host.appendChild(grid);
 
     // 全勾 / 全不勾：grid 建好后再绑，作用到**每张**带勾选框的卡（含已采用——之前跳过
@@ -2327,11 +2334,11 @@
     });
 
     // 批量「生成全部缺图」：串行跑未采用的有正文条目，共享一个 AbortController。
-    all.addEventListener("click", () => runBatch(items, ep, adopted, ratioOf, "missing", abortBtn));
+    all.addEventListener("click", () => runBatch(items, ep, adopted, ratioOf, "missing", setGenActive));
   }
 
   // 串行跑一批「生成→存盘→采用」，共享 abort（停止按钮）。kind 仅供 toast 措辞。
-  async function runBatch(items, ep, adopted, ratioOf, kind, abortBtn) {
+  async function runBatch(items, ep, adopted, ratioOf, kind, setGenActive) {
     if (!confirmBackendReady()) {
       toast(confirmBackend === "comfy"
         ? "ComfyUI 未就绪（缺已勾选工作流或配置），切到「图片 API」后端或先去 ComfyUI 设置"
@@ -2348,7 +2355,7 @@
     });
     if (!targets.length) { toast("没有勾选要生成的条目（在卡上打勾）"); return; }
     confirmAbort = new AbortController();
-    abortBtn.hidden = false;
+    setGenActive(true);
     let ok = 0; let fail = 0;
     for (const item of targets) {
       if (confirmAbort.signal.aborted) break;
@@ -2385,14 +2392,14 @@
         if (genBtn) genBtn.disabled = false;
       }
     }
-    abortBtn.hidden = true;
+    setGenActive(false);
     confirmAbort = null;
     toast(`已采用 ${ok} 张${fail ? `，${fail} 失败` : ""}`);
   }
 
   // 单卡：占位图 + ID/名 + 状态 + 操作（生成 / 上传并采用 / 编辑）。
   function confirmCard(item, ctx) {
-    const { ep, adopted, ratioOf } = ctx;
+    const { ep, adopted, ratioOf, setGenActive } = ctx;
     const card = el("div", "confirm-card" + (adopted[item.id] ? " is-adopted" : ""));
     card.dataset.imgId = item.id;
 
@@ -2518,6 +2525,7 @@
       card._genAbort = ctrl;
       genBtn.disabled = true;
       setStatus("生成中…", "is-generating");
+      setGenActive(true);
       try {
         const blob = await generateOne(item, { ep, ratioOf }, ctrl.signal);
         const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
@@ -2535,6 +2543,7 @@
       } finally {
         genBtn.disabled = false;
         card._genAbort = null;
+        setGenActive(false);
       }
     });
 
