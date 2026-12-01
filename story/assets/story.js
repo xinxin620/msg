@@ -117,7 +117,7 @@
       { label: "资产生图提示词", input: "视觉设定.md", inputFallback: "剧本.md", output: "资产生图提示词.md", template: "builtin-image-prompt", spec: "image", skillGate: true, types: ASSET_TYPES },
     ],
     board: [
-      // continueMode：卡上加「整篇生成 / 追加·按剧本 / 追加·自由灵感」模式开关。整篇＝读输入文件、覆盖保存；
+      // continueMode：卡上加「整篇（覆盖） / 追加·剧本 / 追加·灵感」模式开关。整篇＝读输入文件、覆盖保存；
       // 追加＝读输出文件尾部当前文（输入文件当剧本逐场往后推）、可传图、追加保存。
       // 03 卡不给 reference：剧本已含场景信息，参考框在这张卡是摆设（去掉后只留一个「输入」框）。
       { label: "剧本转分镜", input: "剧本.md", output: "H3分镜.md", template: "builtin-h3-storyboard", skillGate: true, continueMode: true, continueTemplate: "builtin-h3-continue" },
@@ -215,7 +215,7 @@
   };
 
   const EP_FILE_NAMES = ["原文.md", "剧本.md", "视觉设定.md", "资产生图提示词.md", "H3分镜.md"];
-  // 追加续写档的「不读输入」哨兵值：选它＝不按剧本逐场推，纯按本段灵感/图片写全新单元。
+  // 「追加·剧本」档的「不读输入」哨兵值：选它＝不按剧本逐场推，纯按本段灵感/图片写全新单元。
   const FREE_INPUT = "__free__";
 
   const state = {
@@ -1293,7 +1293,7 @@
     extra.rows = 2;
     pane.appendChild(extra);
 
-    // continueMode 卡（剧本转分镜）：整篇生成（读输入文件、覆盖保存）/ 追加续写（读输出文件尾部当前文、可传图、追加保存）。
+    // continueMode 卡（剧本转分镜）三档：整篇（覆盖）＝读输入文件、覆盖保存；追加·剧本/追加·灵感＝读输出文件尾部当前文、可传图、追加保存。
     let cardMode = "fresh";
     const pickedImages = []; // { name, dataUrl, previewUrl, chip }
     const MAX_IMG = 6;
@@ -1313,9 +1313,9 @@
         chip.addEventListener("click", () => applyMode(value));
         modeRow.appendChild(chip);
       };
-      modeChip("fresh", "整篇生成（覆盖）", "按「输入」文件从零写整篇分镜，保存覆盖 " + task.output);
-      modeChip("append", "追加·按剧本", "接着 " + task.output + " 尾部，按「输入」剧本从已分镜场次之后逐场往后推，保存＝追加不覆盖");
-      modeChip("free", "追加·自由灵感", "不读剧本——纯按你写的灵感/图片写一个全新单元接到尾部（临时冒出的点子用这个）");
+      modeChip("fresh", "整篇（覆盖）", "按「输入」文件从零写整篇分镜，保存覆盖 " + task.output);
+      modeChip("append", "追加·剧本", "接着 " + task.output + " 尾部，按「输入」剧本从已分镜场次之后逐场往后推，保存＝追加不覆盖");
+      modeChip("free", "追加·灵感", "不读剧本——纯按你写的灵感/图片写一个全新单元接到尾部（临时冒出的点子用这个）");
       pane.appendChild(modeRow);
 
       imgRow = el("div", "task-row task-imgrow");
@@ -1423,7 +1423,7 @@
     const contBtn = el("button", "btn-ghost", "补全截断");
     contBtn.type = "button";
     contBtn.hidden = true;
-    contBtn.title = "输出被 token 上限截断时：接着预览里最后一句往下写，追加进预览（与「追加续写」模式无关）";
+    contBtn.title = "输出被 token 上限截断时：接着预览里最后一句往下写，追加进预览（与「追加·剧本/灵感」两档无关）";
     const stopBtn = el("button", "btn-ghost", "停止");
     stopBtn.type = "button";
     stopBtn.hidden = true;
@@ -1446,7 +1446,7 @@
     preview.rows = 10;
     pane.appendChild(preview);
 
-    // continueMode 卡三档：fresh 整篇覆盖 / append 追加·按剧本 / free 追加·自由灵感。
+    // continueMode 卡三档：fresh 整篇（覆盖） / append 追加·剧本 / free 追加·灵感。
     // 联动 骨架/输入下拉选项/输入框占位/图片区显隐/保存按钮文案/预览提示/就绪说明。
     function applyMode(mode) {
       cardMode = mode;
@@ -1492,15 +1492,15 @@
       const ep = currentEpisode();
       if (cardMode === "free") {
         note.textContent = ep?.files.has(task.output)
-          ? `追加·自由灵感：不读剧本，纯按「本段输入」/图片写全新单元接到 ${task.output} 尾部（编号顺延、保存＝追加）`
-          : `本集还没有 ${task.output}——先切「整篇生成」出首篇，再回来用自由灵感加单元。`;
+          ? `追加·灵感：不读剧本，纯按「本段输入」/图片写全新单元接到 ${task.output} 尾部（编号顺延、保存＝追加）`
+          : `本集还没有 ${task.output}——先切「整篇（覆盖）」出首篇，再回来用追加·灵感加单元。`;
       } else if (cardMode === "append") {
         note.textContent = ep?.files.has(task.output)
-          ? `追加·按剧本：前文取 ${task.output} 尾部，按输入 ${shared.inputSel.value || "（未选）"} 从已分镜场次之后逐场往后推，保存＝追加（旧单元不动）`
-          : `本集还没有 ${task.output}——先切「整篇生成」出首篇，再回来追加续写。`;
+          ? `追加·剧本：前文取 ${task.output} 尾部，按输入 ${shared.inputSel.value || "（未选）"} 从已分镜场次之后逐场往后推，保存＝追加（旧单元不动）`
+          : `本集还没有 ${task.output}——先切「整篇（覆盖）」出首篇，再回来用追加·剧本。`;
       } else {
         note.textContent = ep?.files.has(shared.inputSel.value)
-          ? `整篇生成：按输入 ${shared.inputSel.value} 从零写整篇，保存覆盖 ${task.output}`
+          ? `整篇（覆盖）：按输入 ${shared.inputSel.value} 从零写整篇，保存覆盖 ${task.output}`
           : `缺 ${task.input}——先完成上游环节（导入/转剧本）。`;
       }
     }
@@ -1536,14 +1536,14 @@
       if (!tpl) { toast("骨架模板缺失", true); return null; }
       const maxTokens = Math.max(1024, Number(maxTok.value) || GEN_MAX_TOKENS_DEFAULT);
 
-      // 追加续写（append 按剧本 / free 自由灵感）：前文＝输出文件尾部；
+      // 追加两档（append＝追加·剧本 / free＝追加·灵感）：前文＝输出文件尾部；
       // append 读输入剧本当逐场来源，free 不读输入纯按本段灵感/图片。
       if (task.continueMode && (cardMode === "append" || cardMode === "free")) {
         let tailText = "";
         try {
           tailText = h3Tail((await FS.readText(state.token, `剧集/${state.activeEp}/${task.output}`)).text);
         } catch (_) { tailText = ""; }
-        if (!tailText) { toast(`本集还没有 ${task.output}——先用「整篇生成」出首篇，再切追加续写`, true); return null; }
+        if (!tailText) { toast(`本集还没有 ${task.output}——先用「整篇（覆盖）」出首篇，再切追加档`, true); return null; }
         const freeMode = cardMode === "free";
         let contInputText = "";
         if (!freeMode && shared.inputSel.value) {
@@ -1553,7 +1553,7 @@
         }
         const desc = extra.value.trim();
         if (freeMode ? (!desc && !pickedImages.length) : (!contInputText && !desc && !pickedImages.length)) {
-          toast(freeMode ? "自由灵感模式至少写一段「本段输入」或传图" : "追加续写至少给一样：输入文件、本段描述或图片", true); return null;
+          toast(freeMode ? "「追加·灵感」至少写一段「本段输入」或传图" : "「追加·剧本」至少给一样：输入文件、本段描述或图片", true); return null;
         }
         if (desc.length + tailText.length + contInputText.length > 40000) {
           toast("本段描述 + 前文 + 输入文件过长：精简本段描述或换更短的输入", true); return null;
