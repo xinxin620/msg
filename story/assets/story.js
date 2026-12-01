@@ -2118,7 +2118,8 @@
     meta.appendChild(el("span", "confirm-status", adopted[item.id] ? "已采用" : item.body ? "待出图" : "缺正文"));
     card.appendChild(meta);
     // is-unchecked 只在「有正文、没采用、且没勾」时置灰（已采用/缺正文的卡不灰）。
-    const skippable = !!item.body && !adopted[item.id];
+    // let：删掉已生成图后卡片重新可参与批量，skippable 要跟着变。
+    let skippable = !!item.body && !adopted[item.id];
     check.addEventListener("change", () => { if (skippable) card.classList.toggle("is-unchecked", !check.checked); });
     if (skippable && !check.checked) card.classList.add("is-unchecked");
 
@@ -2134,10 +2135,14 @@
     prevBtn.title = "看这张大图";
     const editBtn = el("button", "btn-ghost confirm-edit", "编辑");
     editBtn.type = "button";
+    const delBtn = el("button", "btn-ghost btn-danger confirm-del", "删除");
+    delBtn.type = "button";
+    delBtn.title = "删掉本条已生成/采用的图片文件（本集 assets/ 里该 ID 的全部版本），卡片回到「待出图」可重新生成。提示词正文保留，不动 资产生图提示词.md。";
     actions.appendChild(genBtn);
     actions.appendChild(upBtn);
     actions.appendChild(prevBtn);
     actions.appendChild(editBtn);
+    actions.appendChild(delBtn);
     card.appendChild(actions);
     // 点缩略图也可开预览（没图时提示）。
     imgWrap.addEventListener("click", () => previewCardImage(card, item));
@@ -2175,6 +2180,37 @@
         const target = document.querySelector(`.prompt-item[data-img-id="${CSS.escape(item.id)}"]`);
         if (target) target.classList.add("is-expanded");
       }, 300);
+    });
+
+    // 删除：真删本条已生成/采用的图（assets/ 里 `<id>[-N].*` 全部版本，只留最新也会
+    // 被 latestAdopted 采用回去，所以全删），卡片回到「待出图」。不动 资产生图提示词.md
+    // 的提示词正文（用户口径：只删图，条目保留可重新生成）。
+    delBtn.addEventListener("click", async () => {
+      let names = [];
+      try {
+        const { files } = await FS.listDir(state.token, `剧集/${ep.name}/${ASSETS_DIR}`);
+        const re = new RegExp(`^${escapeRegExp(item.id)}(-\\d+)?\\.(png|jpe?g|webp|gif)$`, "i");
+        names = files.map((f) => f.name).filter((n) => re.test(n));
+      } catch (_) { /* 目录不存在＝没图 */ }
+      if (!names.length) { toast(`${item.id} 没有已生成的图可删`); return; }
+      if (!window.confirm(`删除 ${item.id} 已生成的图（${names.length} 个文件）？\n磁盘真删、不可恢复；提示词正文保留，可重新生成。`)) return;
+      delBtn.disabled = true;
+      try {
+        for (const n of names) await FS.removeFile(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${n}`);
+        delete adopted[item.id];
+        const img = card.querySelector(".confirm-img img");
+        if (img && String(img.src).startsWith("blob:")) URL.revokeObjectURL(img.src);
+        card.querySelector(".confirm-img").replaceChildren(el("span", "confirm-plus", "+"));
+        card.classList.remove("is-adopted", "is-failed");
+        setStatus(item.body ? "待出图" : "缺正文", "");
+        skippable = !!item.body;
+        if (skippable) { check.checked = true; card.classList.remove("is-unchecked"); }
+        toast(`已删除 ${item.id} 的 ${names.length} 个图文件`);
+      } catch (error) {
+        toast("删除失败：" + (error?.message || error), true);
+      } finally {
+        delBtn.disabled = false;
+      }
     });
 
     // 生成（单张；可被顶部「停止」中止：controller 记在 card._genAbort）。按当前后端（图片 API / ComfyUI）。

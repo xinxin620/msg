@@ -359,6 +359,14 @@
     }
   }
 
+  // 删单个文件（真删、不可恢复；确认台删资产出图用）。不存在时随 removeEntry 抛错。
+  async function removeFile(token, relPath) {
+    const root = await rootHandle(token, "readwrite");
+    const { parent, name } = await resolveFile(root, relPath);
+    await parent.removeEntry(name);
+    return { name };
+  }
+
   async function fileMeta(token, relPath) {
     const root = await rootHandle(token);
     const { parent, name } = await resolveFile(root, relPath);
@@ -477,6 +485,7 @@
     writeText,
     writeBinary,
     readBlob,
+    removeFile,
     fileMeta,
     listDir,
     listDirDetail,
