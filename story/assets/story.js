@@ -42,14 +42,19 @@
       id: "char", label: "人物", heading: "人物类", group: "人物与造型（CHAR- 人物 / LOOK- 造型变体）",
       template: "builtin-image-prompt-char",
       idRe: /^IMG-(CHAR|LOOK)/, headRe: /^人物/,
-      viewDef: "quad",
+      viewDef: "grid2x2",
       views: [
+        { value: "grid2x2", label: "9:16 2×2 四宫格", ratio: "9:16", brief: "9:16 竖屏 2×2 四宫格（四格等大均分、细白线分隔）：左上正面面部大特写、右上正面全身、左下全身背面、右下侧面全身；三格全身身高约格高 85%、上下留 7%、左右 ≥15% 不贴边；真实成人约 7 头身、不拉长；四格同一人" },
         { value: "single", label: "9:16 单视图", ratio: "9:16", brief: "9:16 单视图（大头脸部特写或正面全身）" },
         { value: "triple", label: "16:9 三视图", ratio: "16:9", brief: "16:9 三视图（左侧大幅半身特写占 50% 画面宽度并占满高度，右侧正面全身＋背面全身均分剩余宽度）" },
-        { value: "quad", label: "16:9 四视图", ratio: "16:9", brief: "16:9 四视图（左侧大幅半身特写占 45%，右侧正面全身＋90度侧面全身＋背面全身均分剩余宽度）" },
+        // 值从 "quad" 改 "quad169"：旧记住的 "quad" 不再命中选项 → buildSpecPicker 退回新默认 grid2x2（一次性切换，与用户改口径一致）。
+        { value: "quad169", label: "16:9 四视图", ratio: "16:9", brief: "16:9 四视图（左侧大幅半身特写占 45%，右侧正面全身＋90度侧面全身＋背面全身均分剩余宽度）" },
       ],
-      bgs: BG_COMMON, bgDef: "white",
-      viewNote: "全身视图大小一致、头顶与脚底对齐、完整露出鞋子、头顶不裁切；五官/发型/服装配色完全统一，同一站姿；禁止文字/标注箭头/尺寸标记；柔和棚拍柔光。",
+      bgs: [
+        { value: "light-gray", label: "纯净浅灰（四宫格）", brief: "纯净浅灰棚拍，2×2 细白线分隔、不画框不加装饰" },
+        ...BG_COMMON,
+      ], bgDef: "light-gray",
+      viewNote: "2×2 四宫格：四格等大、细白线只切格不画框；三格全身视图大小一致、头顶与脚底对齐、完整露出鞋子、头顶不裁切；四格五官/发型/服装配色完全统一；禁止文字/标注箭头/尺寸标记；柔和均匀棚拍漫射光。",
     },
     {
       id: "creature", label: "生物", heading: "生物类", group: "生物（CREA-）",
@@ -2403,6 +2408,9 @@
     card.dataset.imgId = item.id;
 
     const imgWrap = el("div", "confirm-img");
+    // 缩略框比例跟该条目确认过的视图档走（人物默认 9:16 四宫格；16:9 项不裁边）。
+    const ratio = String((ratioOf ? ratioOf(item) : "") || "16:9").replace(":", " / ");
+    imgWrap.style.aspectRatio = ratio;
     if (adopted[item.id]) imgWrap.appendChild(el("img", "confirm-thumb"));
     else imgWrap.appendChild(el("span", "confirm-plus", "+"));
     card.appendChild(imgWrap);

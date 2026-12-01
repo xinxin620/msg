@@ -576,7 +576,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .confirm-card.is-adopted { border-color: rgba(22, 138, 91, 0.5); }
 .confirm-card.is-failed { border-color: #f0c4c0; background: #fdf6f5; }
 .confirm-img { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #f4f2ee; display: grid; place-items: center; }
-.confirm-img img { width: 100%; height: 100%; object-fit: cover; }
+.confirm-img img { width: 100%; height: 100%; object-fit: contain; }
 .confirm-plus { font: 300 28px/1 var(--font-latin); color: var(--muted-deep); }
 .confirm-card.is-generating .confirm-img { background: repeating-linear-gradient(45deg, #f4f2ee 0 8px, #ece8e0 8px 16px); }
 .confirm-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
