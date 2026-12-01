@@ -103,12 +103,13 @@
   }
 
   // 确认台「图片 API」中转下拉：列所有已建中转（名称+host），标注当前启用项。
+  // t.models＝该中转在设置里「勾选」的图片模型（selectedModels），不是全量 catalog。
   function imageTransits() {
     const { activeId, profiles } = imageProfiles();
     return profiles.map((p) => {
       const t = profileTransit(p);
       t.active = p.id === activeId || (!activeId && !!p.builtin && p.id === (profiles.find((x) => x.builtin) || profiles[0] || {}).id);
-      t.models = imageModelCandidates(p.modelCatalog || p.selectedModels);
+      t.models = imageModelCandidates(p.selectedModels);
       return t;
     });
   }
@@ -545,6 +546,23 @@
     return headers;
   }
 
+  // 某 ComfyUI 在「设置」里勾选的工作流清单（`selectedWorkflows`，条目带 name）；
+  // 只列勾选的、且与该服务同址的（换过地址的旧勾选项不算）。确认台 ComfyUI 下拉用它，不拉全量。
+  function comfyCheckedWorkflows(profile) {
+    const base = normalizeComfyUrl(profile?.baseUrl || "");
+    const list = Array.isArray(profile?.selectedWorkflows) ? profile.selectedWorkflows : [];
+    return list
+      .filter((item) => !item || typeof item !== "object" || !item.baseUrl || normalizeComfyUrl(item.baseUrl) === base)
+      .map((item) => {
+        const path = (typeof item === "string" ? item : item && item.path) || "";
+        if (!path) return null;
+        const name = (item && typeof item === "object" && item.name) ? item.name : path.split("/").filter(Boolean).pop() || path;
+        return { path, name };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+  }
+
   // 拉某 ComfyUI 上已存工作流清单（画布 loadWorkflowList 同端点），供下拉选。
   async function comfyWorkflowList(profile) {
     const base = normalizeComfyUrl(profile.baseUrl);
@@ -735,6 +753,6 @@
     // 图片 API 中转 / 模型（只读画布配置，供确认台切换，不写回）
     activeImageProfile, resolveImageConfig, imageTransits, transitDefaultModel, imageModelCandidates,
     // ComfyUI 后端
-    comfyConfig, comfyReady, comfyWorkflowList, generateImageComfy,
+    comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, generateImageComfy,
   };
 })();

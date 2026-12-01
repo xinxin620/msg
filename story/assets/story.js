@@ -1871,22 +1871,27 @@
       confirmApiTransit = transits.some((t) => t.id === confirmApiTransit) ? confirmApiTransit : (active ? active.id : transits[0].id);
       transitCombo.setOptions(transits.map((t) => ({ value: t.id, label: t.label + (t.active ? "（启用中）" : "") })));
       transitCombo.value = confirmApiTransit;
+      // 模型下拉只列「勾选」的模型（selectedModels）；默认＝画布自动挑的（若已勾选）否则第一个勾选。
+      const clampToChecked = (def) => {
+        const list = (transits.find((x) => x.id === confirmApiTransit)?.models) || [];
+        if (!list.length) return "";
+        return list.includes(def) ? def : list[0];
+      };
       transitCombo.onChange((id) => {
         confirmApiTransit = id;
-        // 换中转后，模型默认回到该中转自动选的；若之前手动选过且新中转也有同名则保留。
-        const t = transits.find((x) => x.id === id);
-        const candidates = (t ? t.models : []).map((m) => ({ value: m, label: m }));
-        modelCombo.setOptions(candidates.length ? candidates : [{ value: "", label: "（该中转没拉到模型列表）" }]);
-        const def = IMG.transitDefaultModel(id) || (candidates[0] ? candidates[0].value : "");
+        const candidates = ((transits.find((x) => x.id === id)?.models) || []).map((m) => ({ value: m, label: m }));
+        modelCombo.setOptions(candidates.length ? candidates : [{ value: "", label: "（该中转没勾选模型）" }]);
+        modelCombo.disabled = !candidates.length;
+        const def = clampToChecked(IMG.transitDefaultModel(id));
         modelCombo.value = candidates.some((c) => c.value === confirmApiModel) ? confirmApiModel : def;
+        confirmApiModel = modelCombo.value;
         persistConfirmApi();
       });
-      // 首次进 api 后端：把该中转模型填进下拉、默认自动模型。
-      const firstTransit = transits.find((t) => t.id === confirmApiTransit);
-      const firstModels = (firstTransit ? firstTransit.models : []).map((m) => ({ value: m, label: m }));
-      modelCombo.setOptions(firstModels.length ? firstModels : [{ value: "", label: "（该中转没拉到模型列表）" }]);
+      // 首次进 api 后端：把该中转勾选的模型填进下拉、默认自动模型。
+      const firstModels = ((transits.find((t) => t.id === confirmApiTransit)?.models) || []).map((m) => ({ value: m, label: m }));
+      modelCombo.setOptions(firstModels.length ? firstModels : [{ value: "", label: "（该中转没勾选模型）" }]);
       modelCombo.disabled = !firstModels.length;
-      confirmApiModel = firstModels.some((c) => c.value === confirmApiModel) ? confirmApiModel : (IMG.transitDefaultModel(confirmApiTransit) || (firstModels[0]?.value || ""));
+      confirmApiModel = clampToChecked(IMG.transitDefaultModel(confirmApiTransit));
       modelCombo.value = confirmApiModel;
       modelCombo.onChange((m) => { confirmApiModel = m; persistConfirmApi(); });
       persistConfirmApi();
@@ -1903,24 +1908,22 @@
     batch.appendChild(actions);
     host.appendChild(batch);
 
-    // 加载 ComfyUI 工作流清单（按需；选 ComfyUI 后端时拉一次）。
+    // 列 ComfyUI 在设置里「勾选」的工作流（selectedWorkflows，只列勾选的、不拉全量；纯本地读配置）。
     let comfyLoaded = false;
-    async function loadComfyWorkflows() {
+    function loadComfyWorkflows() {
       if (comfyLoaded) return;
       comfyLoaded = true;
-      wfNote.textContent = "正在读取 ComfyUI 工作流…";
-      try {
-        const cfg = IMG.comfyConfig();
-        if (!cfg.ready || !cfg.profile) { wfNote.textContent = "ComfyUI 未配置（去「设置 · ComfyUI 设置」填地址并勾选工作流）"; return; }
-        const list = await IMG.comfyWorkflowList(cfg.profile);
-        wfCombo.setOptions(list.map((w) => ({ value: w.path, label: w.name })));
-        const picked = list.some((w) => w.path === confirmComfyWorkflow) ? confirmComfyWorkflow : (list[0]?.path || "");
-        wfCombo.value = picked;
-        persistConfirmComfyWorkflow(picked);
-        wfNote.textContent = list.length ? `共 ${list.length} 个工作流` : "这个 ComfyUI 里没有已保存的工作流";
-      } catch (error) {
-        wfNote.textContent = "读工作流失败：" + (error?.message || error);
+      const cfg = IMG.comfyConfig();
+      if (!cfg.ready || !cfg.profile) {
+        wfNote.textContent = (cfg.missing && cfg.missing[0]) || "ComfyUI 未配置（去「设置 · ComfyUI 设置」填地址并勾选工作流）";
+        return;
       }
+      const list = IMG.comfyCheckedWorkflows(cfg.profile);
+      wfCombo.setOptions(list.map((w) => ({ value: w.path, label: w.name })));
+      const picked = list.some((w) => w.path === confirmComfyWorkflow) ? confirmComfyWorkflow : (list[0]?.path || "");
+      wfCombo.value = picked;
+      persistConfirmComfyWorkflow(picked);
+      wfNote.textContent = list.length ? `已勾选 ${list.length} 个工作流` : "这个 ComfyUI 还没勾选工作流（去画布 ComfyUI 设置勾选）";
     }
     apiBtn.addEventListener("click", () => {
       confirmBackend = "api";
