@@ -1871,7 +1871,13 @@
       confirmApiTransit = transits.some((t) => t.id === confirmApiTransit) ? confirmApiTransit : (active ? active.id : transits[0].id);
       transitCombo.setOptions(transits.map((t) => ({ value: t.id, label: t.label + (t.active ? "（启用中）" : "") })));
       transitCombo.value = confirmApiTransit;
-      // 模型下拉只列「勾选」的模型（selectedModels）；默认＝画布自动挑的（若已勾选）否则第一个勾选。
+      // 模型下拉只列「勾选」的模型（selectedModels）；每个选项名后追加该中转价目表价格（画布同源），
+      // 命中显「（0.12元/次）」、没这条价目表显裸名。默认＝画布自动挑的（若已勾选）否则第一个勾选。
+      const modelOpts = (transitId) => {
+        const t = transits.find((x) => x.id === transitId);
+        const base = t ? t.base : "";
+        return ((t?.models) || []).map((m) => ({ value: m, label: m + IMG.priceLabel(base, m) }));
+      };
       const clampToChecked = (def) => {
         const list = (transits.find((x) => x.id === confirmApiTransit)?.models) || [];
         if (!list.length) return "";
@@ -1879,7 +1885,7 @@
       };
       transitCombo.onChange((id) => {
         confirmApiTransit = id;
-        const candidates = ((transits.find((x) => x.id === id)?.models) || []).map((m) => ({ value: m, label: m }));
+        const candidates = modelOpts(id);
         modelCombo.setOptions(candidates.length ? candidates : [{ value: "", label: "（该中转没勾选模型）" }]);
         modelCombo.disabled = !candidates.length;
         const def = clampToChecked(IMG.transitDefaultModel(id));
@@ -1888,7 +1894,7 @@
         persistConfirmApi();
       });
       // 首次进 api 后端：把该中转勾选的模型填进下拉、默认自动模型。
-      const firstModels = ((transits.find((t) => t.id === confirmApiTransit)?.models) || []).map((m) => ({ value: m, label: m }));
+      const firstModels = modelOpts(confirmApiTransit);
       modelCombo.setOptions(firstModels.length ? firstModels : [{ value: "", label: "（该中转没勾选模型）" }]);
       modelCombo.disabled = !firstModels.length;
       confirmApiModel = clampToChecked(IMG.transitDefaultModel(confirmApiTransit));
@@ -1908,9 +1914,10 @@
     batch.appendChild(actions);
     host.appendChild(batch);
 
-    // 列 ComfyUI 在设置里「勾选」的工作流（selectedWorkflows，只列勾选的、不拉全量；纯本地读配置）。
+    // 列 ComfyUI 在设置里「勾选」的、且是**出图**的工作流（末端是 SaveImage/PreviewImage；
+    // 视频合成器等纯视频工作流剔掉）。逐个读+转 API 格式判断，读不到/判不准的也剔掉（保守）。
     let comfyLoaded = false;
-    function loadComfyWorkflows() {
+    async function loadComfyWorkflows() {
       if (comfyLoaded) return;
       comfyLoaded = true;
       const cfg = IMG.comfyConfig();
@@ -1918,12 +1925,20 @@
         wfNote.textContent = (cfg.missing && cfg.missing[0]) || "ComfyUI 未配置（去「设置 · ComfyUI 设置」填地址并勾选工作流）";
         return;
       }
-      const list = IMG.comfyCheckedWorkflows(cfg.profile);
-      wfCombo.setOptions(list.map((w) => ({ value: w.path, label: w.name })));
-      const picked = list.some((w) => w.path === confirmComfyWorkflow) ? confirmComfyWorkflow : (list[0]?.path || "");
-      wfCombo.value = picked;
-      persistConfirmComfyWorkflow(picked);
-      wfNote.textContent = list.length ? `已勾选 ${list.length} 个工作流` : "这个 ComfyUI 还没勾选工作流（去画布 ComfyUI 设置勾选）";
+      wfNote.textContent = "正在筛选出图工作流…";
+      try {
+        const list = await IMG.comfyImageWorkflows(cfg.profile);
+        const checkedCount = IMG.comfyCheckedWorkflows(cfg.profile).length;
+        wfCombo.setOptions(list.map((w) => ({ value: w.path, label: w.name })));
+        const picked = list.some((w) => w.path === confirmComfyWorkflow) ? confirmComfyWorkflow : (list[0]?.path || "");
+        wfCombo.value = picked;
+        persistConfirmComfyWorkflow(picked);
+        wfNote.textContent = list.length
+          ? `已勾选 ${checkedCount} 个，其中出图 ${list.length} 个（非出图已隐藏）`
+          : (checkedCount ? "勾选的里没有识别出出图工作流（末端没接 SaveImage）" : "这个 ComfyUI 还没勾选工作流（去画布 ComfyUI 设置勾选）");
+      } catch (error) {
+        wfNote.textContent = "筛出图工作流失败：" + (error?.message || error);
+      }
     }
     apiBtn.addEventListener("click", () => {
       confirmBackend = "api";

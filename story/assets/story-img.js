@@ -166,6 +166,66 @@
     return images.length ? images : list;
   }
 
+  /* ===== 价目表（画布 usage-meter 同源）：模型下拉追加价格后缀 ===== */
+  // 不加载 usage-meter-patch（它挂 DOM、包 fetch 计数，副作用太大）；读同一份价目表
+  // localStorage["manshiguang:canvas-usage-prices"]（画布可编辑），没有就用这 13 条默认，
+  // 规则与画布 matchPrice 一致：host 命中 + 模型名精确/前缀、最长名优先、未命中显裸名不猜价。
+  const PRICE_KEY = "manshiguang:canvas-usage-prices";
+  const DEFAULT_PRICES = [
+    { host: "openlux", model: "gemini-3-pro-image-preview", unit: 0.16, label: "元/张", prefix: true },
+    { host: "openlux", model: "gemini-3.1-flash-image", unit: 0.082, label: "元/张", prefix: true },
+    { host: "openlux", model: "gpt-image-2.5-sunburst-c", unit: 0.15, label: "元/张", prefix: true },
+    { host: "openlux", model: "gpt-image-2-c", unit: 0.11, label: "元/次", prefix: true },
+    { host: "grsai", model: "gpt-image-2.6", unit: 0.03 },
+    { host: "grsai", model: "gpt-image-2.6-sunburst", unit: 0.12 },
+    { host: "grsai", model: "gpt-image-2.6-flare", unit: 0.1 },
+    { host: "grsai", model: "gpt-image-2.5", unit: 0.03 },
+    { host: "grsai", model: "gpt-image-2.5-sunburst", unit: 0.12 },
+    { host: "grsai", model: "gpt-image-2.5-flare", unit: 0.1 },
+    { host: "grsai", model: "gpt-image-2", unit: 0.03 },
+    { host: "grsai", model: "gpt-image-2-vip", unit: 0.1 },
+    { host: "grsai", model: "nano-banana-2.1", unit: 0.06 },
+    { host: "grsai", model: "nano-banana-pro", unit: 0.09 },
+    { host: "grsai", model: "nano-banana-2", unit: 0.06 },
+    { host: "grsai", model: "nano-banana-2-lite", unit: 0.022 },
+    { host: "grsai", model: "nano-banana-fast", unit: 0.022 },
+    { host: "grsai", model: "nano-banana-2-cl", unit: 0.3 },
+    { host: "grsai", model: "nano-banana-pro-cl", unit: 0.5 },
+    { host: "grsai", model: "nano-banana-2-2k-cl", unit: 0.45 },
+    { host: "grsai", model: "nano-banana-2-4k-cl", unit: 0.65 },
+    { host: "grsai", model: "nano-banana-pro-4k-vip", unit: 0.9 },
+  ];
+  function readPriceTable() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(PRICE_KEY) || "null");
+      if (Array.isArray(stored)) {
+        const list = stored.filter((e) => e && e.model && Number.isFinite(Number(e.unit))).map((e) => ({
+          host: String(e.host || "").trim(), model: String(e.model).trim(), unit: Number(e.unit),
+          label: String(e.label || "元/次").trim() || "元/次", prefix: !!e.prefix,
+        }));
+        if (list.length) return list;
+      }
+    } catch (_) {}
+    return DEFAULT_PRICES.map((e) => ({ ...e }));
+  }
+  function hostFrom(value) {
+    const s = String(value || "");
+    try { return new URL(s).host; } catch (_) { return s; }
+  }
+  // 命中返「（0.12元/次）」，没这条价目表返空串（显裸名，不猜价）——与画布 priceLabel 一致。
+  function priceLabel(base, model) {
+    const h = hostFrom(base);
+    const name = String(model || "");
+    let best = null;
+    readPriceTable().forEach((entry) => {
+      if (entry.host && !h.includes(entry.host)) return;
+      const hit = name === entry.model || (entry.prefix && name.startsWith(entry.model));
+      if (!hit) return;
+      if (!best || entry.model.length > best.model.length) best = entry;
+    });
+    return best ? `（${best.unit}${best.label || "元/次"}）` : "";
+  }
+
   // 某个 profile 的「中转」信息（名称 + 规范化 host），供确认台「图片 API」中转下拉展示。
   function profileTransit(profile) {
     const settings = readJson(SETTINGS_KEY, null);
@@ -177,7 +237,7 @@
       base = normalizeBase(profile.baseUrl || "");
     }
     const host = (() => { try { return new URL(base).host; } catch (_) { return base; } })();
-    return { id: profile.id, name: profile.name || profile.id, builtin: !!profile.builtin, host: host || "未填地址", label: (profile.builtin ? "云雾（内置）" : (profile.name || profile.id)) + (host ? ` · ${host}` : "") };
+    return { id: profile.id, name: profile.name || profile.id, builtin: !!profile.builtin, base, host: host || "未填地址", label: (profile.builtin ? "云雾（内置）" : (profile.name || profile.id)) + (host ? ` · ${host}` : "") };
   }
 
   const GPT_RATIO_SIZES = {
@@ -563,6 +623,28 @@
       .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
   }
 
+  // 「勾选的」ComfyUI 工作流里，哪些是**出图**的：逐个读+转 API 格式，末端/保存节点是
+  // SaveImage / PreviewImage（或名字含 save+image）才算出图；VHS 视频合成等纯视频工作流剔掉。
+  // 读不到/判不准的工作流也剔掉（保守，符合「只保留出图的」）。
+  async function comfyImageWorkflows(profile) {
+    const helper = COMFY_HELPER();
+    if (!helper) return [];
+    const base = normalizeComfyUrl(profile.baseUrl);
+    const checked = comfyCheckedWorkflows(profile);
+    const IMAGE_SINK_RE = /^(SaveImage|PreviewImage)$/i;
+    const IMAGE_SINK_NAME_RE = /save.*image/i;
+    const out = [];
+    for (const wf of checked) {
+      try {
+        const prompt = await comfyReadWorkflow(base, profile.apiKey, wf.path);
+        const classTypes = Object.values(prompt || {}).map((n) => String(n?.class_type || ""));
+        const isImage = classTypes.some((c) => IMAGE_SINK_RE.test(c)) || classTypes.some((c) => IMAGE_SINK_NAME_RE.test(c));
+        if (isImage) out.push(wf);
+      } catch (_) { /* 读不到/转换失败：判不出是否出图，剔掉 */ }
+    }
+    return out;
+  }
+
   // 拉某 ComfyUI 上已存工作流清单（画布 loadWorkflowList 同端点），供下拉选。
   async function comfyWorkflowList(profile) {
     const base = normalizeComfyUrl(profile.baseUrl);
@@ -752,7 +834,9 @@
     imageConfig, generateImage, resultToBlob, familyOf,
     // 图片 API 中转 / 模型（只读画布配置，供确认台切换，不写回）
     activeImageProfile, resolveImageConfig, imageTransits, transitDefaultModel, imageModelCandidates,
+    // 价目表（画布 usage-meter 同源）：模型下拉追加价格后缀
+    priceLabel,
     // ComfyUI 后端
-    comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, generateImageComfy,
+    comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, comfyImageWorkflows, generateImageComfy,
   };
 })();
