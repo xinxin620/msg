@@ -1939,21 +1939,6 @@
     batch.appendChild(actions);
     host.appendChild(batch);
 
-    // 全勾 / 全不勾：只作用在「有正文且没采用」的可勾卡片上（已采用/缺正文不碰）。
-    const toggling = (fn) => grid.querySelectorAll(".confirm-check").forEach((chk) => {
-      const card = chk.closest(".confirm-card");
-      if (!card || card.classList.contains("is-adopted")) return;
-      fn(chk, card);
-    });
-    selectAll.addEventListener("click", () => toggling((chk, card) => {
-      chk.checked = true; card.classList.remove("is-unchecked");
-    }));
-    selectNone.addEventListener("click", () => toggling((chk, card) => {
-      chk.checked = false;
-      const skippable = !card.classList.contains("is-adopted");
-      if (skippable) card.classList.add("is-unchecked");
-    }));
-
     // 列 ComfyUI 在设置里「勾选」的、且是**出图**的工作流（末端是 SaveImage/PreviewImage；
     // 视频合成器等纯视频工作流剔掉）。逐个读+转 API 格式判断，读不到/判不准的也剔掉（保守）。
     let comfyLoaded = false;
@@ -1998,12 +1983,30 @@
       apiRow.classList.add("is-hidden");
       loadComfyWorkflows();
     });
-    if (confirmBackend === "comfy") loadComfyWorkflows();
-    else loadApiTransits();
+    if (confirmBackend === "comfy") { try { loadComfyWorkflows(); } catch (e) { wfNote.textContent = "读工作流失败：" + (e?.message || e); } }
+    else { try { loadApiTransits(); } catch (e) { toast("读图片 API 中转失败：" + (e?.message || e), true); } }
 
     const grid = el("div", "confirm-grid");
     items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, aspectRatio })));
     host.appendChild(grid);
+
+    // 全勾 / 全不勾：grid 建好后再绑。作用范围 = 卡上有 .confirm-check 且「有正文、没采用」
+    // 的可勾卡片（已采用/缺正文的不碰）。用 host 实时查询，并在反馈 toast 里报数量，
+    // 点了没反应时也能看出是没勾选项而不是按钮失效。
+    const toggleAll = (on) => {
+      let n = 0;
+      host.querySelectorAll(".confirm-card").forEach((card) => {
+        if (card.classList.contains("is-adopted")) return;
+        const chk = card.querySelector(".confirm-check");
+        if (!chk) return;
+        chk.checked = on;
+        card.classList.toggle("is-unchecked", !on);
+        n++;
+      });
+      toast(on ? `已全勾（${n} 张可生成）` : `已全不勾（${n} 张批量跳过）`);
+    };
+    selectAll.addEventListener("click", () => toggleAll(true));
+    selectNone.addEventListener("click", () => toggleAll(false));
 
     // 回显已采用图：readBlob→objectURL，渲染到各卡缩略区。
     items.forEach(async (item) => {
