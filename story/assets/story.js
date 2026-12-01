@@ -1405,10 +1405,10 @@
     const actions = el("div", "task-actions");
     const runBtn = el("button", "btn-primary", "生成");
     runBtn.type = "button";
-    const contBtn = el("button", "btn-ghost", "续写");
+    const contBtn = el("button", "btn-ghost", "补全截断");
     contBtn.type = "button";
     contBtn.hidden = true;
-    contBtn.title = "接着预览里最后一句往下写，追加进预览（输出被截断时用）";
+    contBtn.title = "输出被 token 上限截断时：接着预览里最后一句往下写，追加进预览（与「追加续写」模式无关）";
     const stopBtn = el("button", "btn-ghost", "停止");
     stopBtn.type = "button";
     stopBtn.hidden = true;
