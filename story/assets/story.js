@@ -189,6 +189,17 @@
     if (saved && GRID_SIZES.some((s) => s.id === saved)) state.gridSize = saved;
   } catch (_) { /* 隐私模式读不到用默认 */ }
 
+  // 每个项目记住最后选中的集（重进项目时恢复，别再总被打回最新集）。
+  const ACTIVE_EP_KEY = (token) => "manshiguang:story:active-ep:" + token;
+  function rememberActiveEp(epName) {
+    if (!state.token || !epName) return;
+    try { localStorage.setItem(ACTIVE_EP_KEY(state.token), epName); } catch (_) {}
+  }
+  function readRememberedEp() {
+    if (!state.token) return "";
+    try { return localStorage.getItem(ACTIVE_EP_KEY(state.token)) || ""; } catch (_) { return ""; }
+  }
+
   const escapeHtml = (value) =>
     String(value ?? "").replace(
       /[&<>"']/g,
@@ -717,7 +728,11 @@
       state.episodes.push(entry);
     }
     state.episodes.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
-    if (state.episodes.length) state.activeEp = state.episodes[state.episodes.length - 1].name;
+    if (state.episodes.length) {
+      // 恢复该项目上次停留的集；该集已不存在（如被删）才回落最新集。
+      const remembered = readRememberedEp();
+      state.activeEp = state.episodes.some((x) => x.name === remembered) ? remembered : state.episodes[state.episodes.length - 1].name;
+    }
   }
 
   async function rescanEpisodeFiles(epName) {
@@ -735,6 +750,7 @@
       state.episodes.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
     }
     state.activeEp = epName;
+    rememberActiveEp(epName);
   }
 
   /* ===== 阶段 tab（大卡） ===== */
@@ -774,6 +790,7 @@
     combo.value = state.episodes.length ? state.activeEp : "";
     combo.onChange(() => {
       state.activeEp = combo.value;
+      rememberActiveEp(combo.value); // 记住本项目的集，重进不打回最新
       state.activeView = "";
       renderDesk();
     });
@@ -803,6 +820,7 @@
         else if (!state.episodes.some((x) => x.name === state.activeEp)) {
           state.activeEp = state.episodes[state.episodes.length - 1].name;
         }
+        rememberActiveEp(state.activeEp);
         toast(`已删除 ${target.name}（本地文件夹一并删除）`);
         renderDesk();
       } catch (error) {
