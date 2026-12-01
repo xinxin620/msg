@@ -2397,7 +2397,7 @@
     card.dataset.imgId = item.id;
 
     const imgWrap = el("div", "confirm-img");
-    // 缩略框比例跟该条目确认过的视图档走（人物默认 9:16 四宫格；16:9 项不裁边）。
+    // 缩略框比例跟该条目确认过的视图档走（查不到退 16:9，不裁边）。
     const ratio = String((ratioOf ? ratioOf(item) : "") || "16:9").replace(":", " / ");
     imgWrap.style.aspectRatio = ratio;
     if (adopted[item.id]) imgWrap.appendChild(el("img", "confirm-thumb"));
@@ -2405,11 +2405,11 @@
     card.appendChild(imgWrap);
 
     const meta = el("div", "confirm-meta");
-    // 批量勾选：勾上=参与「生成已勾缺图/四宫格」，不勾=批量跳过这张。默认给「有正文且没采用」打勾。
+    // 批量勾选：勾上=参与「生成已勾缺图」，不勾=批量跳过这张。默认给「有正文且没采用」打勾。
     const check = el("input", "confirm-check");
     check.type = "checkbox";
     check.checked = !!item.body && !adopted[item.id];
-    check.title = "勾选=参与批量生成（生成已勾缺图 / 四宫格）；不勾就批量跳过这张。单张「生成」按钮不受影响。";
+    check.title = "勾选=参与批量生成（生成已勾缺图）；不勾就批量跳过这张。单张「生成」按钮不受影响。";
     meta.appendChild(check);
     meta.appendChild(el("span", "ai-id", escapeHtml(item.id)));
     meta.appendChild(el("span", "ai-name", escapeHtml(item.name || "")));
