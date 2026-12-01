@@ -165,9 +165,9 @@
         label: "提示词语言",
         def: "en",
         options: [
-          { value: "en", label: "英文为主", brief: "正文用英文书写，人物/地名可括注中文参考" },
-          { value: "mix", label: "中英结合、中文为主", brief: "中英结合、中文为主，关键材质/风格/镜头词用英文" },
-          { value: "zh", label: "纯中文", brief: "纯中文" },
+          { value: "en", label: "英文为主（中文仅参考）", brief: "英文为主，中文仅作参考：正文逐句用英文书写，只在专名或关键术语后括注中文，中文不主导句法" },
+          { value: "mix", label: "中英结合（中文为主）", brief: "中英结合、中文为主：正文用中文书写，关键材质/风格/镜头术语保留英文" },
+          { value: "zh", label: "纯中文", brief: "纯中文：正文不出现英文术语" },
         ],
       },
     ],
@@ -189,8 +189,21 @@
       + (type.viewNote || "") + " 保存只替换 资产生图提示词.md 的「" + type.heading + "」段，其它类型不受影响。";
   }
   const SPEC_KEY = "manshiguang:story:spec-image";
+  const SPEC_LANG_MIGRATED = "manshiguang:story:spec-image-lang-v1";
   let specSaved = {};
   try { specSaved = JSON.parse(localStorage.getItem(SPEC_KEY) || "{}") || {}; } catch (_) { specSaved = {}; }
+  // 一次性纠正：语言默认早期是「中英结合、中文为主」，skill 已改「英文为主，中文仅作参考」。
+  // 旧默认会被写进记住的规格里一直沿用，这里只把它退回新默认（其余选档不动），且只跑一次。
+  try {
+    if (!localStorage.getItem(SPEC_LANG_MIGRATED)) {
+      let changed = false;
+      Object.keys(specSaved).forEach((k) => {
+        if (specSaved[k] && specSaved[k].language === "mix") { specSaved[k].language = "en"; changed = true; }
+      });
+      if (changed) localStorage.setItem(SPEC_KEY, JSON.stringify(specSaved));
+      localStorage.setItem(SPEC_LANG_MIGRATED, "1");
+    }
+  } catch (_) { /* 读写不进就沿用现状 */ }
 
   const PHASE_VIEWS = {
     script: [
