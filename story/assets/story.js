@@ -2144,7 +2144,7 @@
     host.appendChild(statBar);
     host.appendChild(abortBtn);
 
-    // 批量栏：生成全部缺图 / 生成角色四宫格 / 停止。
+    // 批量栏：生成已勾缺图 / 全勾 / 全不勾 / 停止。
     // 批量栏：出图后端切换（图片 API / ComfyUI）+ ComfyUI 工作流下拉 + 生成全部缺图 / 四宫格。
     const batch = el("div", "confirm-batch");
 
@@ -2230,15 +2230,12 @@
     const all = el("button", "btn-primary confirm-all", "生成已勾缺图");
     all.type = "button";
     all.title = "只生成下方打勾的缺图卡片；不想出哪张就叉掉那张的勾";
-    const quad = el("button", "btn-ghost confirm-quad", "生成角色四宫格");
-    quad.type = "button";
     const selectAll = el("button", "btn-ghost confirm-check-all", "全勾");
     selectAll.type = "button";
     const selectNone = el("button", "btn-ghost confirm-check-none", "全不勾");
     selectNone.type = "button";
     const actions = el("div", "confirm-actions-row");
     actions.appendChild(all);
-    actions.appendChild(quad);
     actions.appendChild(selectAll);
     actions.appendChild(selectNone);
     batch.appendChild(actions);
@@ -2332,12 +2329,6 @@
 
     // 批量「生成全部缺图」：串行跑未采用的有正文条目，共享一个 AbortController。
     all.addEventListener("click", () => runBatch(items, ep, adopted, ratioOf, "missing", abortBtn));
-    // 「生成角色四宫格」：只跑人物类（ID 含 CHAR 且非 LOOK 变体，取每个角色一条主视图）。
-    quad.addEventListener("click", () => {
-      const chars = items.filter((i) => /CHAR/.test(i.id) && !/LOOK|DRESS|OUTFIT|YOUNG|YOUTH/i.test(i.id) && i.body);
-      if (!chars.length) { toast("没解析出可出图的人物条目", true); return; }
-      runBatch(chars, ep, adopted, ratioOf, "quad", abortBtn);
-    });
   }
 
   // 串行跑一批「生成→存盘→采用」，共享 abort（停止按钮）。kind 仅供 toast 措辞。
@@ -2356,7 +2347,7 @@
       const chk = card?.querySelector(".confirm-check");
       return chk ? chk.checked : true;
     });
-    if (!targets.length) { toast(kind === "quad" ? "人物条目都没勾（或都已采用）" : "没有勾选要生成的条目（在卡上打勾）"); return; }
+    if (!targets.length) { toast("没有勾选要生成的条目（在卡上打勾）"); return; }
     confirmAbort = new AbortController();
     abortBtn.hidden = false;
     let ok = 0; let fail = 0;
@@ -2397,7 +2388,7 @@
     }
     abortBtn.hidden = true;
     confirmAbort = null;
-    toast(kind === "quad" ? `四宫格：${ok} 张已采用${fail ? `，${fail} 失败` : ""}` : `已采用 ${ok} 张${fail ? `，${fail} 失败` : ""}`);
+    toast(`已采用 ${ok} 张${fail ? `，${fail} 失败` : ""}`);
   }
 
   // 单卡：占位图 + ID/名 + 状态 + 操作（生成 / 上传并采用 / 编辑）。
