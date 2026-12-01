@@ -117,9 +117,10 @@
       { label: "资产生图提示词", input: "视觉设定.md", inputFallback: "剧本.md", output: "资产生图提示词.md", template: "builtin-image-prompt", spec: "image", skillGate: true, types: ASSET_TYPES },
     ],
     board: [
-      // continueMode：卡上加「整篇生成 / 追加续写」模式开关。整篇＝读输入文件、覆盖保存；
+      // continueMode：卡上加「整篇生成 / 追加·按剧本 / 追加·自由灵感」模式开关。整篇＝读输入文件、覆盖保存；
       // 追加＝读输出文件尾部当前文（输入文件当剧本逐场往后推）、可传图、追加保存。
-      { label: "剧本转分镜", input: "剧本.md", output: "H3分镜.md", template: "builtin-h3-storyboard", reference: "视觉设定.md", skillGate: true, continueMode: true, continueTemplate: "builtin-h3-continue" },
+      // 03 卡不给 reference：剧本已含场景信息，参考框在这张卡是摆设（去掉后只留一个「输入」框）。
+      { label: "剧本转分镜", input: "剧本.md", output: "H3分镜.md", template: "builtin-h3-storyboard", skillGate: true, continueMode: true, continueTemplate: "builtin-h3-continue" },
     ],
   };
 
