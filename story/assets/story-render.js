@@ -360,5 +360,33 @@
     return { items, missingCopy: items.filter((i) => !i.copyLines).length };
   }
 
-  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, parseAssetPrompts, TAGS };
+  // 把某 IMG 条目 `### 可复制提示词` 下的引用正文整段换成 newBody（每行重新加 `> ` 前缀）。
+  // 找不到该小节（缺正文）则在块尾补一个。按行操作、只动这一条的正文区，其余原样保留。
+  // 返回替换后的全文；条目不存在抛中文。调用方应用「最新读到的 text」传入，避免旧行号错位。
+  function replacePromptCopyBody(text, imgId, newBody) {
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const target = parseAssetPrompts(text).items.find((i) => i.id === imgId);
+    if (!target) throw new Error("没找到条目 " + imgId);
+    const bodyLines = String(newBody || "").replace(/\r\n?/g, "\n").split("\n")
+      .map((l) => (l.length ? "> " + l : ">"));
+    let headerIdx = -1;
+    for (let i = target.startLine; i < target.endLine; i++) {
+      if (/^###\s*可复制提示词/.test(lines[i].trim())) { headerIdx = i; break; }
+    }
+    if (headerIdx >= 0) {
+      let regionEnd = target.endLine;
+      for (let i = headerIdx + 1; i < target.endLine; i++) {
+        const t = lines[i].trim();
+        if (/^###\s/.test(t) || /^##\s/.test(t)) { regionEnd = i; break; }
+      }
+      // 正文区尾部的空行保留（不吞掉「下一条面前后留白」的排版）
+      while (regionEnd > headerIdx + 1 && !lines[regionEnd - 1].trim()) regionEnd--;
+      lines.splice(headerIdx + 1, regionEnd - (headerIdx + 1), ...bodyLines);
+    } else {
+      lines.splice(target.endLine, 0, "", "### 可复制提示词", ...bodyLines);
+    }
+    return lines.join("\n");
+  }
+
+  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, parseAssetPrompts, replacePromptCopyBody, TAGS };
 })();

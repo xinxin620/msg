@@ -1686,9 +1686,13 @@
       head.appendChild(el("span", "ai-name", escapeHtml(item.name || "")));
       head.appendChild(el("span", "pi-count", has ? item.copyLines + " 行正文" : "缺正文 ⚠"));
       if (has) head.appendChild(el("span", "scene-caret", '<svg class="icon"><use href="#s-icon-script"></use></svg>'));
-      const delBtn = el("button", "pi-del", "删除");
+      const editBtn = el("button", "pi-act pi-edit", "编辑");
+      editBtn.type = "button";
+      editBtn.title = "改这条的可复制提示词正文（保存写回 资产生图提示词.md，确认台出图即用新正文）";
+      const delBtn = el("button", "pi-act pi-del", "删除");
       delBtn.type = "button";
       delBtn.title = "从 资产生图提示词.md 删掉这一条（含正文），并删掉它已生成的图；不可恢复";
+      head.appendChild(editBtn);
       head.appendChild(delBtn);
       card.appendChild(head);
 
@@ -1697,7 +1701,57 @@
       else bodyEl.appendChild(el("p", "gen-hint", "本条目没解析出 `### 可复制提示词` 正文（应落在《资产生图提示词.md》对应条目下）。"));
       card.appendChild(bodyEl);
 
-      if (has) head.addEventListener("click", () => card.classList.toggle("is-expanded"));
+      if (has) head.addEventListener("click", (e) => {
+        if (e.target.closest(".pi-act")) return; // 行内按钮不触发展开/收起
+        card.classList.toggle("is-expanded");
+      });
+
+      // 编辑：展开卡片、正文换成 textarea。保存＝重读最新文件→replacePromptCopyBody
+      // 只替换该条正文区→writeText→重渲（确认台读的就是这份文件，改完出图即生效）。
+      editBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (bodyEl.querySelector(".pi-editor")) return;
+        card.classList.add("is-expanded");
+        bodyEl.replaceChildren();
+        const ta = document.createElement("textarea");
+        ta.className = "pi-textarea";
+        ta.rows = Math.min(24, Math.max(6, (item.body || "").split("\n").length + 2));
+        ta.value = item.body || "";
+        ta.placeholder = "可复制提示词正文（一行一段，保存时自动按 `> ` 引用行格式写回）";
+        const bar = el("div", "pi-editor-bar");
+        const saveBtn = el("button", "btn-primary pi-save", "保存");
+        saveBtn.type = "button";
+        const cancelBtn = el("button", "btn-ghost pi-cancel", "取消");
+        cancelBtn.type = "button";
+        bar.appendChild(saveBtn);
+        bar.appendChild(cancelBtn);
+        const editor = el("div", "pi-editor");
+        editor.appendChild(ta);
+        editor.appendChild(bar);
+        bodyEl.appendChild(editor);
+        ta.focus();
+        cancelBtn.addEventListener("click", () => {
+          bodyEl.replaceChildren();
+          if (has) bodyEl.appendChild(copyBlock("可复制提示词（整段粘出去就能用）", item.body, "en"));
+          else bodyEl.appendChild(el("p", "gen-hint", "本条目没解析出 `### 可复制提示词` 正文。"));
+        });
+        saveBtn.addEventListener("click", async () => {
+          const ep = currentEpisode();
+          if (!ep) return;
+          const rel = `剧集/${ep.name}/资产生图提示词.md`;
+          saveBtn.disabled = true;
+          try {
+            const fresh = await FS.readText(state.token, rel);
+            const next = RENDER.replacePromptCopyBody(fresh.text, item.id, ta.value.trimEnd());
+            await FS.writeText(state.token, rel, next);
+            toast(`已保存 ${item.id} 的提示词正文`);
+            loadView(content); // 重读文件刷新（确认台数据源同一份，自动同步）
+          } catch (error) {
+            toast("保存失败：" + (error?.message || error), true);
+            saveBtn.disabled = false;
+          }
+        });
+      });
       delBtn.addEventListener("click", async (event) => {
         event.stopPropagation(); // head 点开是展开/收起，删除别连带触发
         const ep = currentEpisode();

@@ -512,14 +512,27 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .prompt-item.is-expanded .pi-body { display: block; }
 .prompt-item.is-expanded .pi-head .scene-caret { transform: rotate(-90deg); }
 .prompt-item.is-missing .pi-count { color: var(--danger); font-weight: 700; }
-/* 行尾删除：小描边按钮，hover 转红（同项目卡 pc-del 口径） */
-.prompt-item .pi-del {
+/* 行尾操作按钮（编辑/删除）：小描边按钮 */
+.prompt-item .pi-act {
   flex: 0 0 auto; padding: 3px 10px; font-size: 11px; font-weight: 700;
   border: 1px solid var(--border); border-radius: 999px;
   background: var(--surface); color: var(--muted);
 }
+.prompt-item .pi-act:hover { border-color: var(--primary); color: var(--primary); }
+.prompt-item .pi-act:disabled { opacity: 0.5; cursor: default; }
 .prompt-item .pi-del:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
-.prompt-item .pi-del:disabled { opacity: 0.5; cursor: default; }
+/* 行内编辑：textarea + 保存/取消 */
+.pi-editor { display: flex; flex-direction: column; gap: 8px; }
+.pi-editor .pi-textarea {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 140px;
+  padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px;
+  background: var(--surface); color: var(--text);
+  font: 400 12px/1.7 var(--font-latin);
+}
+.pi-editor .pi-textarea:focus { outline: none; border-color: var(--primary); }
+.pi-editor-bar { display: flex; align-items: center; gap: 8px; }
+.pi-editor-bar .btn-primary, .pi-editor-bar .btn-ghost { padding: 7px 16px; font-size: 12px; border-radius: 9px; }
+.pi-editor-bar .btn-primary:disabled { opacity: 0.5; cursor: default; }
 
 /* ===== 资产确认台（02 出图 + 采用） ===== */
 .confirm-batch { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
