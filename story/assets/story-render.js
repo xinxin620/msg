@@ -336,16 +336,18 @@
     const items = [];
     let item = null;
     let inCopy = false;
-    lines.forEach((line) => {
+    lines.forEach((line, idx) => {
       const trimmed = line.trim();
       const m = PROMPT_ITEM_RE.exec(trimmed);
       if (m) {
-        item = { id: m[1], name: (m[2] || "").trim(), copyLines: 0, body: "" };
+        if (item) item.endLine = idx;
+        // startLine/endLine：该条目在文件里的行区间 [start, end)，供「删除条目」按行切除。
+        item = { id: m[1], name: (m[2] || "").trim(), copyLines: 0, body: "", startLine: idx };
         items.push(item);
         inCopy = false;
         return;
       }
-      if (/^##\s/.test(trimmed)) { item = null; inCopy = false; return; }
+      if (/^##\s/.test(trimmed)) { if (item) item.endLine = idx; item = null; inCopy = false; return; }
       if (!item) return;
       if (/^###\s*可复制提示词/.test(trimmed)) { inCopy = true; return; }
       if (/^###\s/.test(trimmed)) { inCopy = false; return; }
@@ -354,6 +356,7 @@
         item.body = (item.body ? item.body + "\n" : "") + trimmed.replace(/^>\s?/, "");
       }
     });
+    if (item) item.endLine = lines.length;
     return { items, missingCopy: items.filter((i) => !i.copyLines).length };
   }
 

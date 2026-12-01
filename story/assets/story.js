@@ -1686,6 +1686,10 @@
       head.appendChild(el("span", "ai-name", escapeHtml(item.name || "")));
       head.appendChild(el("span", "pi-count", has ? item.copyLines + " 行正文" : "缺正文 ⚠"));
       if (has) head.appendChild(el("span", "scene-caret", '<svg class="icon"><use href="#s-icon-script"></use></svg>'));
+      const delBtn = el("button", "pi-del", "删除");
+      delBtn.type = "button";
+      delBtn.title = "从 资产生图提示词.md 删掉这一条（含正文），并删掉它已生成的图；不可恢复";
+      head.appendChild(delBtn);
       card.appendChild(head);
 
       const bodyEl = el("div", "pi-body");
@@ -1694,6 +1698,36 @@
       card.appendChild(bodyEl);
 
       if (has) head.addEventListener("click", () => card.classList.toggle("is-expanded"));
+      delBtn.addEventListener("click", async (event) => {
+        event.stopPropagation(); // head 点开是展开/收起，删除别连带触发
+        const ep = currentEpisode();
+        if (!ep) return;
+        const rel = `剧集/${ep.name}/资产生图提示词.md`;
+        let imgN = 0;
+        try { imgN = (await listAssetImages(ep.name, item.id)).length; } catch (_) {}
+        if (!window.confirm(
+          `删除条目 ${item.id}？\n将从 资产生图提示词.md 移除这一整段`
+          + (imgN ? `，并删掉它已生成的 ${imgN} 张图` : "")
+          + "。磁盘真删、不可恢复。",
+        )) return;
+        delBtn.disabled = true;
+        try {
+          // 重读重解析再按行切除：拿最新行号，避免用渲染时的旧 text 误删。
+          const fresh = await FS.readText(state.token, rel);
+          const found = RENDER.parseAssetPrompts(fresh.text).items.find((i) => i.id === item.id);
+          if (found) {
+            const kept = fresh.text.replace(/\r\n?/g, "\n").split("\n");
+            kept.splice(found.startLine, found.endLine - found.startLine);
+            await FS.writeText(state.token, rel, kept.join("\n"));
+          }
+          const removed = await removeAssetImages(ep.name, item.id);
+          toast(`已删除 ${item.id}${removed ? `（含 ${removed} 张图）` : ""}`);
+          loadView(content); // 重读文件刷新列表与统计
+        } catch (error) {
+          toast("删除失败：" + (error?.message || error), true);
+          delBtn.disabled = false;
+        }
+      });
       card.dataset.imgId = item.id; // 供确认台「编辑」跨 tab 定位并展开
       content.appendChild(card);
     });
@@ -1785,6 +1819,23 @@
 
   function escapeRegExp(str) {
     return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  // 本集 assets/ 里属于该 IMG-ID 的全部图文件名（`<id>[-N].*`）。
+  async function listAssetImages(epName, imgId) {
+    let files = [];
+    try {
+      files = (await FS.listDir(state.token, `剧集/${epName}/${ASSETS_DIR}`)).files.map((f) => f.name);
+    } catch (_) { return []; }
+    const re = new RegExp(`^${escapeRegExp(imgId)}(-\\d+)?\\.(png|jpe?g|webp|gif)$`, "i");
+    return files.filter((n) => re.test(n));
+  }
+
+  // 删掉该 IMG-ID 的全部图，返回删除数（真删、不可恢复）。
+  async function removeAssetImages(epName, imgId) {
+    const names = await listAssetImages(epName, imgId);
+    for (const n of names) await FS.removeFile(state.token, `剧集/${epName}/${ASSETS_DIR}/${n}`);
+    return names.length;
   }
 
   // 下一空位文件名：`<id>.png` → `<id>-2.png` → …（不覆盖历史）。
@@ -2186,17 +2237,12 @@
     // 被 latestAdopted 采用回去，所以全删），卡片回到「待出图」。不动 资产生图提示词.md
     // 的提示词正文（用户口径：只删图，条目保留可重新生成）。
     delBtn.addEventListener("click", async () => {
-      let names = [];
-      try {
-        const { files } = await FS.listDir(state.token, `剧集/${ep.name}/${ASSETS_DIR}`);
-        const re = new RegExp(`^${escapeRegExp(item.id)}(-\\d+)?\\.(png|jpe?g|webp|gif)$`, "i");
-        names = files.map((f) => f.name).filter((n) => re.test(n));
-      } catch (_) { /* 目录不存在＝没图 */ }
+      const names = await listAssetImages(ep.name, item.id);
       if (!names.length) { toast(`${item.id} 没有已生成的图可删`); return; }
       if (!window.confirm(`删除 ${item.id} 已生成的图（${names.length} 个文件）？\n磁盘真删、不可恢复；提示词正文保留，可重新生成。`)) return;
       delBtn.disabled = true;
       try {
-        for (const n of names) await FS.removeFile(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${n}`);
+        await removeAssetImages(ep.name, item.id);
         delete adopted[item.id];
         const img = card.querySelector(".confirm-img img");
         if (img && String(img.src).startsWith("blob:")) URL.revokeObjectURL(img.src);
