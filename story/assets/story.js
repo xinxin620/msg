@@ -118,6 +118,8 @@
     ],
     board: [
       { label: "剧本转分镜", input: "剧本.md", output: "H3分镜.md", template: "builtin-h3-storyboard", reference: "视觉设定.md", skillGate: true },
+      // manual：不读输入文件，前文自动取 H3分镜.md 尾部；保存＝追加新单元（查重）。
+      { label: "分镜续写（手输/传图）", manual: true, output: "H3分镜.md", template: "builtin-h3-continue", reference: "视觉设定.md", append: true },
     ],
   };
 
@@ -1163,9 +1165,13 @@
     card.appendChild(el("div", "task-head", '<svg class="icon"><use href="#s-icon-script"></use></svg><strong>' + escapeHtml(task.label) + "</strong>"));
 
     const row = el("div", "task-row");
-    row.appendChild(el("label", "task-label", "输入"));
-    const inputSel = comboSelect([]);
-    row.appendChild(inputSel.el);
+    // manual 卡（分镜续写）：不读输入文件——前文自动取输出文件尾部，没有「输入」下拉。
+    let inputSel = null;
+    if (!task.manual) {
+      row.appendChild(el("label", "task-label", "输入"));
+      inputSel = comboSelect([]);
+      row.appendChild(inputSel.el);
+    }
     let refSel = null;
     if (task.reference) {
       row.appendChild(el("label", "task-label", "参考（可选）"));
@@ -1176,6 +1182,7 @@
     const outSel = comboSelect(EP_FILE_NAMES.map((name) => ({ value: name, label: name })));
     outSel.value = task.output;
     if (task.types) { outSel.disabled = true; outSel.title = "四类共用这一份文件，保存按类型分段合并"; }
+    else if (task.append) { outSel.disabled = true; outSel.title = "续写结果追加进这一份文件（不覆盖旧单元）"; }
     row.appendChild(outSel.el);
     card.appendChild(row);
 
@@ -1208,18 +1215,25 @@
     const items = choices.length
       ? choices.map((name) => ({ value: name, label: name }))
       : [{ value: "", label: "（本集还没有文件）" }];
-    inputSel.setOptions(items);
+    if (inputSel) inputSel.setOptions(items);
     if (refSel) refSel.setOptions(items);
     // 首选输入优先（如生图提示词要先看《视觉设定》），缺失再退到 fallback（剧本）。
-    if (task.input && inputSel.hasOption(task.input)) inputSel.value = task.input;
-    else if (task.inputFallback && inputSel.hasOption(task.inputFallback)) inputSel.value = task.inputFallback;
+    if (task.input && inputSel?.hasOption(task.input)) inputSel.value = task.input;
+    else if (task.inputFallback && inputSel?.hasOption(task.inputFallback)) inputSel.value = task.inputFallback;
     if (refSel && task.reference && refSel.hasOption(task.reference)) refSel.value = task.reference;
-    const usedFallback = task.inputFallback && !entry?.files.has(task.input) && entry?.files.has(task.inputFallback);
-    const noteText = entry && entry.files.has(inputSel.value)
-      ? (usedFallback
-        ? `缺 ${task.input}，按 ${task.inputFallback} 生成（先跑「资产提取」再生成能锁定身份锚点）`
-        : `输入 ${inputSel.value} 就绪`)
-      : `缺 ${task.input}——先完成上游环节（导入/转剧本/资产提取）。`;
+    let noteText;
+    if (task.manual) {
+      noteText = entry?.files.has(task.output)
+        ? `前文自动取 ${task.output} 尾部（最新单元之后续写），保存＝追加新单元`
+        : `本集还没有 ${task.output}——先跑「剧本转分镜」生成首篇，再回来续写。`;
+    } else {
+      const usedFallback = task.inputFallback && !entry?.files.has(task.input) && entry?.files.has(task.inputFallback);
+      noteText = entry && entry.files.has(inputSel.value)
+        ? (usedFallback
+          ? `缺 ${task.input}，按 ${task.inputFallback} 生成（先跑「资产提取」再生成能锁定身份锚点）`
+          : `输入 ${inputSel.value} 就绪`)
+        : `缺 ${task.input}——先完成上游环节（导入/转剧本/资产提取）。`;
+    }
     panes.forEach((p) => p.setNote(noteText));
 
     return card;
@@ -1264,9 +1278,84 @@
     const extra = el("textarea", "task-extra");
     extra.placeholder = type
       ? `补充要求（可选）：本类的额外要求，如「${type.label}」里必须出哪几个、造型范围…`
-      : "补充要求（可选）：目标时长、必须保留的设定、风格…";
+      : task.manual
+        ? "补充要求（可选）：接戏口径、必须出现的动作/台词、时长…（与下方「本段输入」至少填一样）"
+        : "补充要求（可选）：目标时长、必须保留的设定、风格…";
     extra.rows = 2;
     pane.appendChild(extra);
+
+    // manual 卡（分镜续写）：本段手输文本 + 多选图片（客户端缩放后随请求带 vision 分片）。
+    let manualInput = null;
+    const pickedImages = []; // { file, name, dataUrl, chip, revoke }
+    const MAX_IMG = 6;
+    const MAX_TOTAL_B64 = 3.5 * 1024 * 1024; // 代理体上限 4MiB 留余量（system+user 文本也占）
+    if (task.manual) {
+      manualInput = el("textarea", "task-extra task-manual-input");
+      manualInput.placeholder = "本段输入（剧情/画面描述）：写接下来发生什么——谁、在哪、做什么、说到哪句。留空则纯按图片续写。";
+      manualInput.rows = 5;
+      pane.appendChild(manualInput);
+
+      const imgRow = el("div", "task-row task-imgrow");
+      const pickBtn = el("label", "btn-ghost task-img-pick", "选择图片（可多选）");
+      pickBtn.style.cursor = "pointer";
+      const imgInput = el("input");
+      imgInput.type = "file";
+      imgInput.accept = "image/*";
+      imgInput.multiple = true;
+      imgInput.hidden = true;
+      pickBtn.appendChild(imgInput);
+      imgRow.appendChild(pickBtn);
+      const imgHint = el("span", "task-hint", "传图需所选文本模型支持视觉（gpt-4o / gemini / claude / qwen-vl 等）；不支持时生成会报错。图片自动压到 ≤1024px 再上传。");
+      imgRow.appendChild(imgHint);
+      pane.appendChild(imgRow);
+
+      const imgHost = el("div", "task-imgs");
+      pane.appendChild(imgHost);
+
+      const totalB64 = () => pickedImages.reduce((sum, im) => sum + im.dataUrl.length, 0);
+      function removeChip(im) {
+        pickedImages.splice(pickedImages.indexOf(im), 1);
+        URL.revokeObjectURL(im.previewUrl);
+        im.chip.remove();
+      }
+      async function addFiles(files) {
+        for (const file of files) {
+          if (!/^image\//i.test(file.type || "")) continue;
+          if (pickedImages.length >= MAX_IMG) { toast(`最多 ${MAX_IMG} 张图，多余的已忽略`, true); break; }
+          const previewUrl = URL.createObjectURL(file);
+          try {
+            const dataUrl = await GEN.downscaleToDataUrl(file);
+            if (totalB64() + dataUrl.length > MAX_TOTAL_B64) {
+              URL.revokeObjectURL(previewUrl);
+              toast(`图片总量接近上限（约 3.5MB），「${file.name}」未加入——删几张再传`, true);
+              continue;
+            }
+            const im = { name: file.name, dataUrl, previewUrl, chip: null };
+            const chip = el("div", "task-img-chip");
+            const thumb = el("img");
+            thumb.src = previewUrl;
+            thumb.alt = file.name;
+            thumb.title = file.name;
+            const del = el("button", "task-img-del", "×");
+            del.type = "button";
+            del.title = "移除这张图";
+            del.addEventListener("click", () => removeChip(im));
+            chip.append(thumb, del);
+            im.chip = chip;
+            imgHost.appendChild(chip);
+            pickedImages.push(im);
+          } catch (error) {
+            URL.revokeObjectURL(previewUrl);
+            toast("图片处理失败：" + (error?.message || error), true);
+          }
+        }
+      }
+      imgInput.addEventListener("change", () => {
+        const files = Array.from(imgInput.files || []);
+        imgInput.value = "";
+        if (files.length) addFiles(files);
+      });
+    }
 
     const row3 = el("div", "task-row");
     row3.appendChild(el("label", "task-label", "输出上限"));
@@ -1316,7 +1405,7 @@
     const stopBtn = el("button", "btn-ghost", "停止");
     stopBtn.type = "button";
     stopBtn.hidden = true;
-    const saveBtn = el("button", "btn-ghost", type ? "保存" + type.label + "段" : "保存到本集");
+    const saveBtn = el("button", "btn-ghost", type ? "保存" + type.label + "段" : task.manual ? "追加到分镜" : "保存到本集");
     saveBtn.type = "button";
     saveBtn.disabled = true;
     actions.append(runBtn, contBtn, stopBtn, saveBtn);
@@ -1325,23 +1414,86 @@
     const preview = el("textarea", "task-preview");
     preview.placeholder = type
       ? "本类生成结果先在这里预览——确认（可直接编辑）后点「保存」只替换 资产生图提示词.md 的「" + type.heading + "」段。出图规格已按页签确认，结果直接成稿。"
-      : "生成结果先在这里预览——确认（可直接编辑）后点「保存到本集」才写盘。"
-        + (task.skillGate
-          ? (task.spec
-            ? "出图规格已在上方下拉里确认，结果直接成稿、不再输出确认卡。"
-            : "对应 skills「确认卡先于成稿」的门禁（剧本 skill 无确认卡，其余三张有）。")
-          : "");
+      : task.manual
+        ? "这里只放**新增的 H3-UNIT 单元**（可直接编辑）——确认后点「追加到分镜」把它们接到 H3分镜.md 末尾，旧单元不动。撞号会提示。"
+        : "生成结果先在这里预览——确认（可直接编辑）后点「保存到本集」才写盘。"
+          + (task.skillGate
+            ? (task.spec
+              ? "出图规格已在上方下拉里确认，结果直接成稿、不再输出确认卡。"
+              : "对应 skills「确认卡先于成稿」的门禁（剧本 skill 无确认卡，其余三张有）。")
+            : "");
     preview.rows = 10;
     pane.appendChild(preview);
 
     let controller = null;
 
-    // 收集本次生成的上下文（system/user/maxTokens），供「续写」复用同一输入接着生成。
+    // 从 H3分镜.md 全文切「尾部前文」：始终含最后一个完整 ## H3-UNIT，再往前累加到 ~maxChars。
+    // 单元是平铺块（parseH3 逐 ## H3-UNIT 起新单元），按单元边界切最稳，不切断代码块。
+    function h3Tail(text, maxChars = 12000) {
+      const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+      const idx = [];
+      lines.forEach((ln, i) => { if (/^##\s+H3-UNIT-/.test(ln.trim())) idx.push(i); });
+      if (!idx.length) return "";
+      const blocks = idx.map((start, k) => {
+        const end = k + 1 < idx.length ? idx[k + 1] : lines.length;
+        return lines.slice(start, end).join("\n");
+      });
+      let tail = blocks[blocks.length - 1];
+      for (let k = blocks.length - 2; k >= 0 && tail.length < maxChars; k--) {
+        tail = blocks[k] + "\n" + tail;
+      }
+      return tail.trim();
+    }
+
+    // 收集本次生成的上下文（system/user/maxTokens/images），供「续写」复用同一输入接着生成。
     async function buildContext() {
       if (!GEN) { toast("生成层未加载", true); return null; }
       if (!state.token || !state.activeEp) { toast("先选择项目与本集", true); return null; }
       const info = GEN.previewConfig();
       if (!info.ready) { toast("文本 API 未就绪：" + (info.missing[0] || ""), true); return null; }
+      const tpl = GEN.templateById(tplSel.value);
+      if (!tpl) { toast("骨架模板缺失", true); return null; }
+      const maxTokens = Math.max(1024, Number(maxTok.value) || GEN_MAX_TOKENS_DEFAULT);
+
+      // manual（分镜续写）：不读输入文件，前文取 H3分镜.md 尾部；文本/图片至少有一样。
+      if (task.manual) {
+        const inputDesc = manualInput.value.trim();
+        if (!inputDesc && !pickedImages.length) { toast("「本段输入」和图片至少给一样", true); return null; }
+        let tailText = "";
+        try {
+          tailText = h3Tail((await FS.readText(state.token, `剧集/${state.activeEp}/${task.output}`)).text);
+        } catch (_) { tailText = ""; }
+        if (!tailText) { toast(`本集还没有 ${task.output}——先跑「剧本转分镜」生成首篇再续写`, true); return null; }
+        if (inputDesc.length + tailText.length > 40000) {
+          toast("本段输入 + 已有分镜尾部过长，请精简本段输入", true); return null;
+        }
+        let refText = "";
+        if (shared.refSel && shared.refSel.value) {
+          try { refText = (await FS.readText(state.token, `剧集/${state.activeEp}/${shared.refSel.value}`)).text; } catch (_) { refText = ""; }
+        }
+        const userParts = [];
+        if (extra.value.trim()) userParts.push("【补充要求】\n" + extra.value.trim());
+        if (inputDesc) userParts.push("【本段剧情/画面描述】\n" + inputDesc);
+        userParts.push(
+          "【已有分镜尾部（前文，勿重复输出）】\n" + tailText,
+        );
+        if (refText.trim()) userParts.push(`【参考：${state.activeEp}/${shared.refSel.value}】\n${refText}`);
+        if (pickedImages.length) {
+          userParts.push(`【参考图说明】随本消息附带 ${pickedImages.length} 张照片，按构图/站位/光线/服装状态参考写进新单元。`);
+        }
+        userParts.push(
+          "只输出紧接前文之后的新增 H3-UNIT 单元：编号从最后一个已有单元之后顺延、绝不重复前文、"
+            + "第 1 刀承接前文最后一刀的姿态与状态。从 `## H3-UNIT-` 直接开始，不要写文件头或过渡语。",
+        );
+        return {
+          system: tpl.content,
+          user: userParts.join("\n\n"),
+          maxTokens,
+          model: info.model,
+          images: pickedImages.map((im) => im.dataUrl),
+        };
+      }
+
       if (!shared.inputSel.value) { toast("没有可用输入文件", true); return null; }
       let inputText;
       try {
@@ -1361,8 +1513,6 @@
           refText = (await FS.readText(state.token, `剧集/${state.activeEp}/${shared.refSel.value}`)).text;
         } catch (_) { refText = ""; }
       }
-      const tpl = GEN.templateById(tplSel.value);
-      if (!tpl) { toast("骨架模板缺失", true); return null; }
 
       const userParts = [];
       if (extra.value.trim()) userParts.push("【补充要求】\n" + extra.value.trim());
@@ -1383,7 +1533,6 @@
       if (refText.trim()) userParts.push(`【参考：${state.activeEp}/${shared.refSel.value}】\n${refText}`);
       userParts.push("请按骨架格式输出完整成稿，只输出成稿正文本身。");
 
-      const maxTokens = Math.max(1024, Number(maxTok.value) || GEN_MAX_TOKENS_DEFAULT);
       return { system: tpl.content, user: userParts.join("\n\n"), maxTokens, model: info.model };
     }
 
@@ -1404,7 +1553,7 @@
       stopBtn.hidden = false;
       note.textContent = `正在${mode === "resume" ? "续写" : "生成"}${type ? "「" + type.label + "」" : ""}（${ctx.model || ""}，上限 ${ctx.maxTokens.toLocaleString()} token）…`;
       try {
-        const result = await GEN.generate({ system: ctx.system, user, maxTokens: ctx.maxTokens, signal: controller.signal });
+        const result = await GEN.generate({ system: ctx.system, user, maxTokens: ctx.maxTokens, signal: controller.signal, images: ctx.images || [] });
         if (mode === "resume") preview.value = preview.value.trimEnd() + "\n" + result.content;
         else preview.value = result.content;
         saveBtn.disabled = false;
@@ -1440,6 +1589,31 @@
       if (!entry) { toast("先选择本集", true); return; }
       const outName_ = outName();
       const rel = `剧集/${state.activeEp}/${outName_}`;
+      // manual（分镜续写）：读旧文 → 查单元 ID 撞号 → 追加写回。绝不 renderDesk（会抹其它卡预览）。
+      if (task.manual) {
+        const newUnits = RENDER.parseH3(content).units;
+        if (!newUnits.length) { toast("预览里没有解析出 H3-UNIT 单元，检查格式后再保存", true); return; }
+        saveBtn.disabled = true;
+        try {
+          let oldText = "";
+          try { oldText = (await FS.readText(state.token, rel)).text; } catch (_) { oldText = ""; }
+          const oldIds = new Set(RENDER.parseH3(oldText).units.map((u) => u.id));
+          const clash = newUnits.filter((u) => oldIds.has(u.id)).map((u) => u.id);
+          if (clash.length && !window.confirm(`新单元 ID 与已有分镜撞号：${clash.join("、")}。\n仍要追加？（会生成两张同 ID 卡，下游 job 会歧义）`)) {
+            saveBtn.disabled = false;
+            return;
+          }
+          const next = (oldText.trimEnd() ? oldText.trimEnd() + "\n\n" : "") + content.trim() + "\n";
+          await FS.writeText(state.token, rel, next);
+          await rescanEpisodeFiles(state.activeEp);
+          toast(`已追加 ${newUnits.length} 个新单元 → ${rel}`);
+          note.textContent = `已追加 ${newUnits.length} 个 H3-UNIT（${newUnits.map((u) => u.id).join("、")}）；切下方「H3 分镜工作台」可见。`;
+          refreshViewMissing();
+        } catch (error) {
+          toast("保存失败：" + (error?.message || error), true);
+        } finally { saveBtn.disabled = false; }
+        return;
+      }
       if (!type) {
         // 传统单页签：整篇覆盖，行为与旧版一致。
         if (entry.files.has(outName_) && !window.confirm(`${rel} 已存在，覆盖？`)) return;

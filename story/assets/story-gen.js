@@ -110,9 +110,12 @@
   }
 
   // 单次生成：system = skill 骨架，user = 输入正文 + 用户补充。返回纯文本。
+  // images = dataURL 数组（视觉多模态）：非空时 user content 换成
+  // [{type:"text"},{type:"image_url"}...] 分片（同画布 video-api-patch 写法）；
+  // 所选模型不支持视觉时上游 4xx，错误原样抛给界面，不静默降级成纯文本。
   // maxTokens 必须显式给：不传时网关按自己的默认值截断（常见 1~4K token），
   // 推理模型的思考也吃这份预算，所以整集剧本会被拦腰截停。
-  async function generate({ system, user, temperature = 0.7, maxTokens = 32000, signal } = {}) {
+  async function generate({ system, user, temperature = 0.7, maxTokens = 32000, signal, images = [] } = {}) {
     const { active } = readConfig();
     const missing = describeMissing(active);
     if (missing.length) {
@@ -122,6 +125,10 @@
     }
     const base = effectiveBase(active);
     const model = pickModel(active);
+    const imgs = Array.isArray(images) ? images.filter((u) => String(u || "").startsWith("data:image/")) : [];
+    const userContent = imgs.length
+      ? [{ type: "text", text: String(user || "") }, ...imgs.map((url) => ({ type: "image_url", image_url: { url } }))]
+      : String(user || "");
     const body = JSON.stringify({
       model,
       stream: false,
@@ -129,7 +136,7 @@
       max_tokens: Number(maxTokens) > 0 ? Number(maxTokens) : undefined,
       messages: [
         { role: "system", content: String(system || "") },
-        { role: "user", content: String(user || "") },
+        { role: "user", content: userContent },
       ],
     });
     const init = {
@@ -207,5 +214,37 @@
     }
   }
 
-  window.__MS_STORY_GEN__ = { generate, previewConfig, templates, templateById, isTextModel };
+  // 图片文件 → 缩放后的 dataURL。客户端压到 ≤maxSide 像素 + JPEG q≈0.8（≈100~300KB/张），
+  // 绕开 server.py /__textapi/proxy 的 4MiB 请求体上限（超限直接 413）；
+  // vision 模型本来就不吃原图分辨率，透明 PNG 先铺白底再转 JPEG。
+  function downscaleToDataUrl(file, maxSide = 1024, quality = 0.8) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\//i.test(file.type || "")) { reject(new Error("不是图片文件")); return; }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff"; // JPEG 无透明通道，先铺白底
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        canvas.toBlob((blob) => {
+          if (!blob) { reject(new Error("图片压缩失败")); return; }
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => reject(reader.error || new Error("图片读取失败"));
+          reader.readAsDataURL(blob);
+        }, "image/jpeg", quality);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("图片解码失败：" + (file.name || "未命名"))); };
+      img.src = url;
+    });
+  }
+
+  window.__MS_STORY_GEN__ = { generate, previewConfig, templates, templateById, isTextModel, downscaleToDataUrl };
 })();

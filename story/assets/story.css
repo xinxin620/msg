@@ -280,6 +280,25 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .task-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .task-actions .btn-ghost:disabled { opacity: 0.45; cursor: not-allowed; }
 
+/* 分镜续写卡：图片选择行 + 已选缩略图 chips */
+.task-manual-input { margin-top: 8px; }
+.task-imgrow { margin-top: 10px; gap: 12px; }
+.task-imgrow .task-hint { flex: 1; min-width: 200px; }
+.task-imgs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.task-img-chip {
+  position: relative; width: 64px; height: 64px; border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong); background: var(--bg-soft); overflow: visible;
+}
+.task-img-chip img {
+  width: 100%; height: 100%; object-fit: cover; border-radius: var(--radius-md); display: block;
+}
+.task-img-del {
+  position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0;
+  border-radius: 50%; border: none; background: var(--danger); color: #fff;
+  font: 700 12px/1 var(--font-latin); cursor: pointer;
+}
+.task-img-del:hover { background: #b32d22; }
+
 /* ===== 项目卡片网格（外层） ===== */
 .grid-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
 .grid-head h2 { margin: 0; font-size: 24px; font-weight: 800; }
