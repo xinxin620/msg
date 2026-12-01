@@ -40,6 +40,7 @@
   const ASSET_TYPES = [
     {
       id: "char", label: "人物", heading: "人物类", group: "人物与造型（CHAR- 人物 / LOOK- 造型变体）",
+      template: "builtin-image-prompt-char",
       idRe: /^IMG-(CHAR|LOOK)/, headRe: /^人物/,
       viewDef: "quad",
       views: [
@@ -52,6 +53,7 @@
     },
     {
       id: "creature", label: "生物", heading: "生物类", group: "生物（CREA-）",
+      template: "builtin-image-prompt-creature",
       idRe: /^IMG-CREA/, headRe: /^生物/,
       viewDef: "triple",
       views: [
@@ -63,6 +65,7 @@
     },
     {
       id: "location", label: "地点", heading: "场类别", group: "地点与视图（LOC-）",
+      template: "builtin-image-prompt-location",
       idRe: /^IMG-LOC/, headRe: /^(地点|场景|场)/,
       viewDef: "board",
       views: [
@@ -80,6 +83,7 @@
     },
     {
       id: "prop", label: "道具", heading: "道具类", group: "道具与状态（PROP-）",
+      template: "builtin-image-prompt-prop",
       idRe: /^IMG-PROP/, headRe: /^道具/,
       viewDef: "triple",
       views: [
@@ -1169,14 +1173,8 @@
     row.appendChild(outSel.el);
     card.appendChild(row);
 
-    const row2 = el("div", "task-row");
-    row2.appendChild(el("label", "task-label", "骨架"));
-    const tplSel = comboSelect((GEN ? GEN.templates() : []).map((tpl) => ({ value: tpl.id, label: tpl.name })));
-    if (tplSel.hasOption(task.template)) tplSel.value = task.template;
-    row2.appendChild(tplSel.el);
-    card.appendChild(row2);
-
-    const shared = { inputSel, refSel, tplSel, outSel };
+    // 骨架选择器移进各页签（buildGenPane 内建）：类型页签默认用本类专用模板。
+    const shared = { inputSel, refSel, outSel };
     const panes = task.types
       ? task.types.map((type) => buildGenPane(task, type, shared))
       : [buildGenPane(task, null, shared)];
@@ -1227,6 +1225,15 @@
     const pane = el("div", "task-pane");
     // 输出名：类型页签锁死 task.output；单页签沿用用户在 outSel 的选择（outSel 已进 shared）。
     const outName = () => (type ? task.output : shared.outSel.value);
+
+    // 骨架：每页签各一个选择器，类型页签默认用本类专用模板（type.template）。
+    const tplRow = el("div", "task-row");
+    tplRow.appendChild(el("label", "task-label", "骨架"));
+    const tplSel = comboSelect((GEN ? GEN.templates() : []).map((tpl) => ({ value: tpl.id, label: tpl.name })));
+    const defTpl = (type && type.template) ? type.template : task.template;
+    if (tplSel.hasOption(defTpl)) tplSel.value = defTpl;
+    tplRow.appendChild(tplSel.el);
+    pane.appendChild(tplRow);
 
     // 出图规格：skill 的《资产生图参数确认卡》改成下拉，选定即视为已确认，随请求带过去。
     // 类型页签按 specKey "image:<类型>" 各自记住一套规格（视图/背景按类型选项集校验）。
@@ -1342,7 +1349,7 @@
           refText = (await FS.readText(state.token, `剧集/${state.activeEp}/${shared.refSel.value}`)).text;
         } catch (_) { refText = ""; }
       }
-      const tpl = GEN.templateById(shared.tplSel.value);
+      const tpl = GEN.templateById(tplSel.value);
       if (!tpl) { toast("骨架模板缺失", true); return null; }
 
       const userParts = [];
