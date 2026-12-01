@@ -1275,14 +1275,13 @@
     const note = el("p", "task-info", "");
     pane.appendChild(note);
 
+    // 通用「补充要求」框：manual 卡不用它（本段输入框已吸收要求类内容），避免两个输入框重复。
     const extra = el("textarea", "task-extra");
     extra.placeholder = type
       ? `补充要求（可选）：本类的额外要求，如「${type.label}」里必须出哪几个、造型范围…`
-      : task.manual
-        ? "补充要求（可选）：接戏口径、必须出现的动作/台词、时长…（与下方「本段输入」至少填一样）"
-        : "补充要求（可选）：目标时长、必须保留的设定、风格…";
+      : "补充要求（可选）：目标时长、必须保留的设定、风格…";
     extra.rows = 2;
-    pane.appendChild(extra);
+    if (!task.manual) pane.appendChild(extra);
 
     // manual 卡（分镜续写）：本段手输文本 + 多选图片（客户端缩放后随请求带 vision 分片）。
     let manualInput = null;
@@ -1291,8 +1290,8 @@
     const MAX_TOTAL_B64 = 3.5 * 1024 * 1024; // 代理体上限 4MiB 留余量（system+user 文本也占）
     if (task.manual) {
       manualInput = el("textarea", "task-extra task-manual-input");
-      manualInput.placeholder = "本段输入（剧情/画面描述）：写接下来发生什么——谁、在哪、做什么、说到哪句。留空则纯按图片续写。";
-      manualInput.rows = 5;
+      manualInput.placeholder = "本段输入（剧情/画面描述）：写接下来发生什么——谁、在哪、做什么、说到哪句；要接戏口径/时长/必须保留的设定也写这里。留空则纯按图片续写。";
+      manualInput.rows = 6;
       pane.appendChild(manualInput);
 
       const imgRow = el("div", "task-row task-imgrow");
@@ -1472,7 +1471,6 @@
           try { refText = (await FS.readText(state.token, `剧集/${state.activeEp}/${shared.refSel.value}`)).text; } catch (_) { refText = ""; }
         }
         const userParts = [];
-        if (extra.value.trim()) userParts.push("【补充要求】\n" + extra.value.trim());
         if (inputDesc) userParts.push("【本段剧情/画面描述】\n" + inputDesc);
         userParts.push(
           "【已有分镜尾部（前文，勿重复输出）】\n" + tailText,
