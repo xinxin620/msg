@@ -1990,20 +1990,19 @@
     items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, aspectRatio })));
     host.appendChild(grid);
 
-    // 全勾 / 全不勾：grid 建好后再绑。作用范围 = 卡上有 .confirm-check 且「有正文、没采用」
-    // 的可勾卡片（已采用/缺正文的不碰）。用 host 实时查询，并在反馈 toast 里报数量，
-    // 点了没反应时也能看出是没勾选项而不是按钮失效。
+    // 全勾 / 全不勾：grid 建好后再绑，作用到**每张**带勾选框的卡（含已采用——之前跳过
+    // 已采用卡，用户看到的就是一堆纹丝不动的框＝「没效果」）。置灰样式只给「有正文没采用」
+    // 的卡；批量语义不变（「生成已勾缺图」始终数据层排除已采用，勾了也不会重出）。
     const toggleAll = (on) => {
       let n = 0;
       host.querySelectorAll(".confirm-card").forEach((card) => {
-        if (card.classList.contains("is-adopted")) return;
         const chk = card.querySelector(".confirm-check");
         if (!chk) return;
         chk.checked = on;
-        card.classList.toggle("is-unchecked", !on);
+        if (!card.classList.contains("is-adopted")) card.classList.toggle("is-unchecked", !on);
         n++;
       });
-      toast(on ? `已全勾（${n} 张可生成）` : `已全不勾（${n} 张批量跳过）`);
+      toast(on ? `已全部勾选（${n} 张）` : `已全部取消勾选（${n} 张）`);
     };
     selectAll.addEventListener("click", () => toggleAll(true));
     selectNone.addEventListener("click", () => toggleAll(false));
