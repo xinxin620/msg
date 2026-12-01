@@ -1922,15 +1922,37 @@
       apiRow._loaded = true;
     }
 
-    const all = el("button", "btn-primary confirm-all", "生成全部缺图");
+    const all = el("button", "btn-primary confirm-all", "生成已勾缺图");
     all.type = "button";
+    all.title = "只生成下方打勾的缺图卡片；不想出哪张就叉掉那张的勾";
     const quad = el("button", "btn-ghost confirm-quad", "生成角色四宫格");
     quad.type = "button";
+    const selectAll = el("button", "btn-ghost confirm-check-all", "全勾");
+    selectAll.type = "button";
+    const selectNone = el("button", "btn-ghost confirm-check-none", "全不勾");
+    selectNone.type = "button";
     const actions = el("div", "confirm-actions-row");
     actions.appendChild(all);
     actions.appendChild(quad);
+    actions.appendChild(selectAll);
+    actions.appendChild(selectNone);
     batch.appendChild(actions);
     host.appendChild(batch);
+
+    // 全勾 / 全不勾：只作用在「有正文且没采用」的可勾卡片上（已采用/缺正文不碰）。
+    const toggling = (fn) => grid.querySelectorAll(".confirm-check").forEach((chk) => {
+      const card = chk.closest(".confirm-card");
+      if (!card || card.classList.contains("is-adopted")) return;
+      fn(chk, card);
+    });
+    selectAll.addEventListener("click", () => toggling((chk, card) => {
+      chk.checked = true; card.classList.remove("is-unchecked");
+    }));
+    selectNone.addEventListener("click", () => toggling((chk, card) => {
+      chk.checked = false;
+      const skippable = !card.classList.contains("is-adopted");
+      if (skippable) card.classList.add("is-unchecked");
+    }));
 
     // 列 ComfyUI 在设置里「勾选」的、且是**出图**的工作流（末端是 SaveImage/PreviewImage；
     // 视频合成器等纯视频工作流剔掉）。逐个读+转 API 格式判断，读不到/判不准的也剔掉（保守）。
@@ -2019,8 +2041,15 @@
         : "图片 API 未就绪，先去「设置 · API设置」", true);
       return;
     }
-    const targets = items.filter((i) => i.body && !(kind === "missing" && adopted[i.id]));
-    if (!targets.length) { toast(kind === "quad" ? "人物条目都已采用" : "没有待出图条目"); return; }
+    // 只跑「勾选」的卡：卡片上的 .confirm-check 打勾才参与；没勾=批量跳过这张。
+    // 没勾选框（异常）的放行，避免误伤。kind=missing 还要排除已采用的。
+    const targets = items.filter((i) => {
+      if (!i.body || (kind === "missing" && adopted[i.id])) return false;
+      const card = document.querySelector(`.confirm-card[data-img-id="${CSS.escape(i.id)}"]`);
+      const chk = card?.querySelector(".confirm-check");
+      return chk ? chk.checked : true;
+    });
+    if (!targets.length) { toast(kind === "quad" ? "人物条目都没勾（或都已采用）" : "没有勾选要生成的条目（在卡上打勾）"); return; }
     confirmAbort = new AbortController();
     abortBtn.hidden = false;
     let ok = 0; let fail = 0;
@@ -2076,10 +2105,20 @@
     card.appendChild(imgWrap);
 
     const meta = el("div", "confirm-meta");
+    // 批量勾选：勾上=参与「生成已勾缺图/四宫格」，不勾=批量跳过这张。默认给「有正文且没采用」打勾。
+    const check = el("input", "confirm-check");
+    check.type = "checkbox";
+    check.checked = !!item.body && !adopted[item.id];
+    check.title = "勾选=参与批量生成（生成已勾缺图 / 四宫格）；不勾就批量跳过这张。单张「生成」按钮不受影响。";
+    meta.appendChild(check);
     meta.appendChild(el("span", "ai-id", escapeHtml(item.id)));
     meta.appendChild(el("span", "ai-name", escapeHtml(item.name || "")));
     meta.appendChild(el("span", "confirm-status", adopted[item.id] ? "已采用" : item.body ? "待出图" : "缺正文"));
     card.appendChild(meta);
+    // is-unchecked 只在「有正文、没采用、且没勾」时置灰（已采用/缺正文的卡不灰）。
+    const skippable = !!item.body && !adopted[item.id];
+    check.addEventListener("change", () => { if (skippable) card.classList.toggle("is-unchecked", !check.checked); });
+    if (skippable && !check.checked) card.classList.add("is-unchecked");
 
     const actions = el("div", "confirm-actions");
     const genBtn = el("button", "btn-primary confirm-gen", "生成");
