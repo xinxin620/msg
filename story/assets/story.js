@@ -2087,12 +2087,19 @@
     if (!item.body) { genBtn.disabled = true; genBtn.textContent = "缺正文"; genBtn.title = "该条没有可复制提示词正文，去「生图提示词」卡补一条"; }
     const upBtn = el("button", "btn-ghost confirm-upload", "上传并采用");
     upBtn.type = "button";
+    upBtn.title = "不想让 AI 生成？选一张本地图直接采用为该资产";
+    const prevBtn = el("button", "btn-ghost confirm-preview", "预览");
+    prevBtn.type = "button";
+    prevBtn.title = "看这张大图";
     const editBtn = el("button", "btn-ghost confirm-edit", "编辑");
     editBtn.type = "button";
     actions.appendChild(genBtn);
     actions.appendChild(upBtn);
+    actions.appendChild(prevBtn);
     actions.appendChild(editBtn);
     card.appendChild(actions);
+    // 点缩略图也可开预览（没图时提示）。
+    imgWrap.addEventListener("click", () => previewCardImage(card, item));
 
     const setStatus = (txt, cls) => {
       const s = card.querySelector(".confirm-status");
@@ -2115,6 +2122,9 @@
       if (name) { setStatus("已采用", "is-adopted"); card.classList.add("is-adopted"); adoptIntoCard(card, item.id, name); }
       upInput.value = "";
     });
+
+    // 预览：看这张大图（还没图时提示先出图/上传）。
+    prevBtn.addEventListener("click", () => previewCardImage(card, item));
 
     // 编辑：切到「生图提示词」tab 并展开该条。
     editBtn.addEventListener("click", () => {
@@ -2159,6 +2169,42 @@
     });
 
     return card;
+  }
+
+  // 全屏预览一张图（点遮罩 / Esc / 右上 × 关闭）。src 是 objectURL 或 dataURL。
+  let previewObjUrl = "";
+  function openImagePreview(src, title) {
+    closeImagePreview();
+    const overlay = el("div", "confirm-preview-overlay");
+    const close = el("button", "btn-ghost confirm-preview-close", "✕ 关闭");
+    close.type = "button";
+    const img = el("img", "confirm-preview-img");
+    img.src = src;
+    if (title) { const cap = el("div", "confirm-preview-cap", escapeHtml(title)); overlay.appendChild(cap); }
+    overlay.appendChild(img);
+    overlay.appendChild(close);
+    const onKey = (e) => { if (e.key === "Escape") closeImagePreview(); };
+    document.addEventListener("keydown", onKey);
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) closeImagePreview(); });
+    close.addEventListener("click", closeImagePreview);
+    function closeImagePreview() {
+      document.removeEventListener("keydown", onKey);
+      if (previewObjUrl) { URL.revokeObjectURL(previewObjUrl); previewObjUrl = ""; }
+      overlay.remove();
+    }
+    document.body.appendChild(overlay);
+    // 记 objectURL 以便关闭时 revoke（dataURL 无需 revoke）。
+    if (/^blob:/.test(src)) previewObjUrl = src;
+  }
+
+  // 卡片「预览」按钮：看当前缩略图大图。没有图（还没生成/采用）时读不到就提示。
+  function previewCardImage(card, item) {
+    const img = card.querySelector(".confirm-img img");
+    if (img && img.src) {
+      openImagePreview(img.src, `${item.id} · ${item.name || ""}`);
+      return;
+    }
+    toast("这张还没有图，先「生成」或「上传并采用」再预览", true);
   }
 
   // 把某条最新采用图渲进卡片缩略区（读回 Blob→objectURL）。
