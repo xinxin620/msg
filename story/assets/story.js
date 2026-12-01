@@ -119,9 +119,10 @@
     board: [
       // continueMode：卡上加「整篇（覆盖） / 追加·剧本 / 追加·灵感」模式开关。整篇＝读输入文件、覆盖保存；
       // 追加＝读输出文件尾部当前文（输入文件当剧本逐场往后推）、可传图、追加保存。
-      // 03 卡不给 reference：剧本已含场景信息，人物长相靠剧本+前文单元承接（去掉后只留一个「输入」框）。
-      // inputs：输入下拉白名单——分镜只吃剧本/原文，绝不列 视觉设定·生图提示词·自己产出的 H3分镜.md。
-      { label: "剧本转分镜", input: "剧本.md", inputs: ["剧本.md", "原文.md"], output: "H3分镜.md", template: "builtin-h3-storyboard", skillGate: true, continueMode: true, continueTemplate: "builtin-h3-continue" },
+      // inputs：输入白名单——分镜只吃剧本/原文，绝不列 生图提示词·自己产出的 H3分镜.md。
+      // reference＋refInputs：参考框单列一份白名单（视觉设定.md），续写单元的人物长相逐字抄它、跨镜更稳；
+      // 视觉设定不在输入白名单里，故两框列的文件天然不同（不会再撞成同一个）。
+      { label: "剧本转分镜", input: "剧本.md", inputs: ["剧本.md", "原文.md"], reference: "视觉设定.md", refInputs: ["视觉设定.md"], output: "H3分镜.md", template: "builtin-h3-storyboard", skillGate: true, continueMode: true, continueTemplate: "builtin-h3-continue" },
     ],
   };
 
@@ -1229,10 +1230,13 @@
     if (task.input && inputSel.hasOption(task.input)) inputSel.value = task.input;
     else if (fb) inputSel.value = task.inputFallback;
     else if (task.input) inputSel.value = "";
-    // 参考下拉带「不参考」空项：目标参考文件不存在时默认落这里，
-    // 而不是退回抓列表第一项（否则常与「输入」撞成同一个文件，看着像 bug）。
+    // 参考下拉：单列自己的白名单 task.refInputs（缺省＝全部 EP 文件），带「（不参考）」空项；
+    // 目标参考文件不存在时默认落「（不参考）」，不退回抓第一项（否则常与「输入」撞成同一个文件）。
     if (refSel) {
-      refSel.setOptions([{ value: "", label: "（不参考）" }, ...inItems]);
+      const refAllowed = task.refInputs || EP_FILE_NAMES;
+      const refChoices = choices.filter((name) => refAllowed.includes(name));
+      const refItems = refChoices.map((name) => ({ value: name, label: name }));
+      refSel.setOptions([{ value: "", label: "（不参考）" }, ...refItems]);
       refSel.value = task.reference && refSel.hasOption(task.reference) ? task.reference : "";
     }
     // continueMode 卡的提示随模式变，交给 pane 自己写；其余卡在此定一次。
