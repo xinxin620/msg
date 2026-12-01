@@ -1212,12 +1212,25 @@
     const items = choices.length
       ? choices.map((name) => ({ value: name, label: name }))
       : [{ value: "", label: "（本集还没有文件）" }];
-    inputSel.setOptions(items);
-    if (refSel) refSel.setOptions(items);
-    // 首选输入优先（如生图提示词要先看《视觉设定》），缺失再退到 fallback（剧本）。
+    // 输入下拉：首选 task.input，缺则退 inputFallback；两者都不在就放一个「（缺 X）」空占位并选中，
+    // 绝不退回抓列表第一项（否则 03 卡会在没有 剧本.md 时偷用 原文.md 当输入）。
+    let inputItems = items;
+    if (task.input && !choices.includes(task.input)) {
+      const fb = task.inputFallback && choices.includes(task.inputFallback) ? task.inputFallback : "";
+      inputItems = fb
+        ? items
+        : [{ value: "", label: `（缺 ${task.input}）` }, ...items];
+    }
+    inputSel.setOptions(inputItems);
     if (task.input && inputSel.hasOption(task.input)) inputSel.value = task.input;
     else if (task.inputFallback && inputSel.hasOption(task.inputFallback)) inputSel.value = task.inputFallback;
-    if (refSel && task.reference && refSel.hasOption(task.reference)) refSel.value = task.reference;
+    else if (task.input) inputSel.value = "";
+    // 参考下拉带「不参考」空项：目标参考文件不存在时默认落这里，
+    // 而不是退回抓列表第一项（否则常与「输入」撞成同一个文件，看着像 bug）。
+    if (refSel) {
+      refSel.setOptions([{ value: "", label: "（不参考）" }, ...items]);
+      refSel.value = task.reference && refSel.hasOption(task.reference) ? task.reference : "";
+    }
     // continueMode 卡的提示随模式变，交给 pane 自己写；其余卡在此定一次。
     if (!task.continueMode) {
       const usedFallback = task.inputFallback && !entry?.files.has(task.input) && entry?.files.has(task.inputFallback);
@@ -1449,8 +1462,15 @@
         shared.inputSel.disabled = true;
       } else {
         shared.inputSel.disabled = false;
-        shared.inputSel.setOptions(fileItems.length ? fileItems : [{ value: "", label: "（本集还没有文件）" }]);
+        // 缺 task.input（剧本.md）时放「（缺 X）」占位并选中，不偷抓第一项文件（原文.md）。
+        const hasInput = fileItems.some((it) => it.value === task.input);
+        shared.inputSel.setOptions(
+          !hasInput && task.input
+            ? [{ value: "", label: `（缺 ${task.input}）` }, ...fileItems]
+            : fileItems.length ? fileItems : [{ value: "", label: "（本集还没有文件）" }],
+        );
         if (shared.inputSel.hasOption(task.input)) shared.inputSel.value = task.input;
+        else if (task.input) shared.inputSel.value = "";
       }
       extra.placeholder = mode === "free"
         ? "你的灵感（主要来源）：一段全新的戏——谁、在哪、做什么、说到哪句；接戏口径/时长也写这里。"
