@@ -1703,9 +1703,24 @@
     try { localStorage.setItem(CONFIRM_COMFY_WF_KEY, p); } catch (_) {}
   }
 
+  // 图片 API 后端选的中转（profile.id）+ 模型（该中转内的模型名）。只影响确认台，不写回画布。
+  const CONFIRM_API_KEY = "manshiguang:story:confirm-api"; // { transitId, model }
+  let confirmApiTransit = "";
+  let confirmApiModel = "";
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONFIRM_API_KEY) || "{}");
+    confirmApiTransit = String(saved.transitId || "");
+    confirmApiModel = String(saved.model || "");
+  } catch (_) {}
+  function persistConfirmApi() {
+    try { localStorage.setItem(CONFIRM_API_KEY, JSON.stringify({ transitId: confirmApiTransit, model: confirmApiModel })); } catch (_) {}
+  }
+
   // 当前后端就绪？（api 看图片 API 配置；comfy 看 ComfyUI 配置 + 已勾选工作流）
   function confirmBackendReady() {
-    return confirmBackend === "comfy" ? IMG.comfyReady() : IMG.imageConfig().ready;
+    if (confirmBackend === "comfy") return IMG.comfyReady();
+    const active = IMG.activeImageProfile();
+    return IMG.resolveImageConfig(active ? active.id : "", "").ready;
   }
 
   // 出一张图 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
@@ -1720,7 +1735,12 @@
       });
       return await IMG.resultToBlob(result, signal);
     }
-    const result = await IMG.generateImage({ prompt: item.body, aspectRatio, imageSize: "2K", signal });
+    const result = await IMG.generateImage({
+      prompt: item.body, aspectRatio, imageSize: "2K",
+      profileId: confirmApiTransit || undefined,
+      model: confirmApiModel || undefined,
+      signal,
+    });
     return await IMG.resultToBlob(result, signal);
   }
 
@@ -1826,6 +1846,53 @@
     wfRow.appendChild(wfNote);
     batch.appendChild(wfRow);
 
+    // 图片 API：中转（已建来源卡）+ 模型 切换（仅 api 后端显示；选择只影响确认台，不写回画布）。
+    const apiRow = el("div", "confirm-apirow" + (confirmBackend === "api" ? "" : " is-hidden"));
+    apiRow.appendChild(el("span", "task-label", "图片 API"));
+    const transitCombo = comboSelect([]);
+    transitCombo.el.classList.add("confirm-transit-combo");
+    const modelCombo = comboSelect([]);
+    modelCombo.el.classList.add("confirm-model-combo");
+    apiRow.appendChild(el("span", "task-label", "模型"));
+    apiRow.appendChild(transitCombo.el);
+    apiRow.appendChild(modelCombo.el);
+    batch.appendChild(apiRow);
+
+    // 加载已建图片 API 中转清单 + 该中转的模型清单（默认选中当前启用中转 + 其自动模型）。
+    function loadApiTransits() {
+      const transits = IMG.imageTransits();
+      if (!transits.length) {
+        transitCombo.setOptions([]);
+        modelCombo.setOptions([]);
+        modelCombo.disabled = true;
+        return;
+      }
+      const active = IMG.activeImageProfile();
+      confirmApiTransit = transits.some((t) => t.id === confirmApiTransit) ? confirmApiTransit : (active ? active.id : transits[0].id);
+      transitCombo.setOptions(transits.map((t) => ({ value: t.id, label: t.label + (t.active ? "（启用中）" : "") })));
+      transitCombo.value = confirmApiTransit;
+      transitCombo.onChange((id) => {
+        confirmApiTransit = id;
+        // 换中转后，模型默认回到该中转自动选的；若之前手动选过且新中转也有同名则保留。
+        const t = transits.find((x) => x.id === id);
+        const candidates = (t ? t.models : []).map((m) => ({ value: m, label: m }));
+        modelCombo.setOptions(candidates.length ? candidates : [{ value: "", label: "（该中转没拉到模型列表）" }]);
+        const def = IMG.transitDefaultModel(id) || (candidates[0] ? candidates[0].value : "");
+        modelCombo.value = candidates.some((c) => c.value === confirmApiModel) ? confirmApiModel : def;
+        persistConfirmApi();
+      });
+      // 首次进 api 后端：把该中转模型填进下拉、默认自动模型。
+      const firstTransit = transits.find((t) => t.id === confirmApiTransit);
+      const firstModels = (firstTransit ? firstTransit.models : []).map((m) => ({ value: m, label: m }));
+      modelCombo.setOptions(firstModels.length ? firstModels : [{ value: "", label: "（该中转没拉到模型列表）" }]);
+      modelCombo.disabled = !firstModels.length;
+      confirmApiModel = firstModels.some((c) => c.value === confirmApiModel) ? confirmApiModel : (IMG.transitDefaultModel(confirmApiTransit) || (firstModels[0]?.value || ""));
+      modelCombo.value = confirmApiModel;
+      modelCombo.onChange((m) => { confirmApiModel = m; persistConfirmApi(); });
+      persistConfirmApi();
+      apiRow._loaded = true;
+    }
+
     const all = el("button", "btn-primary confirm-all", "生成全部缺图");
     all.type = "button";
     const quad = el("button", "btn-ghost confirm-quad", "生成角色四宫格");
@@ -1861,6 +1928,8 @@
       apiBtn.classList.add("is-active");
       comfyBtn.classList.remove("is-active");
       wfRow.classList.add("is-hidden");
+      apiRow.classList.remove("is-hidden");
+      if (!apiRow._loaded) loadApiTransits();
     });
     comfyBtn.addEventListener("click", () => {
       confirmBackend = "comfy";
@@ -1868,9 +1937,11 @@
       comfyBtn.classList.add("is-active");
       apiBtn.classList.remove("is-active");
       wfRow.classList.remove("is-hidden");
+      apiRow.classList.add("is-hidden");
       loadComfyWorkflows();
     });
     if (confirmBackend === "comfy") loadComfyWorkflows();
+    else loadApiTransits();
 
     const grid = el("div", "confirm-grid");
     items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, aspectRatio })));

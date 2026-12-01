@@ -56,33 +56,75 @@
     }
   }
 
-  /* ===== 图片配置：active profile + builtin 卡的真 Key/BaseUrl 兜底 ===== */
-  // 返回 { base, key, model, family, ready, missing[] }；缺项不 throw，交给 UI 灰掉按钮。
-  function imageConfig() {
+  /* ===== 图片配置：读画布已建中转（profile）+ builtin 卡真 Key/BaseUrl 兜底 ===== */
+  // 只读画布配置、绝不写回（确认台切中转/模型只影响自己出图，画布保持原样）。
+  function imageProfiles() {
     const stored = readJson(PROFILES_KEY, null);
-    const profiles = Array.isArray(stored?.profiles) ? stored.profiles : [];
-    let profile = profiles.find((p) => p.id === stored?.activeId) || profiles.find((p) => p.builtin) || profiles[0] || null;
-    if (!profile) {
-      return { base: "", key: "", model: "", family: "banana", ready: false, missing: ["还没有图片 API 配置，请先到「设置 · API设置」添加并启用一个图片模型"] };
-    }
+    const profiles = (Array.isArray(stored?.profiles) ? stored.profiles : []).filter(Boolean);
+    return { activeId: stored?.activeId || "", profiles };
+  }
+
+  // 当前启用中转（activeId，回退 builtin → 首个）。
+  function activeImageProfile() {
+    const { activeId, profiles } = imageProfiles();
+    return profiles.find((p) => p.id === activeId) || profiles.find((p) => p.builtin) || profiles[0] || null;
+  }
+
+  // 某中转（profile）的 base/key（builtin 卡的真 Key/BaseUrlOverride 在 canvas-api-settings.vendorConfigs.yunwu）。
+  function transitEndpoint(profile) {
     const settings = readJson(SETTINGS_KEY, null);
     const vendor = settings?.state?.vendorConfigs?.[VENDOR_ID] || {};
-    let base;
-    let key;
     if (profile.builtin) {
-      base = normalizeBase(vendor.baseUrlOverride || profile.baseUrl || "") || normalizeBase(DEFAULT_BASE_URL);
-      key = vendor.apiKey || profile.apiKey || "";
-    } else {
-      base = normalizeBase(profile.baseUrl || "");
-      key = profile.apiKey || "";
+      return { base: normalizeBase(vendor.baseUrlOverride || profile.baseUrl || "") || normalizeBase(DEFAULT_BASE_URL), key: vendor.apiKey || profile.apiKey || "" };
     }
-    const model = pickImageModel(profile, readJson(CHOICE_KEY, null));
+    return { base: normalizeBase(profile.baseUrl || ""), key: profile.apiKey || "" };
+  }
+
+  // 指定中转 + 指定/自动模型的完整出图配置。modelOverride 缺省时用画布该中转的自动选模型。
+  // 返回 { profileId, profileName, base, key, model, family, ready, missing[] }；缺项不 throw。
+  function resolveImageConfig(profileId, modelOverride) {
+    const { profiles } = imageProfiles();
+    let profile = profiles.find((p) => p.id === profileId) || null;
+    if (!profile) profile = activeImageProfile(); // 指定中转不存在就回退当前启用
+    if (!profile) {
+      return { profileId: "", profileName: "", base: "", key: "", model: "", family: "banana", ready: false, missing: ["还没有图片 API 中转，请先到「设置 · API设置」添加并启用一个图片模型"] };
+    }
+    const { base, key } = transitEndpoint(profile);
+    const choice = readJson(CHOICE_KEY, null);
+    let model;
+    if (modelOverride && String(modelOverride).trim()) model = String(modelOverride).trim();
+    else model = pickImageModel(profile, choice);
     const missing = [];
     if (!base) missing.push("接口地址（Base URL）");
     if (!key) missing.push("API 密钥");
     if (!model) missing.push("图片模型名");
     const family = model ? familyOf(model) : "banana";
-    return { base, key, model, family, ready: missing.length === 0, missing };
+    return { profileId: profile.id, profileName: profile.name || profile.id, base, key, model, family, ready: missing.length === 0, missing };
+  }
+
+  // 确认台「图片 API」中转下拉：列所有已建中转（名称+host），标注当前启用项。
+  function imageTransits() {
+    const { activeId, profiles } = imageProfiles();
+    return profiles.map((p) => {
+      const t = profileTransit(p);
+      t.active = p.id === activeId || (!activeId && !!p.builtin && p.id === (profiles.find((x) => x.builtin) || profiles[0] || {}).id);
+      t.models = imageModelCandidates(p.modelCatalog || p.selectedModels);
+      return t;
+    });
+  }
+
+  // 某中转当前自动选的模型（供确认台模型下拉默认值）。
+  function transitDefaultModel(profileId) {
+    const { profiles } = imageProfiles();
+    const profile = profiles.find((p) => p.id === profileId) || activeImageProfile();
+    if (!profile) return "";
+    return pickImageModel(profile, readJson(CHOICE_KEY, null));
+  }
+
+  // 当前启用中转的自动配置（旧 imageConfig 语义，保留给其它调用点）。
+  function imageConfig() {
+    const active = activeImageProfile();
+    return resolveImageConfig(active ? active.id : "", "");
   }
 
   function pickImageModel(profile, choice) {
@@ -113,6 +155,28 @@
 
   function familyOf(model) {
     return /gpt-image/i.test(String(model || "")) ? "gpt" : "banana";
+  }
+
+  // 画布同款图片模型判定（api-profiles-patch isImageModel 同正则）：中转候选只列图片模型。
+  const IMAGE_MODEL_RE = /image|banana|imagen|flux|dall|stable-diffusion|sdxl|seedream|kolors|midjourney|^mj[-_.]|draw|paint|vision/i;
+  function imageModelCandidates(models) {
+    const list = (Array.isArray(models) ? models : []).map((m) => String(m || "").trim()).filter(Boolean);
+    const images = list.filter((m) => IMAGE_MODEL_RE.test(m));
+    return images.length ? images : list;
+  }
+
+  // 某个 profile 的「中转」信息（名称 + 规范化 host），供确认台「图片 API」中转下拉展示。
+  function profileTransit(profile) {
+    const settings = readJson(SETTINGS_KEY, null);
+    const vendor = settings?.state?.vendorConfigs?.[VENDOR_ID] || {};
+    let base;
+    if (profile.builtin) {
+      base = normalizeBase(vendor.baseUrlOverride || profile.baseUrl || "") || normalizeBase(DEFAULT_BASE_URL);
+    } else {
+      base = normalizeBase(profile.baseUrl || "");
+    }
+    const host = (() => { try { return new URL(base).host; } catch (_) { return base; } })();
+    return { id: profile.id, name: profile.name || profile.id, builtin: !!profile.builtin, host: host || "未填地址", label: (profile.builtin ? "云雾（内置）" : (profile.name || profile.id)) + (host ? ` · ${host}` : "") };
   }
 
   const GPT_RATIO_SIZES = {
@@ -392,19 +456,19 @@
     return out;
   }
 
-  /* ===== 对外：出图，返回 { dataUrl } 或 { url } ===== */
-  async function generateImage({ prompt, size, aspectRatio, imageSize, model, signal } = {}) {
-    const cfg = imageConfig();
-    const modelName = model || cfg.model;
-    if (!cfg.ready || !modelName) {
+  /* ===== 对外：出图，返回 { dataUrl } 或 { url }。profileId/model 缺省=画布当前启用中转+自动模型。 ===== */
+  async function generateImage({ prompt, size, aspectRatio, imageSize, model, profileId, signal } = {}) {
+    const active = activeImageProfile();
+    const cfg = resolveImageConfig(profileId || (active ? active.id : ""), model || "");
+    if (!cfg.ready || !cfg.model) {
       throw new Error(`图片 API 未就绪（缺少：${cfg.missing.join("、")}）。请先到「设置 · API设置」补全图片 API 配置。`);
     }
     const isGrsai = /grsai/i.test(cfg.base);
     let urls;
     if (isGrsai) {
-      urls = await submitGrsai({ base: cfg.base, apiKey: cfg.key, model: modelName, prompt, size, aspectRatio, imageSize, urls: [], signal });
+      urls = await submitGrsai({ base: cfg.base, apiKey: cfg.key, model: cfg.model, prompt, size, aspectRatio, imageSize, urls: [], signal });
     } else {
-      urls = await submitNative({ base: cfg.base, apiKey: cfg.key, model: modelName, prompt, aspectRatio, imageSize, signal });
+      urls = await submitNative({ base: cfg.base, apiKey: cfg.key, model: cfg.model, prompt, aspectRatio, imageSize, signal });
     }
     const result = urls[0] || "";
     if (!result) throw new Error("出图未返回图片地址。");
@@ -668,6 +732,8 @@
 
   window.__MS_STORY_IMG__ = {
     imageConfig, generateImage, resultToBlob, familyOf,
+    // 图片 API 中转 / 模型（只读画布配置，供确认台切换，不写回）
+    activeImageProfile, resolveImageConfig, imageTransits, transitDefaultModel, imageModelCandidates,
     // ComfyUI 后端
     comfyConfig, comfyReady, comfyWorkflowList, generateImageComfy,
   };

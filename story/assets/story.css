@@ -525,6 +525,12 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .confirm-wfrow .task-label { font-size: 12px; color: var(--muted); font-weight: 700; }
 .confirm-wf-combo { min-width: 260px; }
 .confirm-wf-note { font-size: 12px; color: var(--muted); flex: 1 1 auto; min-width: 0; }
+.confirm-apirow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.confirm-apirow.is-hidden { display: none; }
+.confirm-apirow .task-label { font-size: 12px; color: var(--muted); font-weight: 700; }
+.confirm-transit-combo { min-width: 220px; }
+.confirm-model-combo { min-width: 220px; flex: 1 1 auto; }
+.confirm-model-combo:disabled { opacity: 0.5; }
 .confirm-actions-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .confirm-actions-row .btn-primary, .confirm-actions-row .btn-ghost { padding: 9px 16px; font-size: 13px; }
 .confirm-abort { margin-left: 0; }
