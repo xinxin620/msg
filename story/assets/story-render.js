@@ -336,15 +336,23 @@
     const items = [];
     let item = null;
     let inCopy = false;
+    let section = ""; // 当前 `# X类` 一级标题（分节写回后可据此归类条目）
     lines.forEach((line, idx) => {
       const trimmed = line.trim();
       const m = PROMPT_ITEM_RE.exec(trimmed);
       if (m) {
         if (item) item.endLine = idx;
         // startLine/endLine：该条目在文件里的行区间 [start, end)，供「删除条目」按行切除。
-        item = { id: m[1], name: (m[2] || "").trim(), copyLines: 0, body: "", startLine: idx };
+        item = { id: m[1], name: (m[2] || "").trim(), copyLines: 0, body: "", startLine: idx, section };
         items.push(item);
         inCopy = false;
+        return;
+      }
+      if (/^#\s/.test(trimmed) && !/^##/.test(trimmed)) {
+        if (item) item.endLine = idx;
+        item = null;
+        inCopy = false;
+        section = trimmed.replace(/^#\s+/, "").trim();
         return;
       }
       if (/^##\s/.test(trimmed)) { if (item) item.endLine = idx; item = null; inCopy = false; return; }
@@ -388,5 +396,37 @@
     return lines.join("\n");
   }
 
-  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, parseAssetPrompts, replacePromptCopyBody, TAGS };
+  // 把某类型新生成的成稿合进文件：以 `# <heading>` 一级标题分段，删掉该类型旧段（可能多处），
+  // 新段插回首段位置；原本没有该段 → 追加到末尾。其余行原样保留（段间恰好一个空行）。
+  // content 防御性剥掉 `# ` 一级标题行（模型若自己写了分节标题，避免嵌套重复段）。
+  function mergePromptSections(text, heading, content) {
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const isTop = (l) => /^#\s/.test(l.trim());
+    const headingIs = (l, h) => isTop(l) && l.trim().replace(/^#\s+/, "").trim() === h;
+    const bodyLines = String(content || "").replace(/\r\n?/g, "\n").split("\n")
+      .filter((l) => !/^#\s/.test(l.trim()))
+      .join("\n").trim().split("\n");
+    const section = ["# " + heading, "", ...bodyLines];
+    // 倒序切除所有同类型旧段；insertAt 最终停在首个切除位置（倒序 → 最后赋值最小下标）。
+    let insertAt = -1;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!headingIs(lines[i], heading)) continue;
+      let end = lines.length;
+      for (let j = i + 1; j < lines.length; j++) { if (isTop(lines[j])) { end = j; break; } }
+      lines.splice(i, end - i);
+      insertAt = i;
+    }
+    if (insertAt >= 0) {
+      const head = insertAt > 0 && lines[insertAt - 1].trim() ? [""] : [];
+      lines.splice(insertAt, 0, ...head, ...section, "");
+    } else {
+      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      if (lines.length) lines.push("");
+      lines.push(...section);
+    }
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    return lines.join("\n") + "\n";
+  }
+
+  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, parseAssetPrompts, replacePromptCopyBody, mergePromptSections, TAGS };
 })();

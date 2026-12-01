@@ -29,13 +29,84 @@
   // 单次输出上限默认值：网关不传 max_tokens 时常见只给 1~4K，整集剧本必被截断。
   const GEN_MAX_TOKENS_DEFAULT = 32000;
 
+  /* ---- 四类资产页签（生图提示词卡）：每类确认项不同（视图/背景选项与默认档各按 skill 确认卡），
+     生成结果分段写回同一份 资产生图提示词.md（`# <heading>` 一级标题）。
+     ratio：该视图档出图比例（确认台读同一份规格时用）。 ---- */
+  const BG_COMMON = [
+    { value: "white", label: "纯白", brief: "纯白棚拍" },
+    { value: "gray", label: "中灰", brief: "中灰棚拍" },
+    { value: "green", label: "绿幕", brief: "绿幕" },
+  ];
+  const ASSET_TYPES = [
+    {
+      id: "char", label: "人物", heading: "人物类", group: "人物与造型（CHAR- 人物 / LOOK- 造型变体）",
+      idRe: /^IMG-(CHAR|LOOK)/, headRe: /^人物/,
+      viewDef: "quad",
+      views: [
+        { value: "single", label: "9:16 单视图", ratio: "9:16", brief: "9:16 单视图（大头脸部特写或正面全身）" },
+        { value: "triple", label: "16:9 三视图", ratio: "16:9", brief: "16:9 三视图（左侧大幅半身特写占 50% 画面宽度并占满高度，右侧正面全身＋背面全身均分剩余宽度）" },
+        { value: "quad", label: "16:9 四视图", ratio: "16:9", brief: "16:9 四视图（左侧大幅半身特写占 45%，右侧正面全身＋90度侧面全身＋背面全身均分剩余宽度）" },
+      ],
+      bgs: BG_COMMON, bgDef: "white",
+      viewNote: "全身视图大小一致、头顶与脚底对齐、完整露出鞋子、头顶不裁切；五官/发型/服装配色完全统一，同一站姿；禁止文字/标注箭头/尺寸标记；柔和棚拍柔光。",
+    },
+    {
+      id: "creature", label: "生物", heading: "生物类", group: "生物（CREA-）",
+      idRe: /^IMG-CREA/, headRe: /^生物/,
+      viewDef: "triple",
+      views: [
+        { value: "triple", label: "16:9 三视图", ratio: "16:9", brief: "16:9 三视图（左侧头部特写占 50% 画面宽度并占满高度，右侧正面全身＋背面全身均分剩余宽度，横向细黑分割线）" },
+        { value: "quad", label: "16:9 四视图", ratio: "16:9", brief: "16:9 四视图（左侧头部特写占 45%，右侧正面全身＋90度侧面全身＋背面全身均分剩余宽度，横向细黑分割线）" },
+      ],
+      bgs: BG_COMMON, bgDef: "white",
+      viewNote: "静止站姿，毛发斑纹/形体/配色完全统一；全身视图大小一致、头顶与脚底对齐、完整露出四肢末端，头顶不裁切；重点锁定五官/耳朵/尾巴。",
+    },
+    {
+      id: "location", label: "地点", heading: "场类别", group: "地点与视图（LOC-）",
+      idRe: /^IMG-LOC/, headRe: /^(地点|场景|场)/,
+      viewDef: "board",
+      views: [
+        { value: "single", label: "A 单张定调全景", ratio: "16:9", brief: "A：单张定调全景，16:9，无分格" },
+        { value: "board", label: "B 机位组合板", ratio: "16:9", brief: "B：机位组合板，16:9 横向 2~3 格细黑分割线（主视角全景＋反打视角＋局部特写）" },
+        { value: "grid5", label: "C 五格网格", ratio: "16:9", brief: "C：16:9 横向 5 格（大全景/入口正面/核心特写/侧向俯视/细节材质）" },
+        { value: "grid6", label: "D 六格概念板", ratio: "16:9", brief: "D：16:9 上 2 大横格＋下 4 小方格（G01-G05 空间机位＋G06 色板）" },
+        { value: "ortho", label: "E 正交推导板", ratio: "16:9", brief: "E：16:9 横向多格，从一张成图/截帧反推同一空间的多个正交视角（俯视平面＋两个以上立面方向）" },
+      ],
+      bgs: [
+        { value: "native", label: "原生环境", brief: "原生场景环境（内景人工照明柔和漫反射；外景自然天光明确主太阳方向）" },
+        { value: "green", label: "绿幕", brief: "绿幕" },
+      ], bgDef: "native",
+      viewNote: "同空间不同机位，不是物体旋转三视图；空场景不带人物。",
+    },
+    {
+      id: "prop", label: "道具", heading: "道具类", group: "道具与状态（PROP-）",
+      idRe: /^IMG-PROP/, headRe: /^道具/,
+      viewDef: "triple",
+      views: [
+        { value: "single", label: "9:16 单视图", ratio: "9:16", brief: "9:16 单视图（正面图，适合长条道具）" },
+        { value: "double", label: "16:9 双视图", ratio: "16:9", brief: "16:9 双视图（正面＋侧面，适合扁平物件，横向细黑分割线）" },
+        { value: "triple", label: "16:9 三视图", ratio: "16:9", brief: "16:9 三视图（正面＋侧面＋背面，横向细黑分割线）" },
+        { value: "quad", label: "16:9 四视图", ratio: "16:9", brief: "16:9 四视图（正面＋侧面＋背面＋俯视，立体可旋转，横向细黑分割线）" },
+      ],
+      bgs: BG_COMMON, bgDef: "white",
+      viewNote: "同一道具材质/颜色/造型完全统一；均匀柔光，无剧烈明暗变化。",
+    },
+  ];
+  // IMG 条目归类型：先按 ID 前缀，再看条目所在 `# X类` 分段；都认不出→null（未分类）。
+  function classifyAssetItem(item) {
+    const byId = ASSET_TYPES.find((t) => t.idRe.test(String(item.id || "")));
+    if (byId) return byId;
+    const sec = String(item.section || "").trim();
+    return sec ? ASSET_TYPES.find((t) => t.headRe.test(sec)) || null : null;
+  }
+
   const GEN_TASKS = {
     script: [
       { label: "小说转剧本", input: "原文.md", output: "剧本.md", template: "builtin-screenplay" },
     ],
     assets: [
       { label: "资产提取（视觉设定）", input: "剧本.md", output: "视觉设定.md", template: "builtin-visual-assets", skillGate: true },
-      { label: "资产生图提示词", input: "视觉设定.md", inputFallback: "剧本.md", output: "资产生图提示词.md", template: "builtin-image-prompt", spec: "image", skillGate: true },
+      { label: "资产生图提示词", input: "视觉设定.md", inputFallback: "剧本.md", output: "资产生图提示词.md", template: "builtin-image-prompt", spec: "image", skillGate: true, types: ASSET_TYPES },
     ],
     board: [
       { label: "剧本转分镜", input: "剧本.md", output: "H3分镜.md", template: "builtin-h3-storyboard", reference: "视觉设定.md", skillGate: true },
@@ -43,7 +114,7 @@
   };
 
   // 出图规格（执行 skill 的《资产生图参数确认卡》确认项）：下拉选定，直接拼进生成输入。
-  // 只在 task.spec 有值（资产生图提示词卡）时渲染。brief 进请求，label 只给界面看。
+  // 平台/风格/密度/语言四类共享；「比例与视图」「背景色」按类型页签各有一套（见 ASSET_TYPES）。
   const SPEC_GROUPS = {
     image: [
       {
@@ -60,33 +131,6 @@
           { value: "moss", label: "moss", brief: "moss" },
           { value: "h3gen", label: "h3生图", brief: "h3生图" },
           { value: "mj", label: "Midjourney v6", brief: "Midjourney v6（英文词序优先）" },
-        ],
-      },
-      {
-        key: "view",
-        label: "比例与视图",
-        def: "bytype",
-        options: [
-          {
-            value: "bytype",
-            label: "按类型默认",
-            brief: "人物 16:9 四视图（左侧半身特写占 45%、右侧正面＋90°侧面＋背面全身）；生物 16:9 三视图；地点按 B 机位组合板（主视角＋反打＋局部特写）；道具 16:9 三视图",
-          },
-          {
-            value: "quad",
-            label: "全部四视图",
-            brief: "全部资产按 16:9 四视图（左侧半身特写占 45%、右侧正面＋90°侧面＋背面全身均分剩余宽度）",
-          },
-          {
-            value: "triple",
-            label: "全部三视图",
-            brief: "全部资产按 16:9 三视图（左侧半身特写占 50%、右侧正面＋背面全身均分剩余宽度）",
-          },
-          {
-            value: "single",
-            label: "全部 9:16 单视图",
-            brief: "全部资产 9:16 单视图（人物大头或正面全身、道具单面、场景单张定调全景）",
-          },
         ],
       },
       {
@@ -113,18 +157,6 @@
         ],
       },
       {
-        key: "background",
-        label: "背景色",
-        def: "bytype",
-        options: [
-          { value: "bytype", label: "按类型默认", brief: "人物/生物/道具纯白或中灰棚拍；地点用原生场景环境" },
-          { value: "white", label: "纯白", brief: "纯白棚拍" },
-          { value: "gray", label: "中灰", brief: "中灰棚拍" },
-          { value: "green", label: "绿幕", brief: "绿幕" },
-          { value: "native", label: "原生环境", brief: "原生场景环境（不加棚拍底）" },
-        ],
-      },
-      {
         key: "language",
         label: "提示词语言",
         def: "en",
@@ -134,20 +166,24 @@
           { value: "zh", label: "纯中文", brief: "纯中文" },
         ],
       },
-      {
-        key: "coverage",
-        label: "覆盖范围",
-        def: "all",
-        options: [
-          { value: "all", label: "全部资产", brief: "《视觉设定.md》全部资产：人物与造型、生物、地点与视图、道具与状态都要有 IMG 条目" },
-          { value: "character", label: "仅人物与造型", brief: "只写人物与造型类资产，其余类型不要出条目" },
-          { value: "creature", label: "仅生物", brief: "只写生物类资产，其余类型不要出条目" },
-          { value: "location", label: "仅地点与视图", brief: "只写地点与视图类资产，其余类型不要出条目" },
-          { value: "prop", label: "仅道具与状态", brief: "只写道具与状态类资产，其余类型不要出条目" },
-        ],
-      },
     ],
   };
+  // 某类型的完整规格组（顺序贴 skill 确认卡）：平台 → 视图 → 风格 → 密度 → 背景 → 语言。
+  function typeSpecGroups(type) {
+    const g = SPEC_GROUPS.image;
+    return [
+      g[0],
+      { key: "view", label: "比例与视图", def: type.viewDef, options: type.views },
+      g[1],
+      g[2],
+      { key: "background", label: "背景色", def: type.bgDef, options: type.bgs },
+      g[3],
+    ];
+  }
+  function typeSpecNote(type) {
+    return "本页签只出「" + type.group + "」条目；视图/背景按确认卡的「" + type.label + "」表。"
+      + (type.viewNote || "") + " 保存只替换 资产生图提示词.md 的「" + type.heading + "」段，其它类型不受影响。";
+  }
   const SPEC_KEY = "manshiguang:story:spec-image";
   let specSaved = {};
   try { specSaved = JSON.parse(localStorage.getItem(SPEC_KEY) || "{}") || {}; } catch (_) { specSaved = {}; }
@@ -1063,8 +1099,8 @@
   /* ---- 出图规格选择器（对应 skill 的《资产生图参数确认卡》） ----
      下拉组渲染成可换行的行；值存 localStorage（一次项目确认一次，后续沿用），
      选定即当「已确认」，不再让单次 API 调用自己弹卡。api.read(groups) 返回要拼进请求的规格行。 */
-  function buildSpecPicker(specKey) {
-    const groups = SPEC_GROUPS[specKey] || [];
+  function buildSpecPicker(specKey, groups, extraNote) {
+    groups = groups || SPEC_GROUPS[specKey] || [];
     const picks = {};
     const host = el("div", "task-spec");
     host.appendChild(el("span", "task-label task-spec-title", "出图规格"));
@@ -1085,6 +1121,7 @@
       wrap.appendChild(combo.el);
       host.appendChild(wrap);
     });
+    if (extraNote) hint.innerHTML += "<br>" + escapeHtml(extraNote);
     host.appendChild(hint);
 
     function persist() {
@@ -1101,13 +1138,16 @@
       read() {
         return groups.map((group) => {
           const option = group.options.find((o) => o.value === picks[group.key]) || group.options[0];
-          return { label: group.label, brief: option.brief || option.label };
+          return { label: group.label, brief: option.brief || option.label, value: option.value, key: group.key };
         });
       },
+      picks,
     };
   }
 
-  /* ---- 生成卡（预览→保存门禁） ---- */
+  /* ---- 生成卡（预览→保存门禁）。带 task.types 的卡（生图提示词）拆成四个类型页签：
+     输入/骨架共享在上（genCard），每页签一套 规格/上限/预览/动作（buildGenPane），
+     保存只合并自己那一类段落。其余卡 types 缺失 → 单页签，DOM 与旧版一致。 ---- */
   function genCard(task) {
     const card = el("div", "task-card");
     card.appendChild(el("div", "task-head", '<svg class="icon"><use href="#s-icon-script"></use></svg><strong>' + escapeHtml(task.label) + "</strong>"));
@@ -1125,6 +1165,7 @@
     row.appendChild(el("label", "task-label", "输出"));
     const outSel = comboSelect(EP_FILE_NAMES.map((name) => ({ value: name, label: name })));
     outSel.value = task.output;
+    if (task.types) { outSel.disabled = true; outSel.title = "四类共用这一份文件，保存按类型分段合并"; }
     row.appendChild(outSel.el);
     card.appendChild(row);
 
@@ -1135,17 +1176,78 @@
     row2.appendChild(tplSel.el);
     card.appendChild(row2);
 
+    const shared = { inputSel, refSel, tplSel, outSel };
+    const panes = task.types
+      ? task.types.map((type) => buildGenPane(task, type, shared))
+      : [buildGenPane(task, null, shared)];
+
+    if (task.types) {
+      const tabs = el("div", "task-type-tabs");
+      panes.forEach((pane, idx) => {
+        const chip = el("button", "task-type-chip" + (idx === 0 ? " is-active" : ""), escapeHtml(pane.type.label));
+        chip.type = "button";
+        chip.addEventListener("click", () => {
+          tabs.querySelectorAll(".task-type-chip").forEach((c) => c.classList.toggle("is-active", c === chip));
+          panes.forEach((p) => { p.el.hidden = p !== pane; });
+        });
+        tabs.appendChild(chip);
+      });
+      card.appendChild(tabs);
+      panes.forEach((p, idx) => { p.el.hidden = idx !== 0; card.appendChild(p.el); });
+    } else {
+      card.appendChild(panes[0].el);
+    }
+
+    // 输入就绪提示（建卡时一次；保存走局部刷新，输入文件集合变化会重建卡）。
+    const entry = currentEpisode();
+    const choices = EP_FILE_NAMES.filter((name) => entry?.files.has(name));
+    const items = choices.length
+      ? choices.map((name) => ({ value: name, label: name }))
+      : [{ value: "", label: "（本集还没有文件）" }];
+    inputSel.setOptions(items);
+    if (refSel) refSel.setOptions(items);
+    // 首选输入优先（如生图提示词要先看《视觉设定》），缺失再退到 fallback（剧本）。
+    if (task.input && inputSel.hasOption(task.input)) inputSel.value = task.input;
+    else if (task.inputFallback && inputSel.hasOption(task.inputFallback)) inputSel.value = task.inputFallback;
+    if (refSel && task.reference && refSel.hasOption(task.reference)) refSel.value = task.reference;
+    const usedFallback = task.inputFallback && !entry?.files.has(task.input) && entry?.files.has(task.inputFallback);
+    const noteText = entry && entry.files.has(inputSel.value)
+      ? (usedFallback
+        ? `缺 ${task.input}，按 ${task.inputFallback} 生成（先跑「资产提取」再生成能锁定身份锚点）`
+        : `输入 ${inputSel.value} 就绪`)
+      : `缺 ${task.input}——先完成上游环节（导入/转剧本/资产提取）。`;
+    panes.forEach((p) => p.setNote(noteText));
+
+    return card;
+  }
+
+  // 一个生成页签：type=null 为传统单页签（保存=整篇覆盖+renderDesk）；
+  // type 非空为类型页签（规格按类型组装、保存=分段合并、局部刷新）。
+  function buildGenPane(task, type, shared) {
+    const pane = el("div", "task-pane");
+    // 输出名：类型页签锁死 task.output；单页签沿用用户在 outSel 的选择（outSel 已进 shared）。
+    const outName = () => (type ? task.output : shared.outSel.value);
+
     // 出图规格：skill 的《资产生图参数确认卡》改成下拉，选定即视为已确认，随请求带过去。
-    const specPicker = task.spec ? buildSpecPicker(task.spec) : null;
-    if (specPicker) card.appendChild(specPicker.el);
+    // 类型页签按 specKey "image:<类型>" 各自记住一套规格（视图/背景按类型选项集校验）。
+    let specPicker = null;
+    if (task.spec && type) {
+      specPicker = buildSpecPicker("image:" + type.id, typeSpecGroups(type), typeSpecNote(type));
+      pane.appendChild(specPicker.el);
+    } else if (task.spec) {
+      specPicker = buildSpecPicker(task.spec);
+      pane.appendChild(specPicker.el);
+    }
 
     const note = el("p", "task-info", "");
-    card.appendChild(note);
+    pane.appendChild(note);
 
     const extra = el("textarea", "task-extra");
-    extra.placeholder = "补充要求（可选）：目标时长、必须保留的设定、风格…";
+    extra.placeholder = type
+      ? `补充要求（可选）：本类的额外要求，如「${type.label}」里必须出哪几个、造型范围…`
+      : "补充要求（可选）：目标时长、必须保留的设定、风格…";
     extra.rows = 2;
-    card.appendChild(extra);
+    pane.appendChild(extra);
 
     const row3 = el("div", "task-row");
     row3.appendChild(el("label", "task-label", "输出上限"));
@@ -1158,7 +1260,7 @@
       "max_tokens：模型单次最多输出多少 token（推理模型的思考也算在这里）。" +
       "填得比所选模型的真实 max 输出还大也不会多出，会被静默截到模型上限；太小会把成稿拦腰截断。";
     row3.appendChild(maxTok);
-    card.appendChild(row3);
+    pane.appendChild(row3);
 
     const presetRow = el("div", "task-preset");
     presetRow.appendChild(el("span", "task-hint", "预设"));
@@ -1174,8 +1276,8 @@
       });
       presetRow.appendChild(chip);
     });
-    card.appendChild(presetRow);
-    card.appendChild(el("p", "task-hint task-hint-note", "调小省钱、调大防截断。预设可一键填充，也可直接手填任意值——真正能开多大取决于所选模型的最大输出 token，填超过它只会到「续写」接着写。"));
+    pane.appendChild(presetRow);
+    pane.appendChild(el("p", "task-hint task-hint-note", "调小省钱、调大防截断。预设可一键填充，也可直接手填任意值——真正能开多大取决于所选模型的最大输出 token，填超过它只会到「续写」接着写。"));
 
     function syncPresetHighlight(chosen) {
       presetRow.querySelectorAll(".task-preset-chip").forEach((chip) => {
@@ -1195,44 +1297,25 @@
     const stopBtn = el("button", "btn-ghost", "停止");
     stopBtn.type = "button";
     stopBtn.hidden = true;
-    const saveBtn = el("button", "btn-ghost", "保存到本集");
+    const saveBtn = el("button", "btn-ghost", type ? "保存" + type.label + "段" : "保存到本集");
     saveBtn.type = "button";
     saveBtn.disabled = true;
     actions.append(runBtn, contBtn, stopBtn, saveBtn);
-    card.appendChild(actions);
+    pane.appendChild(actions);
 
     const preview = el("textarea", "task-preview");
-    preview.placeholder = "生成结果先在这里预览——确认（可直接编辑）后点「保存到本集」才写盘。"
-      + (task.skillGate
-        ? (task.spec
-          ? "出图规格已在上方下拉里确认，结果直接成稿、不再输出确认卡。"
-          : "对应 skills「确认卡先于成稿」的门禁（剧本 skill 无确认卡，其余三张有）。")
-        : "");
+    preview.placeholder = type
+      ? "本类生成结果先在这里预览——确认（可直接编辑）后点「保存」只替换 资产生图提示词.md 的「" + type.heading + "」段。出图规格已按页签确认，结果直接成稿。"
+      : "生成结果先在这里预览——确认（可直接编辑）后点「保存到本集」才写盘。"
+        + (task.skillGate
+          ? (task.spec
+            ? "出图规格已在上方下拉里确认，结果直接成稿、不再输出确认卡。"
+            : "对应 skills「确认卡先于成稿」的门禁（剧本 skill 无确认卡，其余三张有）。")
+          : "");
     preview.rows = 10;
-    card.appendChild(preview);
+    pane.appendChild(preview);
 
     let controller = null;
-
-    function refreshInputOptions() {
-      const entry = currentEpisode();
-      const choices = EP_FILE_NAMES.filter((name) => entry?.files.has(name));
-      const items = choices.length
-        ? choices.map((name) => ({ value: name, label: name }))
-        : [{ value: "", label: "（本集还没有文件）" }];
-      inputSel.setOptions(items);
-      if (refSel) refSel.setOptions(items);
-      // 首选输入优先（如生图提示词要先看《视觉设定》），缺失再退到 fallback（剧本）。
-      if (task.input && inputSel.hasOption(task.input)) inputSel.value = task.input;
-      else if (task.inputFallback && inputSel.hasOption(task.inputFallback)) inputSel.value = task.inputFallback;
-      if (refSel && task.reference && refSel.hasOption(task.reference)) refSel.value = task.reference;
-      const usedFallback = task.inputFallback && !entry?.files.has(task.input) && entry?.files.has(task.inputFallback);
-      note.textContent = entry && entry.files.has(inputSel.value)
-        ? (usedFallback
-          ? `缺 ${task.input}，按 ${task.inputFallback} 生成（先跑「资产提取」再生成能锁定身份锚点）`
-          : `输入 ${inputSel.value} 就绪`)
-        : `缺 ${task.input}——先完成上游环节（导入/转剧本/资产提取）。`;
-    }
-    refreshInputOptions();
 
     // 收集本次生成的上下文（system/user/maxTokens），供「续写」复用同一输入接着生成。
     async function buildContext() {
@@ -1240,10 +1323,10 @@
       if (!state.token || !state.activeEp) { toast("先选择项目与本集", true); return null; }
       const info = GEN.previewConfig();
       if (!info.ready) { toast("文本 API 未就绪：" + (info.missing[0] || ""), true); return null; }
-      if (!inputSel.value) { toast("没有可用输入文件", true); return null; }
+      if (!shared.inputSel.value) { toast("没有可用输入文件", true); return null; }
       let inputText;
       try {
-        inputText = (await FS.readText(state.token, `剧集/${state.activeEp}/${inputSel.value}`)).text;
+        inputText = (await FS.readText(state.token, `剧集/${state.activeEp}/${shared.inputSel.value}`)).text;
       } catch (error) {
         toast("读取输入失败：" + (error?.message || error), true);
         return null;
@@ -1254,16 +1337,22 @@
         return null;
       }
       let refText = "";
-      if (refSel && refSel.value && refSel.value !== inputSel.value) {
+      if (shared.refSel && shared.refSel.value && shared.refSel.value !== shared.inputSel.value) {
         try {
-          refText = (await FS.readText(state.token, `剧集/${state.activeEp}/${refSel.value}`)).text;
+          refText = (await FS.readText(state.token, `剧集/${state.activeEp}/${shared.refSel.value}`)).text;
         } catch (_) { refText = ""; }
       }
-      const tpl = GEN.templateById(tplSel.value);
+      const tpl = GEN.templateById(shared.tplSel.value);
       if (!tpl) { toast("骨架模板缺失", true); return null; }
 
       const userParts = [];
       if (extra.value.trim()) userParts.push("【补充要求】\n" + extra.value.trim());
+      if (type) {
+        userParts.push(
+          "【本次范围】只出「" + type.group + "」类资产，其它类型（人物/生物/地点/道具里不属于本类的）一律不要输出条目。\n"
+            + "成稿从第一条 `## IMG-` 条目直接开始：不要写文件大标题，也不要写任何 `# ` 一级分节标题（分段标题由界面保存时写入）。",
+        );
+      }
       if (specPicker) {
         const lines = specPicker.read().map((item) => `- ${item.label}：${item.brief}`);
         userParts.push(
@@ -1271,8 +1360,8 @@
             + lines.join("\n"),
         );
       }
-      userParts.push(`【输入：${state.activeEp}/${inputSel.value}】\n${inputText}`);
-      if (refText.trim()) userParts.push(`【参考：${state.activeEp}/${refSel.value}】\n${refText}`);
+      userParts.push(`【输入：${state.activeEp}/${shared.inputSel.value}】\n${inputText}`);
+      if (refText.trim()) userParts.push(`【参考：${state.activeEp}/${shared.refSel.value}】\n${refText}`);
       userParts.push("请按骨架格式输出完整成稿，只输出成稿正文本身。");
 
       const maxTokens = Math.max(1024, Number(maxTok.value) || GEN_MAX_TOKENS_DEFAULT);
@@ -1294,7 +1383,7 @@
       runBtn.disabled = true;
       contBtn.disabled = true;
       stopBtn.hidden = false;
-      note.textContent = `正在${mode === "resume" ? "续写" : "生成"}（${ctx.model || ""}，上限 ${ctx.maxTokens.toLocaleString()} token）…`;
+      note.textContent = `正在${mode === "resume" ? "续写" : "生成"}${type ? "「" + type.label + "」" : ""}（${ctx.model || ""}，上限 ${ctx.maxTokens.toLocaleString()} token）…`;
       try {
         const result = await GEN.generate({ system: ctx.system, user, maxTokens: ctx.maxTokens, signal: controller.signal });
         if (mode === "resume") preview.value = preview.value.trimEnd() + "\n" + result.content;
@@ -1305,7 +1394,7 @@
           note.textContent = `输出已达 ${ctx.maxTokens.toLocaleString()} token 上限被截断——点「续写」接着写，或调大上限后重新生成。`;
           toast("输出被截断（到 token 上限），点「续写」接着生成", true);
         } else {
-          note.textContent = `生成完成（${result.model}）——检查/编辑后点「保存到本集」`;
+          note.textContent = `生成完成（${result.model}）——检查/编辑后点「${saveBtn.textContent}」`;
         }
       } catch (error) {
         if (error?.name === "AbortError") note.textContent = "已停止，未写入任何内容。";
@@ -1323,26 +1412,76 @@
 
     runBtn.addEventListener("click", () => runGen("fresh"));
     contBtn.addEventListener("click", () => runGen("resume"));
-
     stopBtn.addEventListener("click", () => { if (controller) controller.abort(); });
 
     saveBtn.addEventListener("click", async () => {
       const content = preview.value.trim();
       if (!content) { toast("预览是空的，没有可保存的内容", true); return; }
-      const outName = outSel.value;
       const entry = currentEpisode();
-      if (entry?.files.has(outName) && !window.confirm(`剧集/${state.activeEp}/${outName} 已存在，覆盖？`)) return;
+      if (!entry) { toast("先选择本集", true); return; }
+      const outName_ = outName();
+      const rel = `剧集/${state.activeEp}/${outName_}`;
+      if (!type) {
+        // 传统单页签：整篇覆盖，行为与旧版一致。
+        if (entry.files.has(outName_) && !window.confirm(`${rel} 已存在，覆盖？`)) return;
+        saveBtn.disabled = true;
+        try {
+          await FS.writeText(state.token, rel, content + "\n");
+          await rescanEpisodeFiles(state.activeEp);
+          toast(`已保存 ${rel}`);
+          renderDesk();
+        } catch (error) {
+          toast("保存失败：" + (error?.message || error), true);
+        } finally { saveBtn.disabled = false; }
+        return;
+      }
+      // 类型页签：读最新文件 → 只替换本类段 → 写回。绝不调 renderDesk
+      //（重建整面板会抹掉其它页签没保存的预览）。
+      saveBtn.disabled = true;
       try {
-        await FS.writeText(state.token, `剧集/${state.activeEp}/${outName}`, content + "\n");
+        let oldText = "";
+        try { oldText = (await FS.readText(state.token, rel)).text; } catch (_) { oldText = ""; }
+        if (oldText.includes("# " + type.heading) && !window.confirm(`文件里已有「${type.heading}」段，替换它（其它类型段落不受影响）？`)) {
+          saveBtn.disabled = false;
+          return;
+        }
+        const next = RENDER.mergePromptSections(oldText, type.heading, content);
+        await FS.writeText(state.token, rel, next);
         await rescanEpisodeFiles(state.activeEp);
-        toast(`已保存 剧集/${state.activeEp}/${outName}`);
-        renderDesk();
+        toast(`已保存「${type.label}」段 → ${rel}`);
+        note.textContent = `已写入「${type.heading}」段（${RENDER.parseAssetPrompts(content).items.length} 个 IMG 条目）；切下方「生图提示词 / 资产确认台」页签可见。`;
+        refreshViewMissing();
       } catch (error) {
         toast("保存失败：" + (error?.message || error), true);
-      }
+      } finally { saveBtn.disabled = false; }
     });
 
-    return card;
+    return {
+      el: pane,
+      type,
+      setNote: (text) => { note.textContent = text; },
+      specPicks: specPicker ? specPicker.picks : {},
+    };
+  }
+
+  // 分段保存后的局部刷新：只重算查看区 tab 的「缺」标记，不重建页签卡。
+  // 当前文件视图正显示着时重新加载内容（保存后看到最新条目）。
+  function refreshViewMissing() {
+    const tabs = document.querySelector(".view-tabs");
+    if (tabs) {
+      const ep = currentEpisode();
+      tabs.querySelectorAll(".file-tab").forEach((tab) => {
+        const def = (PHASE_VIEWS[state.phase] || []).find((v) => v.name === tab.dataset.viewName);
+        if (!def) return;
+        // 确认台是非文件 tab，不打「缺」（与 viewSection 建 tab 时同口径）。
+        const exists = def.render === "confirm" ? true : ep?.files.has(def.name);
+        tab.innerHTML = escapeHtml(def.label) + (exists ? "" : ' <span class="missing">· 缺</span>');
+      });
+    }
+    const host = document.querySelector(".view-host");
+    if (host && state.phase === "assets" && (state.activeView === "资产生图提示词.md" || state.activeView === "资产确认台")) {
+      loadView(host);
+    }
   }
 
   /* ---- 阶段查看区（复用专用渲染器） ---- */
@@ -1365,6 +1504,7 @@
         const exists = isConfirm ? true : currentEpisode().files.has(v.name);
         const tab = el("button", "file-tab" + (v.name === state.activeView ? " is-active" : ""));
         tab.type = "button";
+        tab.dataset.viewName = v.name;
         tab.innerHTML = escapeHtml(v.label) + (exists ? "" : ' <span class="missing">· 缺</span>');
         tab.addEventListener("click", () => {
           state.activeView = v.name;
@@ -1662,23 +1802,30 @@
     });
   }
 
-  /* ===== 资产列表：生图提示词 ===== */
+  /* ===== 资产列表：生图提示词（按 人物/生物/地点/道具 分组，对应四页签的分段） ===== */
   function renderPrompts(content, text) {
     content.replaceChildren();
     const parsed = RENDER.parseAssetPrompts(text);
+    const buckets = new Map(ASSET_TYPES.map((t) => [t.id, []]));
+    const others = [];
+    parsed.items.forEach((item) => {
+      const t = classifyAssetItem(item);
+      (t ? buckets.get(t.id) : others).push(item);
+    });
     const statBar = el("div", "sp-stats");
     statBar.innerHTML =
       `<span class="sp-stat"><b>${parsed.items.length}</b>IMG 项</span>` +
+      ASSET_TYPES.map((t) => `<span class="sp-stat"><b>${buckets.get(t.id).length}</b>${t.label}</span>`).join("") +
       `<span class="sp-stat${parsed.missingCopy ? " is-warn" : ""}"><b>${parsed.missingCopy}</b>缺可复制正文</span>`;
     content.appendChild(statBar);
 
     if (!parsed.items.length) {
-      content.appendChild(el("div", "file-note", "<strong>没解析出 IMG- 条目</strong>确认条目用「## IMG-… · 中文名」标题。原文预览："));
+      content.appendChild(el("div", "file-note", "<strong>没解析出 IMG- 条目</strong>用上方「资产生图提示词」卡的人物/生物/地点/道具页签分别生成。原文预览："));
       content.appendChild(el("div", "file-raw", escapeHtml(text)));
       return;
     }
 
-    parsed.items.forEach((item) => {
+    const renderOne = (item, groupHost) => {
       const has = !!item.body;
       const card = el("div", "prompt-item" + (has ? "" : " is-missing"));
       const head = el("div", "pi-head" + (has ? " is-clickable" : ""));
@@ -1783,7 +1930,26 @@
         }
       });
       card.dataset.imgId = item.id; // 供确认台「编辑」跨 tab 定位并展开
-      content.appendChild(card);
+      groupHost.appendChild(card);
+    };
+
+    const groups = ASSET_TYPES.map((t) => ({ label: t.label, heading: t.heading, list: buckets.get(t.id) }));
+    if (others.length) groups.push({ label: "未分类", heading: "", list: others });
+    groups.forEach((group) => {
+      const block = el("div", "prompt-group");
+      const head = el("div", "prompt-group-head");
+      head.appendChild(el("strong", null, escapeHtml(group.heading || group.label)));
+      head.appendChild(el("span", "pg-count", group.list.length + " 条"));
+      block.appendChild(head);
+      const groupHost = el("div", "prompt-group-body");
+      if (!group.list.length) {
+        groupHost.appendChild(el("p", "ag-empty", group.heading
+          ? `本类还没有条目——用「资产生图提示词」卡的「${group.label}」页签生成后保存。`
+          : "ID 前缀认不出类型的条目（建议 IMG-CHAR/LOOK/CREA/LOC/PROP-…），仍会正常出图。"));
+      }
+      group.list.forEach((item) => renderOne(item, groupHost));
+      block.appendChild(groupHost);
+      content.appendChild(block);
     });
   }
 
@@ -1831,7 +1997,8 @@
 
   // 出一张图 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
   async function generateOne(item, ctx, signal) {
-    const { ep, aspectRatio } = ctx;
+    const { ep } = ctx;
+    const aspectRatio = ctx.ratioOf ? ctx.ratioOf(item) : (ctx.aspectRatio || "16:9");
     if (confirmBackend === "comfy") {
       if (!confirmComfyWorkflow) throw new Error("ComfyUI 没选工作流，请到顶部「ComfyUI 工作流」下拉选一个。");
       const result = await IMG.generateImageComfy({
@@ -1919,9 +2086,14 @@
       return;
     }
 
-    // 出图规格：沿用「生图提示词」卡确认过的 view → aspectRatio（多视图 16:9 / 单视图 9:16），imageSize 默认 2K。
-    const spec = specSaved?.image || {};
-    const aspectRatio = spec.view === "single" ? "9:16" : "16:9";
+    // 出图比例：取该条目所属类型页签确认过的 view → 该档 ratio（查不到退 16:9）。
+    function ratioOf(item) {
+      const t = classifyAssetItem(item);
+      if (!t) return specSaved?.image?.view === "single" ? "9:16" : "16:9";
+      const view = specSaved?.["image:" + t.id]?.view || t.viewDef;
+      const opt = t.views.find((v) => v.value === view);
+      return opt?.ratio || "16:9";
+    }
 
     // 各卡已采用图（文件系统为准，重渲染即最新）。
     const adopted = {};
@@ -2092,7 +2264,7 @@
     else { try { loadApiTransits(); } catch (e) { toast("读图片 API 中转失败：" + (e?.message || e), true); } }
 
     const grid = el("div", "confirm-grid");
-    items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, aspectRatio })));
+    items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, ratioOf })));
     host.appendChild(grid);
 
     // 全勾 / 全不勾：grid 建好后再绑，作用到**每张**带勾选框的卡（含已采用——之前跳过
@@ -2131,17 +2303,17 @@
     });
 
     // 批量「生成全部缺图」：串行跑未采用的有正文条目，共享一个 AbortController。
-    all.addEventListener("click", () => runBatch(items, ep, adopted, aspectRatio, "missing", abortBtn));
+    all.addEventListener("click", () => runBatch(items, ep, adopted, ratioOf, "missing", abortBtn));
     // 「生成角色四宫格」：只跑人物类（ID 含 CHAR 且非 LOOK 变体，取每个角色一条主视图）。
     quad.addEventListener("click", () => {
       const chars = items.filter((i) => /CHAR/.test(i.id) && !/LOOK|DRESS|OUTFIT|YOUNG|YOUTH/i.test(i.id) && i.body);
       if (!chars.length) { toast("没解析出可出图的人物条目", true); return; }
-      runBatch(chars, ep, adopted, aspectRatio, "quad", abortBtn);
+      runBatch(chars, ep, adopted, ratioOf, "quad", abortBtn);
     });
   }
 
   // 串行跑一批「生成→存盘→采用」，共享 abort（停止按钮）。kind 仅供 toast 措辞。
-  async function runBatch(items, ep, adopted, aspectRatio, kind, abortBtn) {
+  async function runBatch(items, ep, adopted, ratioOf, kind, abortBtn) {
     if (!confirmBackendReady()) {
       toast(confirmBackend === "comfy"
         ? "ComfyUI 未就绪（缺已勾选工作流或配置），切到「图片 API」后端或先去 ComfyUI 设置"
@@ -2174,7 +2346,7 @@
       if (genBtn) genBtn.disabled = true;
       setStatus("生成中…", "is-generating");
       try {
-        const blob = await generateOne(item, { ep, aspectRatio }, confirmAbort.signal);
+        const blob = await generateOne(item, { ep, ratioOf }, confirmAbort.signal);
         const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
         adopted[item.id] = name;
         card.classList.remove("is-generating");
@@ -2202,7 +2374,7 @@
 
   // 单卡：占位图 + ID/名 + 状态 + 操作（生成 / 上传并采用 / 编辑）。
   function confirmCard(item, ctx) {
-    const { ep, adopted, aspectRatio } = ctx;
+    const { ep, adopted, ratioOf } = ctx;
     const card = el("div", "confirm-card" + (adopted[item.id] ? " is-adopted" : ""));
     card.dataset.imgId = item.id;
 
@@ -2326,7 +2498,7 @@
       genBtn.disabled = true;
       setStatus("生成中…", "is-generating");
       try {
-        const blob = await generateOne(item, { ep, aspectRatio }, ctrl.signal);
+        const blob = await generateOne(item, { ep, ratioOf }, ctrl.signal);
         const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
         card.classList.remove("is-generating");
         card.classList.add("is-adopted");
