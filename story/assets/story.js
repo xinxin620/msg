@@ -64,7 +64,7 @@
       viewNote: "静止站姿，毛发斑纹/形体/配色完全统一；全身视图大小一致、头顶与脚底对齐、完整露出四肢末端，头顶不裁切；重点锁定五官/耳朵/尾巴。",
     },
     {
-      id: "location", label: "地点", heading: "场类别", group: "地点与视图（LOC-）",
+      id: "location", label: "场景", heading: "场类别", group: "地点与视图（LOC-）",
       template: "builtin-image-prompt-location",
       idRe: /^IMG-LOC/, headRe: /^(地点|场景|场)/,
       viewDef: "board",
@@ -165,7 +165,7 @@
         label: "提示词语言",
         def: "en",
         options: [
-          { value: "pure", label: "纯英文", brief: "纯英文：可复制正文只出一段英文，不写中文对照段；人物/地点用《视觉设定.md》的英文画面代称点名" },
+          { value: "pure", label: "纯英文", brief: "纯英文：可复制正文只出一段英文，不写中文对照段；人物/场景用《视觉设定.md》的英文画面代称点名" },
           { value: "en", label: "中英结合（英文为主）", brief: "中英结合、英文为主：可复制正文写两段——第 1 段整段英文（出图喂这段），空一行，第 2 段整段中文逐句对照（给人看的，不参与出图）；中文段不是摘要，不得只翻前几句，也不做中英逐词括注" },
           { value: "zh", label: "纯中文", brief: "纯中文：可复制正文只出一段中文，不写英文段，正文不出现英文术语" },
         ],
@@ -1228,11 +1228,17 @@
     // 输出名：类型页签锁死 task.output；单页签沿用用户在 outSel 的选择（outSel 已进 shared）。
     const outName = () => (type ? task.output : shared.outSel.value);
 
-    // 骨架：每页签各一个选择器，类型页签默认用本类专用模板（type.template）。
+    // 骨架：每页签各一个选择器，只列本卡/本页签真正相关的内置骨架（自定义模板始终保留）。
+    // 类型页签＝本类专用模板；单页签卡＝task.template。不相关的阶段骨架（如 02 里混进 H3 视频、
+    // 设定卡）不再出现在下拉里——它们各有自己的卡或只在画布设置页用。
     const tplRow = el("div", "task-row");
     tplRow.appendChild(el("label", "task-label", "骨架"));
-    const tplSel = comboSelect((GEN ? GEN.templates() : []).map((tpl) => ({ value: tpl.id, label: tpl.name })));
     const defTpl = (type && type.template) ? type.template : task.template;
+    const allTpls = GEN ? GEN.templates() : [];
+    const tplOpts = allTpls
+      .filter((tpl) => !tpl.builtin || tpl.id === defTpl)
+      .map((tpl) => ({ value: tpl.id, label: tpl.name }));
+    const tplSel = comboSelect(tplOpts);
     if (tplSel.hasOption(defTpl)) tplSel.value = defTpl;
     tplRow.appendChild(tplSel.el);
     pane.appendChild(tplRow);
@@ -1358,7 +1364,7 @@
       if (extra.value.trim()) userParts.push("【补充要求】\n" + extra.value.trim());
       if (type) {
         userParts.push(
-          "【本次范围】只出「" + type.group + "」类资产，其它类型（人物/生物/地点/道具里不属于本类的）一律不要输出条目。\n"
+          "【本次范围】只出「" + type.group + "」类资产，其它类型（人物/生物/场景/道具里不属于本类的）一律不要输出条目。\n"
             + "成稿从第一条 `## IMG-` 条目直接开始：不要写文件大标题，也不要写任何 `# ` 一级分节标题（分段标题由界面保存时写入）。",
         );
       }
@@ -1592,7 +1598,7 @@
   function missingHint(kind) {
     if (kind === "screenplay") return "在上方「小说转剧本」生成，确认后可保存到本集。";
     if (kind === "h3") return "在「分镜制作」跑「剧本转分镜」，产出后自动按 H3-UNIT 渲染。";
-    if (kind === "visual") return "在「资产提炼与出图」跑「资产提取」，产出后按人物/地点/道具分组显示。";
+    if (kind === "visual") return "在「资产提炼与出图」跑「资产提取」，产出后按人物/场景/道具分组显示。";
     if (kind === "prompts") return "「资产提炼与出图」用「资产生图提示词」卡跑一次（输入选 视觉设定.md，规格下拉选完直接生成），产出 IMG 项与可复制正文。";
     return "把文件放进本集目录后点上方刷新。";
   }
@@ -1811,7 +1817,7 @@
     });
   }
 
-  /* ===== 资产列表：生图提示词（按 人物/生物/地点/道具 分组，对应四页签的分段） ===== */
+  /* ===== 资产列表：生图提示词（按 人物/生物/场景/道具 分组，对应四页签的分段） ===== */
   function renderPrompts(content, text) {
     content.replaceChildren();
     const parsed = RENDER.parseAssetPrompts(text);
@@ -1829,7 +1835,7 @@
     content.appendChild(statBar);
 
     if (!parsed.items.length) {
-      content.appendChild(el("div", "file-note", "<strong>没解析出 IMG- 条目</strong>用上方「资产生图提示词」卡的人物/生物/地点/道具页签分别生成。原文预览："));
+      content.appendChild(el("div", "file-note", "<strong>没解析出 IMG- 条目</strong>用上方「资产生图提示词」卡的人物/生物/场景/道具页签分别生成。原文预览："));
       content.appendChild(el("div", "file-raw", escapeHtml(text)));
       return;
     }
