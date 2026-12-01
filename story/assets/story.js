@@ -2144,8 +2144,7 @@
     host.appendChild(statBar);
     host.appendChild(abortBtn);
 
-    // 批量栏：生成已勾缺图 / 全勾 / 全不勾 / 停止。
-    // 批量栏：出图后端切换（图片 API / ComfyUI）+ ComfyUI 工作流下拉 + 生成全部缺图 / 四宫格。
+    // 批量栏：出图后端切换（图片 API / ComfyUI）+ ComfyUI 工作流下拉 + 生成已勾缺图 / 全勾 / 全不勾 / 停止。
     const batch = el("div", "confirm-batch");
 
     const backRow = el("div", "confirm-backrow");
