@@ -214,6 +214,8 @@
   };
 
   const EP_FILE_NAMES = ["原文.md", "剧本.md", "视觉设定.md", "资产生图提示词.md", "H3分镜.md"];
+  // 追加续写档的「不读输入」哨兵值：选它＝不按剧本逐场推，纯按本段灵感/图片写全新单元。
+  const FREE_INPUT = "__free__";
 
   const state = {
     token: "",
@@ -1429,15 +1431,26 @@
     preview.rows = 10;
     pane.appendChild(preview);
 
-    // continueMode 卡：模式切换联动 骨架/输入框占位/图片区显隐/保存按钮文案/预览提示/就绪说明。
+    // continueMode 卡：模式切换联动 骨架/输入下拉选项/输入框占位/图片区显隐/保存按钮文案/预览提示/就绪说明。
     function applyMode(mode) {
       cardMode = mode;
       const append = mode === "append";
       modeRow.querySelectorAll(".task-mode-chip").forEach((c) => c.classList.toggle("is-active", c.dataset.value === mode));
       const wantTpl = append ? task.continueTemplate : task.template;
       if (tplSel.hasOption(wantTpl)) tplSel.value = wantTpl;
+      // 输入下拉：追加档多一个「不读输入·按本段灵感」（默认选中，偶尔灵感直接写）；
+      // 整篇档只有文件、回到 task.input。setOptions 会把不在列表里的当前值退回首项，故随后显式设值。
+      const epFiles = currentEpisode();
+      const fileItems = EP_FILE_NAMES.filter((n) => epFiles?.files.has(n)).map((n) => ({ value: n, label: n }));
+      if (append) {
+        shared.inputSel.setOptions([...fileItems, { value: FREE_INPUT, label: "（不读输入 · 按本段灵感自由编排）", title: "不按剧本逐场推，纯按「本段输入」/图片写一个全新单元" }]);
+        shared.inputSel.value = FREE_INPUT;
+      } else {
+        shared.inputSel.setOptions(fileItems.length ? fileItems : [{ value: "", label: "（本集还没有文件）" }]);
+        if (shared.inputSel.hasOption(task.input)) shared.inputSel.value = task.input;
+      }
       extra.placeholder = append
-        ? "本段输入（可选）：接下来发生什么——谁、在哪、做什么、说到哪句；接戏口径/时长也写这里。留空则纯按输入剧本/图片续写。"
+        ? "本段输入：写你的灵感——谁、在哪、做什么、说到哪句（选了「不读输入」时这里是主要来源）；接戏口径/时长也写这里。"
         : EXTRA_PH;
       extra.rows = append ? 5 : 2;
       imgRow.hidden = !append;
@@ -1448,13 +1461,17 @@
         : PREVIEW_PH_DEFAULT;
       updateModeNote();
     }
-    // 就绪说明随模式/文件状态变（continueMode 卡不走 genCard 的一次性 setNote）。
+    // 就绪说明随模式/输入选择变（continueMode 卡不走 genCard 的一次性 setNote）。
     function updateModeNote() {
       const ep = currentEpisode();
       if (cardMode === "append") {
-        note.textContent = ep?.files.has(task.output)
-          ? `追加续写：前文自动取 ${task.output} 尾部，保存＝追加新单元（旧单元不动）`
-          : `本集还没有 ${task.output}——先切「整篇生成」出首篇，再回来追加续写。`;
+        if (!ep?.files.has(task.output)) {
+          note.textContent = `本集还没有 ${task.output}——先切「整篇生成」出首篇，再回来追加续写。`;
+        } else if (shared.inputSel.value === FREE_INPUT) {
+          note.textContent = `追加续写 · 自由灵感：不按剧本，纯按「本段输入」/图片写全新单元，编号仍顺延、保存＝追加（前文取 ${task.output} 尾部）`;
+        } else {
+          note.textContent = `追加续写 · 按剧本：输入 ${shared.inputSel.value} 逐场往后推（已分镜场次不写），保存＝追加新单元（旧单元不动）`;
+        }
       } else {
         note.textContent = ep?.files.has(shared.inputSel.value)
           ? `整篇生成：按输入 ${shared.inputSel.value} 从零写整篇，保存覆盖 ${task.output}`
@@ -1500,14 +1517,17 @@
           tailText = h3Tail((await FS.readText(state.token, `剧集/${state.activeEp}/${task.output}`)).text);
         } catch (_) { tailText = ""; }
         if (!tailText) { toast(`本集还没有 ${task.output}——先用「整篇生成」出首篇，再切追加续写`, true); return null; }
+        const freeMode = shared.inputSel.value === FREE_INPUT;
         let contInputText = "";
-        if (shared.inputSel.value) {
+        if (!freeMode && shared.inputSel.value) {
           try {
             contInputText = (await FS.readText(state.token, `剧集/${state.activeEp}/${shared.inputSel.value}`)).text;
           } catch (error) { toast("读取输入失败：" + (error?.message || error), true); return null; }
         }
         const desc = extra.value.trim();
-        if (!contInputText && !desc && !pickedImages.length) { toast("追加续写至少给一样：输入文件、本段描述或图片", true); return null; }
+        if (freeMode ? (!desc && !pickedImages.length) : (!contInputText && !desc && !pickedImages.length)) {
+          toast(freeMode ? "自由灵感模式至少写一段「本段输入」或传图" : "追加续写至少给一样：输入文件、本段描述或图片", true); return null;
+        }
         if (desc.length + tailText.length + contInputText.length > 40000) {
           toast("本段描述 + 前文 + 输入文件过长：精简本段描述或换更短的输入", true); return null;
         }
