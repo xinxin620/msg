@@ -110,17 +110,18 @@
 
   const GEN_TASKS = {
     script: [
-      { label: "小说转剧本", input: "原文.md", output: "剧本.md", template: "builtin-screenplay" },
+      { label: "小说转剧本", input: "原文.md", inputs: ["原文.md"], output: "剧本.md", template: "builtin-screenplay" },
     ],
     assets: [
-      { label: "资产提取（视觉设定）", input: "剧本.md", output: "视觉设定.md", template: "builtin-visual-assets", skillGate: true },
-      { label: "资产生图提示词", input: "视觉设定.md", inputFallback: "剧本.md", output: "资产生图提示词.md", template: "builtin-image-prompt", spec: "image", skillGate: true, types: ASSET_TYPES },
+      { label: "资产提取（视觉设定）", input: "剧本.md", inputs: ["剧本.md"], output: "视觉设定.md", template: "builtin-visual-assets", skillGate: true },
+      { label: "资产生图提示词", input: "视觉设定.md", inputs: ["视觉设定.md", "剧本.md"], inputFallback: "剧本.md", output: "资产生图提示词.md", template: "builtin-image-prompt", spec: "image", skillGate: true, types: ASSET_TYPES },
     ],
     board: [
       // continueMode：卡上加「整篇（覆盖） / 追加·剧本 / 追加·灵感」模式开关。整篇＝读输入文件、覆盖保存；
       // 追加＝读输出文件尾部当前文（输入文件当剧本逐场往后推）、可传图、追加保存。
-      // 03 卡不给 reference：剧本已含场景信息，参考框在这张卡是摆设（去掉后只留一个「输入」框）。
-      { label: "剧本转分镜", input: "剧本.md", output: "H3分镜.md", template: "builtin-h3-storyboard", skillGate: true, continueMode: true, continueTemplate: "builtin-h3-continue" },
+      // 03 卡不给 reference：剧本已含场景信息，人物长相靠剧本+前文单元承接（去掉后只留一个「输入」框）。
+      // inputs：输入下拉白名单——分镜只吃剧本/原文，绝不列 视觉设定·生图提示词·自己产出的 H3分镜.md。
+      { label: "剧本转分镜", input: "剧本.md", inputs: ["剧本.md", "原文.md"], output: "H3分镜.md", template: "builtin-h3-storyboard", skillGate: true, continueMode: true, continueTemplate: "builtin-h3-continue" },
     ],
   };
 
@@ -1178,14 +1179,13 @@
       row.appendChild(refSel.el);
     }
     row.appendChild(el("label", "task-label", "输出"));
-    const outSel = comboSelect(EP_FILE_NAMES.map((name) => ({ value: name, label: name })));
-    outSel.value = task.output;
-    if (task.types) { outSel.disabled = true; outSel.title = "四类共用这一份文件，保存按类型分段合并"; }
-    row.appendChild(outSel.el);
+    const outFixed = el("span", "task-out-fixed", task.output);
+    outFixed.title = "本卡输出固定写入该文件（查看区与下游卡都按此文件名读取）";
+    row.appendChild(outFixed);
     card.appendChild(row);
 
     // 骨架选择器移进各页签（buildGenPane 内建）：类型页签默认用本类专用模板。
-    const shared = { inputSel, refSel, outSel };
+    const shared = { inputSel, refSel };
     const panes = task.types
       ? task.types.map((type) => buildGenPane(task, type, shared))
       : [buildGenPane(task, null, shared)];
@@ -1210,26 +1210,29 @@
     // 输入就绪提示（建卡时一次；保存走局部刷新，输入文件集合变化会重建卡）。
     const entry = currentEpisode();
     const choices = EP_FILE_NAMES.filter((name) => entry?.files.has(name));
-    const items = choices.length
-      ? choices.map((name) => ({ value: name, label: name }))
-      : [{ value: "", label: "（本集还没有文件）" }];
-    // 输入下拉：首选 task.input，缺则退 inputFallback；两者都不在就放一个「（缺 X）」空占位并选中，
+    // 输入下拉：只列本卡白名单 task.inputs（缺省＝全部 EP 文件）里、本集存在的文件；
+    // 首选 task.input，缺则退 inputFallback；都不在就放一个「（缺 X）」空占位并选中，
     // 绝不退回抓列表第一项（否则 03 卡会在没有 剧本.md 时偷用 原文.md 当输入）。
-    let inputItems = items;
-    if (task.input && !choices.includes(task.input)) {
-      const fb = task.inputFallback && choices.includes(task.inputFallback) ? task.inputFallback : "";
-      inputItems = fb
-        ? items
-        : [{ value: "", label: `（缺 ${task.input}）` }, ...items];
-    }
+    const allowed = task.inputs || EP_FILE_NAMES;
+    const inChoices = choices.filter((name) => allowed.includes(name));
+    const fb = task.inputFallback && inChoices.includes(task.inputFallback) ? task.inputFallback : "";
+    const wantInput = task.input && !inChoices.includes(task.input) && !fb ? task.input : "";
+    const inItems = inChoices.length
+      ? inChoices.map((name) => ({ value: name, label: name }))
+      : wantInput
+        ? [{ value: "", label: `（缺 ${wantInput}）` }]
+        : [{ value: "", label: "（本集还没有可用输入）" }];
+    const inputItems = wantInput && inChoices.length
+      ? [{ value: "", label: `（缺 ${wantInput}）` }, ...inItems]
+      : inItems;
     inputSel.setOptions(inputItems);
     if (task.input && inputSel.hasOption(task.input)) inputSel.value = task.input;
-    else if (task.inputFallback && inputSel.hasOption(task.inputFallback)) inputSel.value = task.inputFallback;
+    else if (fb) inputSel.value = task.inputFallback;
     else if (task.input) inputSel.value = "";
     // 参考下拉带「不参考」空项：目标参考文件不存在时默认落这里，
     // 而不是退回抓列表第一项（否则常与「输入」撞成同一个文件，看着像 bug）。
     if (refSel) {
-      refSel.setOptions([{ value: "", label: "（不参考）" }, ...items]);
+      refSel.setOptions([{ value: "", label: "（不参考）" }, ...inItems]);
       refSel.value = task.reference && refSel.hasOption(task.reference) ? task.reference : "";
     }
     // continueMode 卡的提示随模式变，交给 pane 自己写；其余卡在此定一次。
@@ -1250,8 +1253,8 @@
   // type 非空为类型页签（规格按类型组装、保存=分段合并、局部刷新）。
   function buildGenPane(task, type, shared) {
     const pane = el("div", "task-pane");
-    // 输出名：类型页签锁死 task.output；单页签沿用用户在 outSel 的选择（outSel 已进 shared）。
-    const outName = () => (type ? task.output : shared.outSel.value);
+    // 输出名：本卡输出固定 task.output（输出框是只读文本，不再是可改的下拉）。
+    const outName = () => task.output;
 
     // 骨架：每页签各一个选择器，只列本卡/本页签真正相关的内置骨架（自定义模板始终保留）。
     // 类型页签＝本类专用模板；单页签卡＝task.template。不相关的阶段骨架（如 02 里混进 H3 视频、
@@ -1454,9 +1457,12 @@
       modeRow.querySelectorAll(".task-mode-chip").forEach((c) => c.classList.toggle("is-active", c.dataset.value === mode));
       const wantTpl = isAppend ? task.continueTemplate : task.template;
       if (tplSel.hasOption(wantTpl)) tplSel.value = wantTpl;
-      // 输入下拉：free 档禁用（不读任何文件）；append/fresh 档只有文件，fresh 默认选 task.input。
+      // 输入下拉：free 档禁用（不读任何文件）；append/fresh 档只列本卡白名单文件，fresh 默认选 task.input。
       const epFiles = currentEpisode();
-      const fileItems = EP_FILE_NAMES.filter((n) => epFiles?.files.has(n)).map((n) => ({ value: n, label: n }));
+      const allowed = task.inputs || EP_FILE_NAMES;
+      const fileItems = EP_FILE_NAMES
+        .filter((n) => allowed.includes(n) && epFiles?.files.has(n))
+        .map((n) => ({ value: n, label: n }));
       if (mode === "free") {
         shared.inputSel.setOptions([{ value: FREE_INPUT, label: "（不读输入 · 纯按本段灵感）" }]);
         shared.inputSel.value = FREE_INPUT;
