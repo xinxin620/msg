@@ -2092,7 +2092,8 @@
   }
 
   async function renderConfirm(host, text) {
-    host.replaceChildren(el("div", "file-note", "正在整理资产…"));
+    // 轻量加载态：一行居中小字，不用 .file-note 那种 40px 虚线大框（读已采用图期间一闪，大框很突兀）。
+    host.replaceChildren(el("div", "confirm-loading", "正在整理资产…"));
     const ep = currentEpisode();
     if (!ep) {
       host.replaceChildren(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。"));
@@ -2120,6 +2121,9 @@
     await Promise.all(items.map(async (i) => { adopted[i.id] = await latestAdopted(ep.name, i.id); }));
 
     const adoptedCount = items.filter((i) => adopted[i.id]).length;
+    // 加载占位「正在整理资产…」只在该期间显示；下面开始铺真实内容前先清掉它，
+    // 否则 .file-note 虚线大框会一直杵在顶部（appendChild 不覆盖已有子节点）。
+    host.replaceChildren();
     const statBar = el("div", "sp-stats");
     statBar.innerHTML =
       `<span class="sp-stat"><b>${items.length}</b>IMG 项</span>` +
