@@ -2172,7 +2172,16 @@
   }
 
   // 全屏预览一张图（点遮罩 / Esc / 右上 × 关闭）。src 是 objectURL 或 dataURL。
-  let previewObjUrl = "";
+  // 用模块级 previewOverlay 记当前弹层，避免「调用 close 时局部 const 还在暂时性死区」的 TDZ 报错。
+  let previewOverlay = null;
+  function closeImagePreview() {
+    if (!previewOverlay) return;
+    const overlay = previewOverlay;
+    previewOverlay = null;
+    overlay._onKey && document.removeEventListener("keydown", overlay._onKey);
+    if (overlay._objUrl) { URL.revokeObjectURL(overlay._objUrl); overlay._objUrl = ""; }
+    overlay.remove();
+  }
   function openImagePreview(src, title) {
     closeImagePreview();
     const overlay = el("div", "confirm-preview-overlay");
@@ -2184,17 +2193,14 @@
     overlay.appendChild(img);
     overlay.appendChild(close);
     const onKey = (e) => { if (e.key === "Escape") closeImagePreview(); };
+    overlay._onKey = onKey;
     document.addEventListener("keydown", onKey);
-    overlay.addEventListener("click", (e) => { if (e.target === overlay) closeImagePreview(); });
-    close.addEventListener("click", closeImagePreview);
-    function closeImagePreview() {
-      document.removeEventListener("keydown", onKey);
-      if (previewObjUrl) { URL.revokeObjectURL(previewObjUrl); previewObjUrl = ""; }
-      overlay.remove();
-    }
+    const onClose = () => closeImagePreview();
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) onClose(); });
+    close.addEventListener("click", onClose);
+    if (/^blob:/.test(src)) overlay._objUrl = src; // dataURL 无需 revoke
+    previewOverlay = overlay;
     document.body.appendChild(overlay);
-    // 记 objectURL 以便关闭时 revoke（dataURL 无需 revoke）。
-    if (/^blob:/.test(src)) previewObjUrl = src;
   }
 
   // 卡片「预览」按钮：看当前缩略图大图。没有图（还没生成/采用）时读不到就提示。
