@@ -632,6 +632,45 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .confirm-preview-overlay .confirm-preview-close:hover { background: rgba(255, 255, 255, 0.3); color: #fff; }
 .confirm-actions .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 
+/* ===== 03 出片（每单元卡：参考图槽 + 提示词折叠 + 视频缩略 + 操作） ===== */
+.video-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface);
+  box-shadow: var(--shadow-glow);
+}
+.video-card.is-adopted { border-color: rgba(22, 138, 91, 0.5); }
+.video-card.is-failed { border-color: #f0c4c0; background: #fdf6f5; }
+.video-card.is-unchecked { opacity: 0.5; }
+.video-card.is-unchecked .video-thumb { filter: grayscale(0.4); }
+.video-card.is-generating .video-thumb { background: repeating-linear-gradient(45deg, #f4f2ee 0 8px, #ece8e0 8px 16px); }
+.video-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.video-check { flex: 0 0 auto; width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+.video-head .ai-id { font: 600 10px/1.5 var(--font-latin); color: var(--muted); letter-spacing: 0.02em; }
+.video-head .ai-name { font-size: 13px; font-weight: 700; color: var(--primary); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.video-tag { font-size: 11px; font-weight: 700; color: var(--muted-deep); padding: 2px 8px; border-radius: 999px; background: var(--surface-raised); }
+/* 参考图槽区 */
+.video-refs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.video-refs-hint { font-size: 12px; color: var(--muted); }
+.video-ref-chip { position: relative; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; border: 2px solid var(--border); background: #f4f2ee; display: grid; place-items: center; }
+.video-ref-chip.is-ok { border-color: rgba(22, 138, 91, 0.7); }
+.video-ref-chip.is-manual { border-color: var(--primary); }
+.video-ref-chip.is-unmatched, .video-ref-chip.is-no-adoption { border-color: rgba(229, 77, 66, 0.7); }
+.video-ref-thumb { width: 100%; height: 100%; object-fit: cover; }
+.video-ref-ph { font-size: 10px; color: var(--muted-deep); text-align: center; line-height: 1.1; }
+.video-ref-label { position: absolute; left: 2px; bottom: 2px; font: 600 9px/1 var(--font-latin); color: #fff; background: rgba(16, 14, 20, 0.6); padding: 1px 4px; border-radius: 5px; }
+.video-ref-rm { position: absolute; top: 1px; right: 1px; width: 16px; height: 16px; line-height: 14px; text-align: center; padding: 0; font-size: 12px; color: #fff; background: rgba(16, 14, 20, 0.6); border: none; border-radius: 5px; cursor: pointer; }
+.video-ref-rm:hover { background: var(--danger); }
+.video-ref-add, .video-ref-rematch { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+.video-ref-pick { min-width: 130px; }
+/* 提示词折叠 */
+.video-prompt { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; background: var(--surface-raised); }
+.video-prompt summary { cursor: pointer; font-size: 12px; font-weight: 700; color: var(--muted-deep); }
+.video-prompt-body { margin: 8px 0 0; white-space: pre-wrap; word-break: break-word; font: 400 11px/1.5 var(--font-latin); color: var(--muted); max-height: 180px; overflow: auto; }
+/* 视频缩略 + 预览 */
+.video-thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #f4f2ee; display: grid; place-items: center; cursor: pointer; }
+.video-thumb video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.confirm-preview-overlay .confirm-preview-video { max-width: min(92vw, 1100px); max-height: 78vh; border-radius: 12px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5); background: #000; }
+
 /* ===== 生成面板 ===== */.gen-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
 .gen-bar select {
   padding: 9px 14px; border-radius: 12px; border: 1px solid var(--border-strong);
