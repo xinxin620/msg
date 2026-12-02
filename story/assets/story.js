@@ -3287,6 +3287,9 @@
   }
   function matchAsset(charName, refKey, assetItems) {
     const want = normalizeName(charName);
+    // 手动卡=用户明确意图：归一化同名时直接优先（自定义图覆盖同名自动卡；异名槽位不误伤，如「陈诚公寓」≠「陈诚」）。
+    const manualExact = want ? assetItems.find((a) => a.isManual && normalizeName(a.name) === want) : null;
+    if (manualExact) return manualExact;
     const nameScore = (a) => {
       const n = normalizeName(a.name);
       if (!want || !n) return 0;
