@@ -2319,15 +2319,57 @@
     try { localStorage.setItem(CONFIRM_API_KEY, JSON.stringify({ transitId: confirmApiTransit, model: confirmApiModel })); } catch (_) {}
   }
 
-  // 手动添加的自定义卡片（不走 IMG- 条目，纯本地图资产）。键 = token:ep。
+  // 手动添加的自定义卡片（不走 IMG- 条目）持久化在 剧集/<EP>/手动资产.md，
+  // 一行一张卡 `- ID | 名称 | 类型标签`；不污染 资产生图提示词.md。
+  // 旧 localStorage 数据读出时自动并入落盘（迁移一次）。
+  const MANUAL_ASSETS_FILE = "手动资产.md";
   const MANU_ASSETS_KEY_PREFIX = "manshiguang:story:manual-assets";
-  function manuAssetsKey(token, epName) { return `${MANU_ASSETS_KEY_PREFIX}:${token}:${epName}`; }
-  function loadManualAssets(epName) {
-    try { return JSON.parse(localStorage.getItem(manuAssetsKey(state.token, epName)) || "[]") || []; }
-    catch (_) { return []; }
+  function parseManualAssets(text) {
+    const out = [];
+    const seen = new Set();
+    String(text || "").split("\n").forEach((line) => {
+      if (!line.startsWith("- ")) return;
+      const parts = line.slice(2).split("|").map((s) => s.trim());
+      if (!parts[0] || seen.has(parts[0])) return;
+      seen.add(parts[0]);
+      out.push({ id: parts[0], name: parts[1] || "", tag: parts[2] || "" });
+    });
+    return out;
   }
-  function saveManualAssets(epName, arr) {
-    try { localStorage.setItem(manuAssetsKey(state.token, epName), JSON.stringify(arr)); } catch (_) {}
+  function serializeManualAssets(arr) {
+    const head = [
+      "# 手动资产卡",
+      "",
+      "> 由「资产确认台 · ＋ 新增卡片」维护：一行一张卡 `- ID | 名称 | 类型标签`。",
+      "> 手动卡不参与批量出图；直接改本文件刷新即生效，删行即删卡（图片另在确认台删）。",
+      "",
+    ];
+    return head.concat(arr.map((a) => `- ${a.id} | ${a.name || ""} | ${a.tag || ""}`)).join("\n") + "\n";
+  }
+  async function readManualAssets(epName) {
+    let list = [];
+    try {
+      const data = await FS.readText(state.token, `剧集/${epName}/${MANUAL_ASSETS_FILE}`);
+      list = parseManualAssets(data.text);
+    } catch (error) {
+      if (error?.name !== "NotFoundError") throw error;
+    }
+    const legacyKey = `${MANU_ASSETS_KEY_PREFIX}:${state.token}:${epName}`;
+    let legacy = [];
+    try { legacy = JSON.parse(localStorage.getItem(legacyKey) || "[]") || []; } catch (_) {}
+    if (legacy.length) {
+      legacy.forEach((m) => {
+        if (m?.id && !list.some((i) => i.id === m.id)) list.push({ id: m.id, name: m.name || "", tag: m.tag || "" });
+      });
+      try {
+        await FS.writeText(state.token, `剧集/${epName}/${MANUAL_ASSETS_FILE}`, serializeManualAssets(list));
+        localStorage.removeItem(legacyKey);
+      } catch (_) { /* 写失败保留 localStorage，下次再迁 */ }
+    }
+    return list;
+  }
+  async function writeManualAssets(epName, arr) {
+    await FS.writeText(state.token, `剧集/${epName}/${MANUAL_ASSETS_FILE}`, serializeManualAssets(arr));
   }
 
   // 当前后端就绪？（api 看图片 API 配置；comfy 看 ComfyUI 配置 + 已勾选工作流）
@@ -2426,8 +2468,8 @@
     const parsed = RENDER.parseAssetPrompts(text);
     const seen = new Set();
     const items = parsed.items.filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)));
-    // Merge in user-created manual cards (they use a different storage key).
-    const manu = loadManualAssets(ep.name);
+    // Merge in user-created manual cards（数据源=本集 手动资产.md）。
+    const manu = await readManualAssets(ep.name);
     manu.forEach((m) => {
       if (!items.some((i) => i.id === m.id)) {
         items.push({ id: m.id, name: m.name || "", tag: m.tag || "", isManual: true, body: "" });
@@ -2887,7 +2929,7 @@
     const delBtn = el("button", "btn-ghost btn-danger confirm-del", "删除");
     delBtn.type = "button";
     delBtn.title = isManu
-      ? "只删图，不删除卡片记录（卡片回到「待出图」可重新上传图）。若要从列表中彻底移除需重新新增。"
+      ? "彻底删除这张手动卡：删 手动资产.md 里的记录 + 删该 ID 全部图片文件，不可恢复。"
       : "删掉本条已生成/采用的图片文件（本集 assets/ 里该 ID 的全部版本），卡片回到「待出图」可重新生成。提示词正文保留，不动 资产生图提示词.md。";
     actions.appendChild(genBtn);
     actions.appendChild(upBtn);
@@ -2942,6 +2984,21 @@
     // 被 latestAdopted 采用回去，所以全删），卡片回到「待出图」。不动 资产生图提示词.md
     // 的提示词正文（用户口径：只删图，条目保留可重新生成）。
     delBtn.addEventListener("click", async () => {
+      // 手动卡：彻底移除（记录 + 图），删完重渲确认台。
+      if (isManu) {
+        if (!window.confirm(`删除手动卡 ${item.id}？\n将移除 手动资产.md 里的记录并删除其全部图片文件，不可恢复。`)) return;
+        delBtn.disabled = true;
+        try {
+          await removeManualAsset(ep.name, item.id);
+          const removed = await removeAssetImages(ep.name, item.id);
+          toast(`已删除手动卡 ${item.id}（图 ${removed} 个）`);
+          loadView(host);
+        } catch (error) {
+          toast("删除失败：" + (error?.message || error), true);
+          delBtn.disabled = false;
+        }
+        return;
+      }
       const names = await listAssetImages(ep.name, item.id);
       if (!names.length) { toast(`${item.id} 没有已生成的图可删`); return; }
       if (!window.confirm(`删除 ${item.id} 已生成的图（${names.length} 个文件）？\n磁盘真删、不可恢复；提示词正文保留，可重新生成。`)) return;
@@ -3745,15 +3802,15 @@
   }
 
 
-  // 保存手动添加的资产：持久化元数据到 localStorage；带了图片文件才落盘采用。
+  // 保存手动添加的资产：元数据落盘 剧集/<EP>/手动资产.md；带了图片文件才落盘采用。
   async function writeManualAsset(epName, id, name, tag, file) {
-    const meta = loadManualAssets(epName);
+    const meta = await readManualAssets(epName);
     // 去重旧条目同 ID。
     for (let i = 0; i < meta.length; i++) {
       if (meta[i].id === id) { meta.splice(i, 1); break; }
     }
-    meta.push({ id, name, tag, createdAt: Date.now() });
-    saveManualAssets(epName, meta);
+    meta.push({ id, name, tag });
+    await writeManualAssets(epName, meta);
     if (file) {
       const blob = new Blob([file], { type: file.type || "image/png" });
       await saveAssetBlob({ name: epName }, id, blob, file.type || "image/png");
@@ -3762,7 +3819,17 @@
       toast(`已新增「${id}」资产卡（空卡，可随时上传图片采用）`);
     }
   }
-/* ===== 路由 ===== */  backBtn.addEventListener("click", (event) => {
+
+  // 删手动卡记录（连带本地图文件）：写回 手动资产.md。
+  async function removeManualAsset(epName, id) {
+    const meta = await readManualAssets(epName);
+    const rest = meta.filter((m) => m.id !== id);
+    if (rest.length === meta.length) return false;
+    await writeManualAssets(epName, rest);
+    return true;
+  }
+/* ===== 路由 ===== */
+  backBtn.addEventListener("click", (event) => {
     event.preventDefault();
     state.token = "";
     renderDesk();
