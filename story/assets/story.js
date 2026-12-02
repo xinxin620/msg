@@ -2659,11 +2659,18 @@
       };
       const idF = field("ID（必填，例：MANUAL-A1）", "confirm-manu-id");
       const nameF = field("名称", "confirm-manu-name");
-      const tagF = field("类型标签（可选）", "confirm-manu-tag");
       const idInp = idF.inp;
       const nameInp = nameF.inp;
-      const tagInp = tagF.inp;
-      tagInp.placeholder = "例：人物 / 场景 / 道具（仅作标记，不改存储格式）";
+      // 类型标签：下拉复用 ASSET_TYPES 四类（与提示词分组同名），另给「不打标签/其他」。
+      const tagRow = el("div", "confirm-manu-row");
+      tagRow.appendChild(el("label", "confirm-manu-label", "类型标签（可选）"));
+      const tagCombo = comboSelect([
+        { value: "", label: "（不打标签）" },
+        ...ASSET_TYPES.map((t) => ({ value: t.label, label: t.label })),
+        { value: "其他", label: "其他" },
+      ]);
+      tagCombo.el.classList.add("confirm-manu-tag");
+      tagRow.appendChild(tagCombo.el);
       const fileInp = document.createElement("input");
       fileInp.type = "file"; fileInp.accept = "image/*"; fileInp.style.display = "none";
       const chooseBtn = el("button", "btn-ghost confirm-manu-choose", "选择图片文件");
@@ -2683,7 +2690,7 @@
       actionsRow.append(saveBtn, cancelBtn);
       const fileRow = el("div", "confirm-manu-file-row");
       fileRow.append(chooseBtn, chosenLabel);
-      box.append(idF.row, nameF.row, tagF.row, fileRow, actionsRow);
+      box.append(idF.row, nameF.row, tagRow, fileRow, actionsRow);
       overlay.appendChild(box);
       document.body.appendChild(overlay);
       idInp.focus();
@@ -2693,7 +2700,7 @@
         fileInp.removeEventListener("change", onFileChange);
         document.removeEventListener("keydown", onKey);
       };
-      const onKey = (e) => { if (e.key === "Escape") close(); };
+      const onKey = (e) => { if (e.key === "Escape" && !openCombo) close(); }; // 下拉面板展开时 Esc 只关面板
       overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
       document.addEventListener("keydown", onKey);
       cancelBtn.addEventListener("click", close);
@@ -2704,7 +2711,7 @@
         const id = rawId.replace(/[^A-Za-z0-9\-_\/]/g, "").slice(0, 40);
         if (!id) { toast("ID 含非法字符（仅允许 A-Z a-z 0-9 - _ /）", true); idInp.focus(); return; }
         const name = nameInp.value.trim().slice(0, 100);
-        const tag = tagInp.value.trim().slice(0, 40);
+        const tag = tagCombo.value; // "" = 不打标签；其余存选项字面值（人物/生物/场景/道具/其他）
         const file = fileInp.files?.[0];
         try {
           await writeManualAsset(epName, id, name, tag, file);

@@ -656,6 +656,9 @@ button { color: inherit; font: inherit; cursor: pointer; }
 }
 .confirm-manu-input::placeholder { color: var(--muted-deep); }
 .confirm-manu-input:focus { border-color: var(--secondary); box-shadow: 0 0 0 3px rgba(124, 92, 255, 0.14); }
+/* 弹窗内 combo 面板：默认 z-60 会被 99998 遮罩盖住 */
+.confirm-manu-modal .combo-list { z-index: 99999; }
+.confirm-manu-modal .combo { width: 100%; }
 .confirm-manu-file-row { display: flex; align-items: center; gap: 10px; }
 .confirm-manu-chosen { font-size: 12px; color: var(--muted); }
 .confirm-manu-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
