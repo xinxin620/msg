@@ -3238,52 +3238,91 @@
 
   /* ---- 参考图自动解析 ---- */
   function normalizeName(value) {
-    return String(value || "").replace(/[\s「」『』“”"'··（）()【】\[\]:：=<>]/g, "").toLowerCase();
+    return String(value || "").replace(/[\s「」『』“”"'·．.（）()【】\[\]:：=<>、\-_／/]/g, "").toLowerCase();
   }
-  // 从「主体映射」抽 <Picture N> = <角色名>；再退到「参考图」行的《名》/IMG- token。
+  // 从「主体映射」抽 Picture 槽 + 角色名，并按「参考图」行的 REF-键/顺序 对齐；映射行缺失时退到 REF 行本身。
   function parsePictureSlots(unit) {
     const mapping = String(unit.meta?.["主体映射"] || "");
+    const ref = String(unit.meta?.["参考图"] || "");
+    // 参考图行抽 REF-键：`REF-CHEN-LOOK（图4；顺序：1；…）` → 顺序号存在则按顺序对齐 Picture 槽。
+    const refByKey = [];
+    const rr = /REF-[A-Z0-9一-龥_-]+/gi;
+    let r;
+    while ((r = rr.exec(ref))) {
+      const key = r[0].replace(/-+$/, "").toUpperCase();
+      const win = ref.slice(r.index, r.index + 160);
+      const ord = /顺序[：:]\s*(\d+)/.exec(win);
+      const cn = /《([^》]+)》/.exec(win);
+      refByKey.push({ key, order: ord ? Number(ord[1]) : 0, name: cn ? cn[1].trim() : "" });
+    }
     const slots = [];
-    // 真实格式：`<Subject 1> = 母亲 = <Picture 1> = S1`（数字后有闭合 >，故 \s*>\s* 再吃 =）。
-    const re = /<Subject\s*\d+\s*>\s*[=＝]\s*([^=<>；;]+?)\s*[=＝]\s*<Picture\s*(\d+)\s*>/g;
+    const seen = new Set();
+    // 反引号容忍：`` `<Subject 1>` = 陈诚 = `<Picture 1>` `` 与无引号写法都要吃到（早期版本漏吃反引号致整行失配）。
+    const rm = /`?\s*<\s*Subject\s*\d+\s*>\s*`?\s*[=＝]\s*`?([^=<>；;`]+?)`?\s*[=＝]\s*`?<\s*Picture\s*(\d+)\s*>/gi;
     let m;
-    while ((m = re.exec(mapping))) {
-      slots.push({ picture: Number(m[2]), charName: m[1].trim(), imgToken: "" });
+    while ((m = rm.exec(mapping))) {
+      const picture = Number(m[2]);
+      if (!picture || seen.has(picture)) continue;
+      seen.add(picture);
+      const byOrder = refByKey.find((x) => x.order === picture);
+      slots.push({ picture, charName: m[1].trim(), refKey: byOrder ? byOrder.key : (refByKey[slots.length - 1] ? refByKey[slots.length - 1].key : "") });
     }
     if (!slots.length) {
-      // 退到「参考图」行：`顺序：N` 可能在独立 `（顺序：N）` 里，也可能混在 `（图4；顺序：N；用途…）` 里，
-      // 故只认 `顺序：N` 本体，再往后 120 字窗口里找《名》或 IMG- token。
-      const ref = String(unit.meta?.["参考图"] || "");
-      const orderRe = /顺序：\s*(\d+)/g;
-      let r;
-      while ((r = orderRe.exec(ref))) {
-        const window = ref.slice(r.index, r.index + 120);
-        const img = /IMG-[A-Z0-9-]+/i.exec(window);
-        const cn = /《([^》]+)》/.exec(window);
-        slots.push({ picture: Number(r[1]), charName: cn ? cn[1].trim() : "", imgToken: img ? img[0].toUpperCase() : "" });
-      }
+      refByKey.forEach((x, i) => {
+        const picture = x.order || i + 1;
+        if (seen.has(picture)) return;
+        seen.add(picture);
+        slots.push({ picture, charName: x.name, refKey: x.key });
+      });
     }
     slots.sort((a, b) => a.picture - b.picture);
     return slots;
   }
-  function matchAsset(charName, imgToken, assetItems) {
-    if (imgToken) {
-      const hit = assetItems.find((a) => String(a.id).toUpperCase() === imgToken);
-      if (hit) return hit;
-    }
+  // REF 键里这些段是命名脚手架，不参与与 IMG-ID 的词元匹配。
+  const REF_STOP = new Set(["REF", "LAYOUT", "SCENE", "ENV", "BG", "PROP", "LOC", "STATE", "VAR", "CHAR", "LOOK", "VIEW", "SHOT", "IMG"]);
+  function nameBigrams(str) {
+    const out = new Set();
+    for (let i = 0; i + 2 <= str.length; i++) out.add(str.slice(i, i + 2));
+    return out;
+  }
+  function matchAsset(charName, refKey, assetItems) {
     const want = normalizeName(charName);
+    const nameScore = (a) => {
+      const n = normalizeName(a.name);
+      if (!want || !n) return 0;
+      if (n === want) return 99;
+      let s = 0;
+      for (const g of nameBigrams(want)) if (n.includes(g)) s++;
+      return s;
+    };
+    const typeRank = (a) => (/定妆|四视图|全景|four|3?view/i.test(String(a.name || "")) ? 0 : 1);
+    let hit = null;
+    if (refKey) {
+      const keyTok = refKey.toUpperCase().split(/[-_]/).filter((t) => t.length >= 2 && !REF_STOP.has(t));
+      if (keyTok.length) {
+        let best = null, bestScore = -1;
+        for (const a of assetItems) {
+          const seg = String(a.id).toUpperCase().split(/[-_]/).filter((t) => t && t !== "IMG");
+          let inter = 0;
+          for (const kt of keyTok) if (seg.some((s) => s === kt || (kt.length >= 3 && s.includes(kt)))) inter++;
+          if (!inter) continue;
+          const score = inter * 20 - seg.length - typeRank(a) * 3 + nameScore(a);
+          if (score > bestScore) { bestScore = score; best = a; }
+        }
+        hit = best;
+      }
+    }
+    if (hit) return hit;
     if (!want) return null;
     // 精确名 → 包含（角色名是资产名的一部分，如「母亲」⊂「母亲家居服四视图」）。
-    const exact = assetItems.filter((a) => normalizeName(a.name) === want);
-    const contains = assetItems.filter((a) => {
+    const pool = assetItems.filter((a) => {
       const n = normalizeName(a.name);
-      return n.includes(want) || want.includes(n);
+      return n === want || n.includes(want) || (want.length >= 3 && n.length >= 3 && want.includes(n));
     });
-    const pool = exact.length ? exact : contains;
-    if (!pool.length) return null;
-    // 多张同角色（单视图/三视图/四视图/定妆）：优先定妆/四视图（身份锚最全），退其次，再取第一。
-    const rank = (a) => (/定妆|四视图|four|3?view/i.test(String(a.name || "")) ? 0 : 1);
-    return pool.slice().sort((a, b) => rank(a) - rank(b))[0];
+    if (pool.length) return pool.slice().sort((a, b) => typeRank(a) - typeRank(b))[0];
+    // 模糊兜底：二元字重合度（「十二岁的陈诚」→「陈诚 十二岁 年龄变体四视图」）。
+    const fuzzy = assetItems.map((a) => ({ a, s: nameScore(a) })).filter((c) => c.s >= 2).sort((x, y) => y.s - x.s);
+    return fuzzy.length ? fuzzy[0].a : null;
   }
   // 单个 imgId → 已采用图 → dataURL（供喂接口）+ blob（供 ComfyUI 上传）+ 缩略 objectURL。
   async function resolveSlotFile(ep, imgId, order, picture, charName) {
@@ -3301,7 +3340,7 @@
     const parsed = parsePictureSlots(unit);
     const out = [];
     for (const p of parsed) {
-      const asset = matchAsset(p.charName, p.imgToken, assetItems);
+      const asset = matchAsset(p.charName, p.refKey, assetItems);
       if (!asset) { out.push({ order: out.length + 1, picture: p.picture, charName: p.charName, imgId: "", fileName: "", dataUrl: "", blob: null, thumbUrl: "", status: "unmatched" }); continue; }
       out.push(await resolveSlotFile(ep, asset.id, out.length + 1, p.picture, p.charName || asset.name));
     }
@@ -3325,6 +3364,14 @@
       const md = await FS.readText(state.token, `剧集/${ep.name}/资产生图提示词.md`);
       assetItems = RENDER.parseAssetPrompts(md.text).items;
     } catch (_) { assetItems = []; }
+    // 02「＋新增卡片」手动卡（手动资产.md）一并进匹配池：其采用图同落 assets/，latestAdopted 能取到。
+    try {
+      (await readManualAssets(ep.name)).forEach((mm) => {
+        if (!assetItems.some((i) => String(i.id).toUpperCase() === String(mm.id).toUpperCase())) {
+          assetItems.push({ id: mm.id, name: mm.name || "", tag: mm.tag || "", isManual: true });
+        }
+      });
+    } catch (_) { /* 手动卡读失败不硬拦出片 */ }
 
     const refsByUnit = {};
     const adoptedVideo = {};
