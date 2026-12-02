@@ -597,7 +597,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .confirm-actions-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .confirm-actions-row .btn-primary, .confirm-actions-row .btn-ghost { padding: 9px 16px; font-size: 13px; }
 .confirm-abort { margin-left: auto; }
-.confirm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.confirm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
 .confirm-card {
   display: flex; flex-direction: column; gap: 8px; padding: 12px;
   border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface);
@@ -631,6 +631,83 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .confirm-preview-overlay .confirm-preview-close { position: absolute; top: 18px; right: 18px; padding: 8px 14px; background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.3); color: #fff; }
 .confirm-preview-overlay .confirm-preview-close:hover { background: rgba(255, 255, 255, 0.3); color: #fff; }
 .confirm-actions .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+/* 手动卡类型标签 */
+.confirm-tag { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--surface-raised); color: var(--muted-deep); letter-spacing: 0.02em; }
+.confirm-tag-manual { background: rgba(255, 111, 0, 0.15); color: var(--gold); border: 1px solid rgba(255, 111, 0, 0.3); }
+/* 手动卡整体样式（紫色调以区分自动卡） */
+.confirm-card.is-manual { border-color: rgba(124, 92, 255, 0.35); }
+.confirm-card.is-manual.is-adopted { border-color: rgba(22, 138, 91, 0.5); }
+/* 「新增卡片」按钮 */
+.confirm-add-manu { margin-left: auto; }
+.confirm-empty-manual .confirm-add-manu { margin: 16px auto 0; }
+/* 空态提示：允许手动新增 */
+.confirm-empty-manual { text-align: center; padding: 40px 24px; border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); background: var(--bg-soft); color: var(--muted); }
+.confirm-empty-manual strong { display: block; color: var(--text-soft); font-size: 15px; margin-bottom: 6px; }
+/* 新增卡片弹窗 */
+.confirm-manu-modal { position: fixed; inset: 0; z-index: 99998; display: flex; align-items: center; justify-content: center; background: rgba(16, 14, 20, 0.5); backdrop-filter: blur(2px); }
+.confirm-manu-box { background: var(--surface); border-radius: var(--radius-md); padding: 24px; width: min(420px, 92vw); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 14px; }
+.confirm-manu-row { display: flex; flex-direction: column; gap: 6px; }
+.confirm-manu-label { font-size: 12px; font-weight: 700; color: var(--text-soft); letter-spacing: 0.02em; }
+.confirm-manu-input {
+  width: 100%; padding: 10px 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  font: inherit; font-size: 14px; outline: none; color-scheme: light;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.confirm-manu-input::placeholder { color: var(--muted-deep); }
+.confirm-manu-input:focus { border-color: var(--secondary); box-shadow: 0 0 0 3px rgba(124, 92, 255, 0.14); }
+.confirm-manu-file-row { display: flex; align-items: center; gap: 10px; }
+.confirm-manu-chosen { font-size: 12px; color: var(--muted); }
+.confirm-manu-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* ===== 03 出片（每单元卡：参考图槽 + 提示词折叠 + 视频缩略 + 操作） ===== */
+.video-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface);
+  box-shadow: var(--shadow-glow);
+}
+.video-card.is-adopted { border-color: rgba(22, 138, 91, 0.5); }
+.video-card.is-failed { border-color: #f0c4c0; background: #fdf6f5; }
+.video-card.is-unchecked { opacity: 0.5; }
+.video-card.is-unchecked .video-thumb { filter: grayscale(0.4); }
+.video-card.is-generating .video-thumb { background: repeating-linear-gradient(45deg, #f4f2ee 0 8px, #ece8e0 8px 16px); }
+.video-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.video-check { flex: 0 0 auto; width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+.video-head .ai-id { font: 600 10px/1.5 var(--font-latin); color: var(--muted); letter-spacing: 0.02em; }
+.video-head .ai-name { font-size: 13px; font-weight: 700; color: var(--primary); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.video-tag { font-size: 11px; font-weight: 700; color: var(--muted-deep); padding: 2px 8px; border-radius: 999px; background: var(--surface-raised); }
+/* 参考图槽区 */
+.video-refs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.video-refs-hint { font-size: 12px; color: var(--muted); }
+.video-ref-chip { position: relative; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; border: 2px solid var(--border); background: #f4f2ee; display: grid; place-items: center; }
+.video-ref-chip.is-ok { border-color: rgba(22, 138, 91, 0.7); }
+.video-ref-chip.is-manual { border-color: var(--primary); }
+.video-ref-chip.is-unmatched, .video-ref-chip.is-no-adoption { border-color: rgba(229, 77, 66, 0.7); }
+.video-ref-thumb { width: 100%; height: 100%; object-fit: cover; }
+.video-ref-ph { font-size: 10px; color: var(--muted-deep); text-align: center; line-height: 1.1; }
+.video-ref-label { position: absolute; left: 2px; bottom: 2px; font: 600 9px/1 var(--font-latin); color: #fff; background: rgba(16, 14, 20, 0.6); padding: 1px 4px; border-radius: 5px; }
+.video-ref-rm { position: absolute; top: 1px; right: 1px; width: 16px; height: 16px; line-height: 14px; text-align: center; padding: 0; font-size: 12px; color: #fff; background: rgba(16, 14, 20, 0.6); border: none; border-radius: 5px; cursor: pointer; }
+.video-ref-rm:hover { background: var(--danger); }
+.video-ref-add, .video-ref-rematch { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+.video-ref-pick { min-width: 130px; }
+/* 提示词弹窗：左英文（可编辑）右中文对照（只读） */
+.prompt-modal { width: min(1080px, 94vw); max-height: 86vh; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--radius-lg); background: var(--surface); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45); }
+.prompt-modal-head { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text); }
+.prompt-modal-head strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prompt-modal-close { padding: 6px 12px; font-size: 12px; }
+.prompt-modal-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 0; flex: 1 1 auto; }
+.prompt-col { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.prompt-col-head { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-deep); }
+.prompt-copy { margin-left: auto; padding: 3px 10px; font-size: 11px; }
+.prompt-col-text { flex: 1 1 auto; min-height: 320px; max-height: 60vh; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-raised); color: var(--text); font: 400 12px/1.6 var(--font-latin); white-space: pre-wrap; word-break: break-word; overflow: auto; resize: none; }
+.prompt-col-text:focus { outline: none; border-color: var(--primary); }
+pre.prompt-col-text.is-zh { margin: 0; }
+.prompt-modal-note { font-size: 12px; color: var(--muted); }
+@media (max-width: 760px) { .prompt-modal-cols { grid-template-columns: 1fr; } }
+/* 视频缩略 + 预览 */
+.video-thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #f4f2ee; display: grid; place-items: center; cursor: pointer; }
+.video-thumb video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.confirm-preview-overlay .confirm-preview-video { max-width: min(92vw, 1100px); max-height: 78vh; border-radius: 12px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5); background: #000; }
 
 /* ===== 生成面板 ===== */.gen-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
 .gen-bar select {

@@ -4,7 +4,7 @@
   // 剧情导演台（参考桶老师 H3 导演台布局）：
   // 顶栏 = 项目下拉 + 刷新/删除；其下 = 01/02/03 阶段 tab（大卡）；右侧/下方 = 所选阶段功能面板。
   // 阶段：01 剧本创作（导入小说 + 小说转剧本 + 剧本渲染） 02 资产提炼与出图（视觉设定 + 生图提示词）
-  // 03 分镜制作（剧本转分镜 + H3 工作台）。生成复用画布文本 API 配置与 SKILL 骨架（story-gen.js），
+  // 03 分镜制作与出片（剧本转分镜 + H3 工作台）。生成复用画布文本 API 配置与 SKILL 骨架（story-gen.js），
   // 结果先进预览、确认「保存到本集」才写盘——等价 skills 确认卡门禁（视觉资产/图片提示词/H3 三 skill 有硬门禁，剧本 skill 没有，01 卡不提示）。
   // 一个授权目录 = 一部剧（方案①），文件约定不变。失败一律中文报错，不静默、不放假数据。
 
@@ -12,6 +12,7 @@
   const RENDER = window.__MS_STORY_RENDER__;
   const GEN = window.__MS_STORY_GEN__;
   const IMG = window.__MS_STORY_IMG__; // 出图层（story-img.js）：imageConfig / generateImage / resultToBlob
+  const VID = window.__MS_STORY_VIDEO__; // 出片层（story-video.js）：generateVideo / comfyVideoWorkflows / generateVideoComfy
 
   const body = document.getElementById("storyBody");
   const topTitle = document.getElementById("topTitle");
@@ -23,7 +24,7 @@
   const PHASES = [
     { id: "script", num: "01", label: "剧本创作与规范", desc: "导入原文 · 小说转剧本" },
     { id: "assets", num: "02", label: "资产提炼与出图", desc: "视觉设定 · 生图提示词" },
-    { id: "board", num: "03", label: "分镜制作", desc: "H3 分镜工作台" },
+    { id: "board", num: "03", label: "分镜制作与出片", desc: "H3 分镜工作台" },
   ];
 
   // 单次输出上限默认值：网关不传 max_tokens 时常见只给 1~4K，整集剧本必被截断。
@@ -213,10 +214,15 @@
       { name: "资产生图提示词.md", render: "prompts", label: "生图提示词" },
       { name: "资产确认台", render: "confirm", label: "资产确认台" }, // 非文件 tab：出图 + 采用，数据源是 资产生图提示词.md 的 IMG 条目（name 仅作 tab 标识，非磁盘文件）
     ],
-    board: [{ name: "H3分镜.md", render: "h3", label: "H3 分镜工作台" }],
+    board: [
+      { name: "H3分镜.md", render: "h3", label: "H3 分镜工作台" },
+      { name: "出片", render: "video", label: "出片" }, // 非文件 tab：把每个 H3-UNIT 出成视频，数据源是 H3分镜.md 的单元
+    ],
   };
 
   const EP_FILE_NAMES = ["原文.md", "剧本.md", "视觉设定.md", "资产生图提示词.md", "H3分镜.md"];
+  // 非文件 tab（数据源是别的文件、或纯派生）：不打「· 缺」、不走文件读取路径。confirm=02 资产确认台，video=03 出片。
+  const isNonFileView = (render) => render === "confirm" || render === "video";
   // 「追加·剧本」档的「不读输入」哨兵值：选它＝不按剧本逐场推，纯按本段灵感/图片写全新单元。
   const FREE_INPUT = "__free__";
 
@@ -1770,13 +1776,17 @@
       tabs.querySelectorAll(".file-tab").forEach((tab) => {
         const def = (PHASE_VIEWS[state.phase] || []).find((v) => v.name === tab.dataset.viewName);
         if (!def) return;
-        // 确认台是非文件 tab，不打「缺」（与 viewSection 建 tab 时同口径）。
-        const exists = def.render === "confirm" ? true : ep?.files.has(def.name);
+        // 非文件 tab（确认台/出片）不打「缺」（与 viewSection 建 tab 时同口径）。
+        const exists = isNonFileView(def.render) ? true : ep?.files.has(def.name);
         tab.innerHTML = escapeHtml(def.label) + (exists ? "" : ' <span class="missing">· 缺</span>');
       });
     }
     const host = document.querySelector(".view-host");
     if (host && state.phase === "assets" && (state.activeView === "资产生图提示词.md" || state.activeView === "资产确认台")) {
+      loadView(host);
+    }
+    // 出片落盘后重读当前集（采用状态从文件系统派生，重渲即最新）。
+    if (host && state.phase === "board" && state.activeView === "出片") {
       loadView(host);
     }
   }
@@ -1796,9 +1806,8 @@
     if (views.length > 1) {
       const tabs = el("div", "view-tabs");
       views.forEach((v) => {
-        // 确认台是非文件 tab（render="confirm"），不做「缺」标记；其余按文件是否存在打「缺」。
-        const isConfirm = v.render === "confirm";
-        const exists = isConfirm ? true : currentEpisode().files.has(v.name);
+        // 非文件 tab（确认台/出片）不做「缺」标记；其余按文件是否存在打「缺」。
+        const exists = isNonFileView(v.render) ? true : currentEpisode().files.has(v.name);
         const tab = el("button", "file-tab" + (v.name === state.activeView ? " is-active" : ""));
         tab.type = "button";
         tab.dataset.viewName = v.name;
@@ -1843,6 +1852,28 @@
       return;
     }
 
+    // 出片：非文件 tab，数据源是本集 H3分镜.md 的单元；H3分镜.md 没就绪时先提示去分镜。
+    if (def.render === "video") {
+      if (!ep) {
+        host.replaceChildren(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。"));
+        return;
+      }
+      if (!ep.files.has("H3分镜.md")) {
+        host.replaceChildren(el("div", "file-note", "<strong>本集还没有 H3分镜.md</strong>「剧本转分镜」卡生成 H3 单元后，这里就能逐单元出片。"));
+        return;
+      }
+      host.replaceChildren(el("div", "file-note", "正在读取 H3分镜.md 单元…"));
+      let data;
+      try {
+        data = await FS.readText(state.token, `剧集/${ep.name}/H3分镜.md`);
+      } catch (error) {
+        host.replaceChildren(el("div", "file-note", `<strong>读取失败</strong>${escapeHtml(error.message || error)}`));
+        return;
+      }
+      await renderVideoConfirm(host, data.text);
+      return;
+    }
+
     host.replaceChildren(el("div", "file-note", "正在读取 " + escapeHtml(def.name) + "…"));
     if (!ep?.files.has(def.name)) {
       host.replaceChildren(
@@ -1879,7 +1910,7 @@
 
   function missingHint(kind) {
     if (kind === "screenplay") return "在上方「小说转剧本」生成，确认后可保存到本集。";
-    if (kind === "h3") return "在「分镜制作」跑「剧本转分镜」，产出后自动按 H3-UNIT 渲染。";
+    if (kind === "h3") return "在「分镜制作与出片」跑「剧本转分镜」，产出后自动按 H3-UNIT 渲染。";
     if (kind === "visual") return "在「资产提炼与出图」跑「资产提取」，产出后按人物/场景/道具分组显示。";
     if (kind === "prompts") return "「资产提炼与出图」用「资产生图提示词」卡跑一次（输入选 视觉设定.md，规格下拉选完直接生成），产出 IMG 项与可复制正文。";
     return "把文件放进本集目录后点上方刷新。";
@@ -2288,6 +2319,17 @@
     try { localStorage.setItem(CONFIRM_API_KEY, JSON.stringify({ transitId: confirmApiTransit, model: confirmApiModel })); } catch (_) {}
   }
 
+  // 手动添加的自定义卡片（不走 IMG- 条目，纯本地图资产）。键 = token:ep。
+  const MANU_ASSETS_KEY_PREFIX = "manshiguang:story:manual-assets";
+  function manuAssetsKey(token, epName) { return `${MANU_ASSETS_KEY_PREFIX}:${token}:${epName}`; }
+  function loadManualAssets(epName) {
+    try { return JSON.parse(localStorage.getItem(manuAssetsKey(state.token, epName)) || "[]") || []; }
+    catch (_) { return []; }
+  }
+  function saveManualAssets(epName, arr) {
+    try { localStorage.setItem(manuAssetsKey(state.token, epName), JSON.stringify(arr)); } catch (_) {}
+  }
+
   // 当前后端就绪？（api 看图片 API 配置；comfy 看 ComfyUI 配置 + 已勾选工作流）
   function confirmBackendReady() {
     if (confirmBackend === "comfy") return IMG.comfyReady();
@@ -2384,8 +2426,29 @@
     const parsed = RENDER.parseAssetPrompts(text);
     const seen = new Set();
     const items = parsed.items.filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)));
+    // Merge in user-created manual cards (they use a different storage key).
+    const manu = loadManualAssets(ep.name);
+    manu.forEach((m) => {
+      if (!items.some((i) => i.id === m.id)) {
+        items.push({ id: m.id, name: m.name || "", tag: m.tag || "", isManual: true, body: "" });
+      }
+    });
     if (!items.length) {
-      host.replaceChildren(el("div", "file-note", "<strong>没解析出 IMG- 条目</strong>先用「生图提示词」卡生成 资产生图提示词.md。"));
+      // 空态也要能手动建卡：提示 + 常驻「＋ 新增卡片」按钮。
+      const empty = el("div", "confirm-empty-manual");
+      empty.appendChild(el("div", "file-note",
+        "<strong>还没有 IMG- 条目</strong>" +
+        "先用「生图提示词」卡生成 <b>资产生图提示词.md</b>，或点下方按钮手动新增卡片。"
+      ));
+      const emptyAdd = el("button", "btn-primary confirm-add-manu", "＋ 新增卡片");
+      emptyAdd.type = "button";
+      emptyAdd.title = "手动新增一张资产确认卡，可指定 ID/名称/类型标签，上传本地图后采用";
+      emptyAdd.addEventListener("click", () => {
+        if (!state.token) { toast("先选择一个项目", true); return; }
+        openManuDialog(ep.name);
+      });
+      empty.appendChild(emptyAdd);
+      host.replaceChildren(empty);
       return;
     }
 
@@ -2523,6 +2586,94 @@
     actions.appendChild(selectNone);
     actions.appendChild(abortBtn); // 生成中才显形，靠右（CSS margin-left:auto）
     batch.appendChild(actions);
+
+    // 「新增自定义卡片」按钮：手填 ID/名/标签，上传本地图直接采用。标签用于区分类型（视觉/道具/场等）。
+    const addManuBtn = el("button", "btn-ghost confirm-add-manu", "＋ 新增卡片");
+    addManuBtn.type = "button";
+    addManuBtn.title = "手动新增一张资产确认卡，可指定 ID/名称/类型标签，上传本地图后采用";
+    batch.appendChild(addManuBtn);
+
+    addManuBtn.addEventListener("click", () => {
+      if (!state.token) { toast("先选择一个项目", true); return; }
+      const curEp = currentEpisode();
+      if (!curEp) { toast("还没有剧集，请先导入小说", true); return; }
+      openManuDialog(curEp.name);
+    });
+
+    // 弹「新增卡片」对话框；modalHost 由调用方持有并 removeChild。
+    function openManuDialog(epName) {
+      // 清掉旧 modal（重入安全）。
+      document.querySelectorAll(".confirm-manu-modal").forEach((m) => m.remove());
+      const overlay = el("div", "confirm-manu-modal");
+      const box = el("div", "confirm-manu-box");
+      box.innerHTML = "<strong style='display:block;margin:0 0 14px;font-size:15px;'>新增自定义资产卡</strong>";
+      const field = (label, cls) => {
+        const row = el("div", "confirm-manu-row");
+        row.appendChild(el("label", "confirm-manu-label", label));
+        const inp = el("input", "confirm-manu-input " + cls);
+        inp.type = "text"; inp.autocomplete = "off";
+        row.appendChild(inp);
+        return { row, inp };
+      };
+      const idF = field("ID（必填，例：MANUAL-A1）", "confirm-manu-id");
+      const nameF = field("名称", "confirm-manu-name");
+      const tagF = field("类型标签（可选）", "confirm-manu-tag");
+      const idInp = idF.inp;
+      const nameInp = nameF.inp;
+      const tagInp = tagF.inp;
+      tagInp.placeholder = "例：人物 / 场景 / 道具（仅作标记，不改存储格式）";
+      const fileInp = document.createElement("input");
+      fileInp.type = "file"; fileInp.accept = "image/*"; fileInp.style.display = "none";
+      const chooseBtn = el("button", "btn-ghost confirm-manu-choose", "选择图片文件");
+      chooseBtn.type = "button";
+      const chosenLabel = el("span", "confirm-manu-chosen", "未选图片（不选仅建空卡）");
+      chooseBtn.addEventListener("click", () => fileInp.click());
+      const onFileChange = () => {
+        const f = fileInp.files?.[0];
+        chosenLabel.textContent = f ? f.name : "未选图片（不选仅建空卡）";
+      };
+      fileInp.addEventListener("change", onFileChange);
+      const actionsRow = el("div", "confirm-manu-actions");
+      const saveBtn = el("button", "btn-primary confirm-manu-save", "保存");
+      saveBtn.type = "button";
+      const cancelBtn = el("button", "btn-ghost confirm-manu-cancel", "取消");
+      cancelBtn.type = "button";
+      actionsRow.append(saveBtn, cancelBtn);
+      const fileRow = el("div", "confirm-manu-file-row");
+      fileRow.append(chooseBtn, chosenLabel);
+      box.append(idF.row, nameF.row, tagF.row, fileRow, actionsRow);
+      overlay.appendChild(box);
+      document.body.appendChild(overlay);
+      idInp.focus();
+      // 点遮罩 / Esc / 关闭按钮 收框。
+      const close = () => {
+        overlay.remove();
+        fileInp.removeEventListener("change", onFileChange);
+        document.removeEventListener("keydown", onKey);
+      };
+      const onKey = (e) => { if (e.key === "Escape") close(); };
+      overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+      document.addEventListener("keydown", onKey);
+      cancelBtn.addEventListener("click", close);
+      saveBtn.addEventListener("click", async () => {
+        const rawId = idInp.value.trim();
+        if (!rawId) { toast("ID 不能为空", true); idInp.focus(); return; }
+        // 简单清理：只允许 ASCII 字母数字和 -_/ 。
+        const id = rawId.replace(/[^A-Za-z0-9\-_\/]/g, "").slice(0, 40);
+        if (!id) { toast("ID 含非法字符（仅允许 A-Z a-z 0-9 - _ /）", true); idInp.focus(); return; }
+        const name = nameInp.value.trim().slice(0, 100);
+        const tag = tagInp.value.trim().slice(0, 40);
+        const file = fileInp.files?.[0];
+        try {
+          await writeManualAsset(epName, id, name, tag, file);
+          close();
+          loadView(host); // 重渲确认台，新卡出现在末尾。
+        } catch (error) {
+          toast("新建失败：" + (error?.message || error), true);
+        }
+      });
+    }
+
     host.appendChild(batch);
 
     // 列 ComfyUI 在设置里「勾选」的、且是**出图**的工作流（末端是 SaveImage/PreviewImage；
@@ -2627,6 +2778,8 @@
     // 没勾选框（异常）的放行，避免误伤。kind=missing 还要排除已采用的。
     const targets = items.filter((i) => {
       if (!i.body || (kind === "missing" && adopted[i.id])) return false;
+      // 手动卡片不走 AI 生成路径，排除在批量之外。
+      if (i.isManual) return false;
       const card = document.querySelector(`.confirm-card[data-img-id="${CSS.escape(i.id)}"]`);
       const chk = card?.querySelector(".confirm-check");
       return chk ? chk.checked : true;
@@ -2678,7 +2831,7 @@
   // 单卡：占位图 + ID/名 + 状态 + 操作（生成 / 上传并采用 / 编辑）。
   function confirmCard(item, ctx) {
     const { ep, adopted, ratioOf, setGenActive } = ctx;
-    const card = el("div", "confirm-card" + (adopted[item.id] ? " is-adopted" : ""));
+    const card = el("div", "confirm-card" + (item.isManual ? " is-manual" : "") + (adopted[item.id] ? " is-adopted" : ""));
     card.dataset.imgId = item.id;
 
     const imgWrap = el("div", "confirm-img");
@@ -2691,40 +2844,60 @@
 
     const meta = el("div", "confirm-meta");
     // 批量勾选：勾上=参与「生成已勾缺图」，不勾=批量跳过这张。默认给「有正文且没采用」打勾。
-    const check = el("input", "confirm-check");
-    check.type = "checkbox";
-    check.checked = !!item.body && !adopted[item.id];
-    check.title = "勾选=参与批量生成（生成已勾缺图）；不勾就批量跳过这张。单张「生成」按钮不受影响。";
-    meta.appendChild(check);
+    // 手动卡（isManual）不参与批量生成，隐藏复选框。
+    const isManu = !!item.isManual;
+    let check = null;
+    if (!isManu) {
+      check = el("input", "confirm-check");
+      check.type = "checkbox";
+      check.checked = !!item.body && !adopted[item.id];
+      check.title = "勾选=参与批量生成（生成已勾缺图）；不勾就批量跳过这张。单张「生成」按钮不受影响。";
+      meta.appendChild(check);
+    }
     meta.appendChild(el("span", "ai-id", escapeHtml(item.id)));
+    // 类型标签徽章：手动卡恒显「手动」角标（有自定义 tag 则「手动 · tag」），自动卡显示所属类型段标题。
+    if (isManu) {
+      meta.appendChild(el("span", "confirm-tag confirm-tag-manual", escapeHtml(item.tag ? "手动 · " + item.tag : "手动")));
+    } else {
+      const t = classifyAssetItem(item);
+      if (t) meta.appendChild(el("span", "confirm-tag", escapeHtml(t.heading || t.label)));
+    }
     meta.appendChild(el("span", "ai-name", escapeHtml(item.name || "")));
     meta.appendChild(el("span", "confirm-status", adopted[item.id] ? "已采用" : item.body ? "待出图" : "缺正文"));
     card.appendChild(meta);
     // is-unchecked 只在「有正文、没采用、且没勾」时置灰（已采用/缺正文的卡不灰）。
     // let：删掉已生成图后卡片重新可参与批量，skippable 要跟着变。
-    let skippable = !!item.body && !adopted[item.id];
-    check.addEventListener("change", () => { if (skippable) card.classList.toggle("is-unchecked", !check.checked); });
-    if (skippable && !check.checked) card.classList.add("is-unchecked");
+    let skippable = !isManu && !!item.body && !adopted[item.id];
+    if (check) {
+      check.addEventListener("change", () => { if (skippable) card.classList.toggle("is-unchecked", !check.checked); });
+      if (skippable && !check.checked) card.classList.add("is-unchecked");
+    }
 
     const actions = el("div", "confirm-actions");
     const genBtn = el("button", "btn-primary confirm-gen", "生成");
     genBtn.type = "button";
-    if (!item.body) { genBtn.disabled = true; genBtn.textContent = "缺正文"; genBtn.title = "该条没有可复制提示词正文，去「生图提示词」卡补一条"; }
+    if (!isManu && !item.body) { genBtn.disabled = true; genBtn.textContent = "缺正文"; genBtn.title = "该条没有可复制提示词正文，去「生图提示词」卡补一条"; }
+    else if (isManu) { genBtn.style.display = "none"; } // 手动卡：已有图直接采用，不需要再生成
     const upBtn = el("button", "btn-ghost confirm-upload", "上传并采用");
     upBtn.type = "button";
     upBtn.title = "不想让 AI 生成？选一张本地图直接采用为该资产";
     const prevBtn = el("button", "btn-ghost confirm-preview", "预览");
     prevBtn.type = "button";
     prevBtn.title = "看这张大图";
-    const editBtn = el("button", "btn-ghost confirm-edit", "编辑");
-    editBtn.type = "button";
     const delBtn = el("button", "btn-ghost btn-danger confirm-del", "删除");
     delBtn.type = "button";
-    delBtn.title = "删掉本条已生成/采用的图片文件（本集 assets/ 里该 ID 的全部版本），卡片回到「待出图」可重新生成。提示词正文保留，不动 资产生图提示词.md。";
+    delBtn.title = isManu
+      ? "只删图，不删除卡片记录（卡片回到「待出图」可重新上传图）。若要从列表中彻底移除需重新新增。"
+      : "删掉本条已生成/采用的图片文件（本集 assets/ 里该 ID 的全部版本），卡片回到「待出图」可重新生成。提示词正文保留，不动 资产生图提示词.md。";
     actions.appendChild(genBtn);
     actions.appendChild(upBtn);
     actions.appendChild(prevBtn);
-    actions.appendChild(editBtn);
+    let editBtn = null;
+    if (!isManu) {
+      editBtn = el("button", "btn-ghost confirm-edit", "编辑");
+      editBtn.type = "button";
+      actions.appendChild(editBtn);
+    }
     actions.appendChild(delBtn);
     card.appendChild(actions);
     // 点缩略图也可开预览（没图时提示）。
@@ -2755,8 +2928,8 @@
     // 预览：看这张大图（还没图时提示先出图/上传）。
     prevBtn.addEventListener("click", () => previewCardImage(card, item));
 
-    // 编辑：切到「生图提示词」tab 并展开该条。
-    editBtn.addEventListener("click", () => {
+    // 编辑：切到「生图提示词」tab 并展开该条（手动卡无此按钮）。
+    if (editBtn) editBtn.addEventListener("click", () => {
       state.activeView = "资产生图提示词.md";
       renderDesk();
       window.setTimeout(() => {
@@ -2893,8 +3066,703 @@
     return name;
   }
 
-  /* ===== 路由 ===== */
-  backBtn.addEventListener("click", (event) => {
+  /* ===== 03 出片：把每个 H3-UNIT 出成视频（数据源=H3分镜.md 单元） ===== */
+  // 出片走 __MS_STORY_VIDEO__（画布同款视频 API 提交→轮询 + ComfyUI 视频工作流 + CORS 回退 proxy）。
+  // 参考图：从单元「主体映射/参考图」文本自动匹配 02 已生成的 assets/ 图，按 <Picture N> 顺序喂；
+  // 匹配不上的槽位可手动改（从资产选图 / 传本地图）。结果落 剧集/<EP>/videos/，采用状态从文件系统派生。
+  const VIDEOS_DIR = "videos";
+  const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|mkv)$/i;
+  let videoAbort = null;
+
+  const VIDEO_BACKEND_KEY = "manshiguang:story:video-backend";
+  let videoBackend = "api";
+  try { const b = localStorage.getItem(VIDEO_BACKEND_KEY); if (b === "comfy" || b === "api") videoBackend = b; } catch (_) {}
+  function persistVideoBackend() { try { localStorage.setItem(VIDEO_BACKEND_KEY, videoBackend); } catch (_) {} }
+
+  const VIDEO_COMFY_WF_KEY = "manshiguang:story:video-comfy-workflow";
+  let videoComfyWorkflow = "";
+  try { videoComfyWorkflow = localStorage.getItem(VIDEO_COMFY_WF_KEY) || ""; } catch (_) {}
+  function persistVideoComfyWorkflow(p) { videoComfyWorkflow = p; try { localStorage.setItem(VIDEO_COMFY_WF_KEY, p); } catch (_) {} }
+
+  const VIDEO_API_KEY = "manshiguang:story:video-api"; // { transitId, model }
+  let videoApiTransit = "";
+  let videoApiModel = "";
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIDEO_API_KEY) || "{}");
+    videoApiTransit = String(saved.transitId || "");
+    videoApiModel = String(saved.model || "");
+  } catch (_) {}
+  function persistVideoApi() {
+    try { localStorage.setItem(VIDEO_API_KEY, JSON.stringify({ transitId: videoApiTransit, model: videoApiModel })); } catch (_) {}
+  }
+
+  const VIDEO_RES_KEY = "manshiguang:story:video-resolution";
+  let videoResolution = "720P";
+  try { const r = localStorage.getItem(VIDEO_RES_KEY); if (r === "720P" || r === "1080P") videoResolution = r; } catch (_) {}
+  function persistVideoResolution() { try { localStorage.setItem(VIDEO_RES_KEY, videoResolution); } catch (_) {} }
+
+  function videoBackendReady() {
+    if (videoBackend === "comfy") return VID.comfyReady();
+    return VID.resolveVideoConfig(videoApiTransit || "", "").ready;
+  }
+
+  // 单元 → 喂给视频接口的参考图（dataURL 给 API、Blob 给 ComfyUI 上传），按模式截断。
+  // reference≤3 / first_last_frame=2 / first_frame=1 / base=0（纯文生不喂图）。
+  function buildUnitImages(unit, slots) {
+    const mode = String(unit.meta?.["模式"] || "reference").toLowerCase();
+    const cap = mode === "base" ? 0 : mode === "first_frame" ? 1 : mode === "first_last_frame" ? 2 : 3;
+    const list = (slots || []).filter((s) => s.dataUrl).slice().sort((a, b) => a.order - b.order).slice(0, cap);
+    return { dataUrls: list.map((s) => s.dataUrl), blobs: list.map((s) => s.blob).filter(Boolean) };
+  }
+
+  function clampDuration(metaVal) {
+    const n = parseInt(String(metaVal || "").replace(/[^\d]/g, ""), 10);
+    if (!Number.isFinite(n)) return undefined;
+    return Math.max(4, Math.min(15, n));
+  }
+
+  // 出一段视频 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
+  async function generateOneVideo(unit, slots, signal) {
+    const { dataUrls, blobs } = buildUnitImages(unit, slots);
+    const prompt = unit.prompt;
+    if (videoBackend === "comfy") {
+      if (!videoComfyWorkflow) throw new Error("ComfyUI 没选视频工作流，请到顶部「ComfyUI 工作流」下拉选一个。");
+      const result = await VID.generateVideoComfy({ prompt, images: blobs, workflowPath: videoComfyWorkflow, signal });
+      return await VID.resultToBlob(result, signal);
+    }
+    const result = await VID.generateVideo({
+      prompt, images: dataUrls, duration: clampDuration(unit.meta?.["时长"]),
+      aspectRatio: "16:9", resolution: videoResolution,
+      profileId: videoApiTransit || undefined, model: videoApiModel || undefined, signal,
+    });
+    return await VID.resultToBlob(result, signal);
+  }
+
+  /* ---- 采用状态：文件系统为准（镜像 assets 那套，目录 videos/、扩展名 mp4/webm/mov…） ---- */
+  async function listUnitVideos(epName, unitId) {
+    let files = [];
+    try { files = (await FS.listDir(state.token, `剧集/${epName}/${VIDEOS_DIR}`)).files.map((f) => f.name); } catch (_) { return []; }
+    return files.filter((n) => new RegExp(`^${escapeRegExp(unitId)}(-\\d+)?${VIDEO_EXT_RE.source}$`, "i").test(n));
+  }
+  async function latestAdoptedVideo(epName, unitId) {
+    const names = await listUnitVideos(epName, unitId);
+    if (!names.length) return "";
+    names.sort((a, b) => {
+      const na = /-(\d+)\./.exec(a) ? Number(/-(\d+)\./.exec(a)[1]) : 1;
+      const nb = /-(\d+)\./.exec(b) ? Number(/-(\d+)\./.exec(b)[1]) : 1;
+      return na - nb;
+    });
+    return names[names.length - 1];
+  }
+  async function removeUnitVideos(epName, unitId) {
+    const names = await listUnitVideos(epName, unitId);
+    for (const n of names) await FS.removeFile(state.token, `剧集/${epName}/${VIDEOS_DIR}/${n}`);
+    return names.length;
+  }
+  async function nextVideoName(epName, unitId, mime) {
+    const ext = /webm/i.test(String(mime || "")) ? "webm" : /quicktime|mov/i.test(String(mime || "")) ? "mov" : "mp4";
+    const files = await listUnitVideos(epName, unitId);
+    let n = 2;
+    while (files.includes(`${unitId}-${n}.${ext}`)) n++;
+    return files.length ? `${unitId}-${n}.${ext}` : `${unitId}.${ext}`;
+  }
+  async function saveVideoBlob(ep, unitId, blob, mime) {
+    const name = await nextVideoName(ep.name, unitId, mime);
+    await FS.writeBinary(state.token, `剧集/${ep.name}/${VIDEOS_DIR}/${name}`, blob, mime || "video/mp4");
+    return name;
+  }
+
+  /* ---- 参考图自动解析 ---- */
+  function normalizeName(value) {
+    return String(value || "").replace(/[\s「」『』“”"'··（）()【】\[\]:：=<>]/g, "").toLowerCase();
+  }
+  // 从「主体映射」抽 <Picture N> = <角色名>；再退到「参考图」行的《名》/IMG- token。
+  function parsePictureSlots(unit) {
+    const mapping = String(unit.meta?.["主体映射"] || "");
+    const slots = [];
+    // 真实格式：`<Subject 1> = 母亲 = <Picture 1> = S1`（数字后有闭合 >，故 \s*>\s* 再吃 =）。
+    const re = /<Subject\s*\d+\s*>\s*[=＝]\s*([^=<>；;]+?)\s*[=＝]\s*<Picture\s*(\d+)\s*>/g;
+    let m;
+    while ((m = re.exec(mapping))) {
+      slots.push({ picture: Number(m[2]), charName: m[1].trim(), imgToken: "" });
+    }
+    if (!slots.length) {
+      // 退到「参考图」行：`顺序：N` 可能在独立 `（顺序：N）` 里，也可能混在 `（图4；顺序：N；用途…）` 里，
+      // 故只认 `顺序：N` 本体，再往后 120 字窗口里找《名》或 IMG- token。
+      const ref = String(unit.meta?.["参考图"] || "");
+      const orderRe = /顺序：\s*(\d+)/g;
+      let r;
+      while ((r = orderRe.exec(ref))) {
+        const window = ref.slice(r.index, r.index + 120);
+        const img = /IMG-[A-Z0-9-]+/i.exec(window);
+        const cn = /《([^》]+)》/.exec(window);
+        slots.push({ picture: Number(r[1]), charName: cn ? cn[1].trim() : "", imgToken: img ? img[0].toUpperCase() : "" });
+      }
+    }
+    slots.sort((a, b) => a.picture - b.picture);
+    return slots;
+  }
+  function matchAsset(charName, imgToken, assetItems) {
+    if (imgToken) {
+      const hit = assetItems.find((a) => String(a.id).toUpperCase() === imgToken);
+      if (hit) return hit;
+    }
+    const want = normalizeName(charName);
+    if (!want) return null;
+    // 精确名 → 包含（角色名是资产名的一部分，如「母亲」⊂「母亲家居服四视图」）。
+    const exact = assetItems.filter((a) => normalizeName(a.name) === want);
+    const contains = assetItems.filter((a) => {
+      const n = normalizeName(a.name);
+      return n.includes(want) || want.includes(n);
+    });
+    const pool = exact.length ? exact : contains;
+    if (!pool.length) return null;
+    // 多张同角色（单视图/三视图/四视图/定妆）：优先定妆/四视图（身份锚最全），退其次，再取第一。
+    const rank = (a) => (/定妆|四视图|four|3?view/i.test(String(a.name || "")) ? 0 : 1);
+    return pool.slice().sort((a, b) => rank(a) - rank(b))[0];
+  }
+  // 单个 imgId → 已采用图 → dataURL（供喂接口）+ blob（供 ComfyUI 上传）+ 缩略 objectURL。
+  async function resolveSlotFile(ep, imgId, order, picture, charName) {
+    const fileName = await latestAdopted(ep.name, imgId);
+    if (!fileName) return { order, picture, charName, imgId, fileName: "", dataUrl: "", blob: null, thumbUrl: "", status: "no-adoption" };
+    try {
+      const file = await FS.readBlob(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${fileName}`);
+      const dataUrl = await GEN.downscaleToDataUrl(file, 1024, 0.8);
+      return { order, picture, charName, imgId, fileName, dataUrl, blob: file, thumbUrl: URL.createObjectURL(file), status: "ok" };
+    } catch (error) {
+      return { order, picture, charName, imgId, fileName, dataUrl: "", blob: null, thumbUrl: "", status: "unmatched", error: error?.message || String(error) };
+    }
+  }
+  async function resolveUnitReferences(unit, assetItems, ep) {
+    const parsed = parsePictureSlots(unit);
+    const out = [];
+    for (const p of parsed) {
+      const asset = matchAsset(p.charName, p.imgToken, assetItems);
+      if (!asset) { out.push({ order: out.length + 1, picture: p.picture, charName: p.charName, imgId: "", fileName: "", dataUrl: "", blob: null, thumbUrl: "", status: "unmatched" }); continue; }
+      out.push(await resolveSlotFile(ep, asset.id, out.length + 1, p.picture, p.charName || asset.name));
+    }
+    return out;
+  }
+
+  /* ---- 出片确认台 ---- */
+  async function renderVideoConfirm(host, text) {
+    host.replaceChildren(el("div", "confirm-loading", "正在整理分镜单元…"));
+    const ep = currentEpisode();
+    if (!ep) { host.replaceChildren(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。")); return; }
+    const parsed = RENDER.parseH3(text);
+    const seen = new Set();
+    const units = parsed.units.filter((u) => (seen.has(u.id) ? false : (seen.add(u.id), true)));
+    if (!units.length) {
+      host.replaceChildren(el("div", "file-note", "<strong>没解析出 H3-UNIT 单元</strong>先用「剧本转分镜」生成 H3分镜.md。"));
+      return;
+    }
+    let assetItems = [];
+    try {
+      const md = await FS.readText(state.token, `剧集/${ep.name}/资产生图提示词.md`);
+      assetItems = RENDER.parseAssetPrompts(md.text).items;
+    } catch (_) { assetItems = []; }
+
+    const refsByUnit = {};
+    const adoptedVideo = {};
+    await Promise.all(units.map(async (u) => {
+      refsByUnit[u.id] = await resolveUnitReferences(u, assetItems, ep);
+      adoptedVideo[u.id] = await latestAdoptedVideo(ep.name, u.id);
+    }));
+
+    host.replaceChildren();
+    const doneCount = units.filter((u) => adoptedVideo[u.id]).length;
+    const statBar = el("div", "sp-stats");
+    statBar.innerHTML =
+      `<span class="sp-stat"><b>${units.length}</b>分镜单元</span>` +
+      `<span class="sp-stat"><b>${doneCount}</b>已出片</span>` +
+      `<span class="sp-stat${doneCount < units.length ? " is-warn" : ""}"><b>${units.length - doneCount}</b>待出片</span>`;
+    host.appendChild(statBar);
+
+    const abortBtn = el("button", "btn-ghost btn-danger confirm-abort", "停止出片");
+    abortBtn.type = "button";
+    abortBtn.hidden = true;
+    abortBtn.title = "中止当前出片：停掉批量队列，同时中止所有正在单独出片的卡；已出并采用的视频不回收。没有出片在跑时本按钮隐藏。";
+    abortBtn.addEventListener("click", () => {
+      if (videoAbort) videoAbort.abort();
+      document.querySelectorAll(".video-card").forEach((c) => c._genAbort?.abort?.());
+    });
+    let genCount = 0;
+    const setVideoActive = (on) => { genCount = Math.max(0, genCount + (on ? 1 : -1)); abortBtn.hidden = genCount === 0; };
+
+    // 批量栏：出片后端切换 + ComfyUI 视频工作流 / 视频 API 中转+模型+分辨率 + 生成已勾缺片 / 全勾 / 全不勾 / 停止。
+    const batch = el("div", "confirm-batch");
+    const backRow = el("div", "confirm-backrow");
+    backRow.appendChild(el("span", "task-label", "出片后端"));
+    const apiBtn = el("button", "btn-ghost confirm-back" + (videoBackend === "api" ? " is-active" : ""), "视频 API");
+    apiBtn.type = "button";
+    const comfyBtn = el("button", "btn-ghost confirm-back" + (videoBackend === "comfy" ? " is-active" : ""), "ComfyUI");
+    comfyBtn.type = "button";
+    backRow.append(apiBtn, comfyBtn);
+    batch.appendChild(backRow);
+
+    const wfRow = el("div", "confirm-wfrow" + (videoBackend === "comfy" ? "" : " is-hidden"));
+    wfRow.appendChild(el("span", "task-label", "ComfyUI 工作流"));
+    const wfCombo = comboSelect([]);
+    wfRow.appendChild(wfCombo.el);
+    const wfNote = el("span", "task-hint confirm-wf-note", "");
+    wfRow.appendChild(wfNote);
+    batch.appendChild(wfRow);
+
+    const apiRow = el("div", "confirm-apirow" + (videoBackend === "api" ? "" : " is-hidden"));
+    apiRow.appendChild(el("span", "task-label", "视频 API"));
+    const transitCombo = comboSelect([]);
+    const modelCombo = comboSelect([]);
+    apiRow.appendChild(transitCombo.el);
+    apiRow.appendChild(el("span", "task-label", "模型"));
+    apiRow.appendChild(modelCombo.el);
+    apiRow.appendChild(el("span", "task-label", "分辨率"));
+    const res720 = el("button", "btn-ghost confirm-back" + (videoResolution === "720P" ? " is-active" : ""), "720P");
+    res720.type = "button";
+    const res1080 = el("button", "btn-ghost confirm-back" + (videoResolution === "1080P" ? " is-active" : ""), "1080P");
+    res1080.type = "button";
+    apiRow.append(res720, res1080);
+    batch.appendChild(apiRow);
+
+    const all = el("button", "btn-primary confirm-all", "生成已勾缺片");
+    all.type = "button";
+    all.title = "只出下方打勾、且还没出片的单元；不想出哪段就叉掉那张的勾。";
+    const selectAll = el("button", "btn-ghost confirm-check-all", "全勾");
+    selectAll.type = "button";
+    const selectNone = el("button", "btn-ghost confirm-check-none", "全不勾");
+    selectNone.type = "button";
+    const actions = el("div", "confirm-actions-row");
+    actions.append(all, selectAll, selectNone, abortBtn);
+    batch.appendChild(actions);
+    host.appendChild(batch);
+
+    function loadVideoTransits() {
+      const transits = VID.videoTransits();
+      if (!transits.length) { transitCombo.setOptions([]); modelCombo.setOptions([]); modelCombo.disabled = true; return; }
+      const active = transits.find((t) => t.active);
+      videoApiTransit = transits.some((t) => t.id === videoApiTransit) ? videoApiTransit : (active ? active.id : transits[0].id);
+      transitCombo.setOptions(transits.map((t) => ({ value: t.id, label: t.label + (t.active ? "（启用中）" : "") })));
+      transitCombo.value = videoApiTransit;
+      const fillModels = (id) => {
+        const t = transits.find((x) => x.id === id);
+        const list = (t?.models) || [];
+        modelCombo.setOptions(list.length ? list.map((m) => ({ value: m, label: m })) : [{ value: "", label: "（该中转没勾选视频模型）" }]);
+        modelCombo.disabled = !list.length;
+        videoApiModel = list.includes(videoApiModel) ? videoApiModel : (VID.transitDefaultModel(id) || list[0] || "");
+        if (modelCombo.hasOption(videoApiModel)) modelCombo.value = videoApiModel;
+        persistVideoApi();
+      };
+      transitCombo.onChange(fillModels);
+      modelCombo.onChange((m) => { videoApiModel = m; persistVideoApi(); });
+      fillModels(videoApiTransit);
+      apiRow._loaded = true;
+    }
+    let comfyLoaded = false;
+    async function loadComfyWorkflows() {
+      if (comfyLoaded) return;
+      comfyLoaded = true;
+      const cfg = VID.comfyConfig();
+      if (!cfg.ready || !cfg.profile) { wfNote.textContent = (cfg.missing && cfg.missing[0]) || "ComfyUI 未配置"; return; }
+      wfNote.textContent = "正在筛选出视频工作流…";
+      try {
+        const list = await VID.comfyVideoWorkflows(cfg.profile);
+        wfCombo.setOptions(list.map((w) => ({ value: w.path, label: w.name })));
+        wfCombo.onChange((p) => persistVideoComfyWorkflow(p));
+        const picked = list.some((w) => w.path === videoComfyWorkflow) ? videoComfyWorkflow : (list[0]?.path || "");
+        videoComfyWorkflow = picked;
+        if (picked) wfCombo.value = picked;
+        persistVideoComfyWorkflow(picked);
+        wfNote.textContent = list.length ? `已勾选的里出视频 ${list.length} 个` : "勾选的里没识别出视频工作流（末端没接 SaveVideo/VHS_VideoCombine）";
+      } catch (error) { wfNote.textContent = "筛视频工作流失败：" + (error?.message || error); }
+    }
+    apiBtn.addEventListener("click", () => {
+      videoBackend = "api"; persistVideoBackend();
+      apiBtn.classList.add("is-active"); comfyBtn.classList.remove("is-active");
+      wfRow.classList.add("is-hidden"); apiRow.classList.remove("is-hidden");
+      if (!apiRow._loaded) loadVideoTransits();
+    });
+    comfyBtn.addEventListener("click", () => {
+      videoBackend = "comfy"; persistVideoBackend();
+      comfyBtn.classList.add("is-active"); apiBtn.classList.remove("is-active");
+      apiRow.classList.add("is-hidden"); wfRow.classList.remove("is-hidden");
+      loadComfyWorkflows();
+    });
+    res720.addEventListener("click", () => { videoResolution = "720P"; persistVideoResolution(); res720.classList.add("is-active"); res1080.classList.remove("is-active"); });
+    res1080.addEventListener("click", () => { videoResolution = "1080P"; persistVideoResolution(); res1080.classList.add("is-active"); res720.classList.remove("is-active"); });
+    if (videoBackend === "comfy") { try { loadComfyWorkflows(); } catch (e) { wfNote.textContent = "读工作流失败：" + (e?.message || e); } }
+    else { try { loadVideoTransits(); } catch (e) { toast("读视频 API 中转失败：" + (e?.message || e), true); } }
+
+    const grid = el("div", "confirm-grid");
+    units.forEach((u) => grid.appendChild(videoCard(u, { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive })));
+    host.appendChild(grid);
+
+    // 回显已出片视频。
+    units.forEach(async (u) => {
+      const file = adoptedVideo[u.id];
+      if (!file) return;
+      try {
+        const blob = await FS.readBlob(state.token, `剧集/${ep.name}/${VIDEOS_DIR}/${file}`);
+        const card = grid.querySelector(`.video-card[data-unit-id="${CSS.escape(u.id)}"]`);
+        if (card) adoptIntoVideoCard(card, ep, file);
+      } catch (_) { /* 读不到不回显 */ }
+    });
+
+    const toggleAll = (on) => {
+      let n = 0;
+      host.querySelectorAll(".video-card").forEach((card) => {
+        const chk = card.querySelector(".video-check");
+        if (!chk) return;
+        chk.checked = on;
+        if (!card.classList.contains("is-adopted")) card.classList.toggle("is-unchecked", !on);
+        n++;
+      });
+      toast(on ? `已全部勾选（${n} 段）` : `已全部取消勾选（${n} 段）`);
+    };
+    selectAll.addEventListener("click", () => toggleAll(true));
+    selectNone.addEventListener("click", () => toggleAll(false));
+    all.addEventListener("click", () => runVideoBatch(units, ep, refsByUnit, adoptedVideo, setVideoActive));
+  }
+
+  async function runVideoBatch(units, ep, refsByUnit, adoptedVideo, setVideoActive) {
+    if (!videoBackendReady()) {
+      toast(videoBackend === "comfy" ? "ComfyUI 未就绪（缺已勾选的视频工作流），切「视频 API」或先去 ComfyUI 设置" : "视频 API 未就绪，先去「设置 · 视频API来源设置」", true);
+      return;
+    }
+    const targets = units.filter((u) => {
+      if (!u.prompt || adoptedVideo[u.id]) return false;
+      const card = document.querySelector(`.video-card[data-unit-id="${CSS.escape(u.id)}"]`);
+      const chk = card?.querySelector(".video-check");
+      return chk ? chk.checked : true;
+    });
+    if (!targets.length) { toast("没有勾选要出片的单元（在卡上打勾）"); return; }
+    videoAbort = new AbortController();
+    setVideoActive(true);
+    let ok = 0; let fail = 0;
+    for (const unit of targets) {
+      if (videoAbort.signal.aborted) break;
+      const card = document.querySelector(`.video-card[data-unit-id="${CSS.escape(unit.id)}"]`);
+      const genBtn = card?.querySelector(".video-gen");
+      const setStatus = (txt, cls) => {
+        if (!card) return;
+        const s = card.querySelector(".confirm-status");
+        if (s) s.textContent = txt;
+        card.classList.remove("is-adopted", "is-generating", "is-failed");
+        if (cls) card.classList.add(cls);
+      };
+      if (genBtn) genBtn.disabled = true;
+      setStatus("出片中…", "is-generating");
+      try {
+        const blob = await generateOneVideo(unit, refsByUnit[unit.id], videoAbort.signal);
+        const name = await saveVideoBlob(ep, unit.id, blob, blob.type || "video/mp4");
+        adoptedVideo[unit.id] = name;
+        card.classList.remove("is-generating");
+        card.classList.add("is-adopted");
+        setStatus("已出片", "is-adopted");
+        adoptIntoVideoCard(card, ep, name);
+        ok += 1;
+      } catch (error) {
+        card?.classList.remove("is-generating");
+        const stopped = String(error?.message || "").startsWith("已停止");
+        if (!stopped) { card?.classList.add("is-failed"); setStatus("出片失败", "is-failed"); fail += 1; }
+        if (stopped) break;
+      } finally {
+        if (genBtn) genBtn.disabled = false;
+      }
+    }
+    setVideoActive(false);
+    videoAbort = null;
+    toast(`已出片 ${ok} 段${fail ? `，${fail} 失败` : ""}`);
+  }
+
+  // 单卡：单元信息 + 参考图槽（可手动改）+ 提示词折叠 + 视频缩略 + 操作。
+  function videoCard(unit, ctx) {
+    const { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive } = ctx;
+    const slots = refsByUnit[unit.id] || [];
+    const card = el("div", "video-card" + (adoptedVideo[unit.id] ? " is-adopted" : ""));
+    card.dataset.unitId = unit.id;
+
+    const head = el("div", "video-head");
+    const check = el("input", "video-check");
+    check.type = "checkbox";
+    check.checked = !!unit.prompt && !adoptedVideo[unit.id];
+    check.title = "勾选=参与批量出片（生成已勾缺片）；不勾就批量跳过这段。单张「出片」按钮不受影响。";
+    head.appendChild(check);
+    head.appendChild(el("span", "ai-id", escapeHtml(unit.id)));
+    if (unit.title) head.appendChild(el("span", "ai-name", escapeHtml(unit.title)));
+    head.appendChild(el("span", "video-tag", escapeHtml(String(unit.meta?.["模式"] || "reference"))));
+    const dur = String(unit.meta?.["时长"] || "").trim();
+    if (dur) head.appendChild(el("span", "video-tag", escapeHtml(dur)));
+    head.appendChild(el("span", "confirm-status", adoptedVideo[unit.id] ? "已出片" : unit.prompt ? "待出片" : "缺正文"));
+    card.appendChild(head);
+    let skippable = !!unit.prompt && !adoptedVideo[unit.id];
+    check.addEventListener("change", () => { if (skippable) card.classList.toggle("is-unchecked", !check.checked); });
+    if (skippable && !check.checked) card.classList.add("is-unchecked");
+
+    const refsZone = el("div", "video-refs");
+    card.appendChild(refsZone);
+    function renderRefs() {
+      refsZone.replaceChildren();
+      const mode = String(unit.meta?.["模式"] || "reference").toLowerCase();
+      if (mode === "base") { refsZone.appendChild(el("span", "video-refs-hint", "纯文生视频（模式 base）：不喂参考图。")); return; }
+      (refsByUnit[unit.id] || []).forEach((slot, i) => {
+        const chip = el("div", "video-ref-chip is-" + slot.status);
+        chip.title = `Picture ${slot.picture}${slot.charName ? " · " + slot.charName : ""}${slot.imgId ? "（" + slot.imgId + "）" : ""}｜${slot.status}`;
+        if (slot.thumbUrl) { const im = el("img", "video-ref-thumb"); im.src = slot.thumbUrl; chip.appendChild(im); }
+        else chip.appendChild(el("span", "video-ref-ph", slot.status === "unmatched" ? "未匹配" : slot.status === "no-adoption" ? "未出图" : "?"));
+        chip.appendChild(el("span", "video-ref-label", "P" + slot.picture));
+        const rm = el("button", "video-ref-rm", "×");
+        rm.type = "button"; rm.title = "移除这张参考图";
+        rm.addEventListener("click", () => {
+          if (slot.thumbUrl && String(slot.thumbUrl).startsWith("blob:")) URL.revokeObjectURL(slot.thumbUrl);
+          refsByUnit[unit.id].splice(i, 1);
+          renderRefs();
+        });
+        chip.appendChild(rm);
+        refsZone.appendChild(chip);
+      });
+      const addBtn = el("button", "btn-ghost video-ref-add", "＋ 加参考图");
+      addBtn.type = "button"; addBtn.title = "从 02 已生成的资产里选，或直接传一张本地图";
+      const pickCombo = comboSelect([{ value: "", label: "从资产选…" }, ...assetItems.map((a) => ({ value: a.id, label: (a.name || a.id) }))]);
+      pickCombo.el.classList.add("video-ref-pick");
+      pickCombo.el.hidden = true;
+      pickCombo.onChange(async (id) => {
+        if (!id) return;
+        const item = assetItems.find((a) => a.id === id);
+        const resolved = await resolveSlotFile(ep, id, (refsByUnit[unit.id]?.length || 0) + 1, (refsByUnit[unit.id]?.length || 0) + 1, item?.name || "");
+        (refsByUnit[unit.id] = refsByUnit[unit.id] || []).push(resolved);
+        pickCombo.el.hidden = true;
+        renderRefs();
+      });
+      const fileInput = document.createElement("input");
+      fileInput.type = "file"; fileInput.accept = "image/*"; fileInput.style.display = "none";
+      fileInput.addEventListener("change", async () => {
+        const file = fileInput.files?.[0];
+        fileInput.value = "";
+        if (!file) return;
+        try {
+          const dataUrl = await GEN.downscaleToDataUrl(file, 1024, 0.8);
+          const n = (refsByUnit[unit.id]?.length || 0) + 1;
+          (refsByUnit[unit.id] = refsByUnit[unit.id] || []).push({ order: n, picture: n, charName: "本地", imgId: "", fileName: "", dataUrl, blob: file, thumbUrl: URL.createObjectURL(file), status: "manual" });
+          renderRefs();
+        } catch (error) { toast("图片处理失败：" + (error?.message || error), true); }
+      });
+      addBtn.addEventListener("click", () => { pickCombo.el.hidden = !pickCombo.el.hidden; if (!pickCombo.el.hidden) fileInput.click(); });
+      refsZone.append(addBtn, pickCombo.el, fileInput);
+      const rematch = el("button", "btn-ghost video-ref-rematch", "重新自动匹配");
+      rematch.type = "button";
+      rematch.addEventListener("click", async () => {
+        (refsByUnit[unit.id] || []).forEach((s) => s.thumbUrl && String(s.thumbUrl).startsWith("blob:") && URL.revokeObjectURL(s.thumbUrl));
+        refsByUnit[unit.id] = await resolveUnitReferences(unit, assetItems, ep);
+        renderRefs();
+      });
+      refsZone.appendChild(rematch);
+    }
+    renderRefs();
+
+    const thumb = el("div", "video-thumb");
+    thumb.appendChild(el("span", "confirm-plus", "+"));
+    card.appendChild(thumb);
+
+    const acts = el("div", "confirm-actions");
+    const genBtn = el("button", "btn-primary video-gen", "出片");
+    genBtn.type = "button";
+    if (!unit.prompt) { genBtn.disabled = true; genBtn.textContent = "缺正文"; genBtn.title = "该单元没有 H3 提示词正文，去「剧本转分镜」补"; }
+    const promptBtn = el("button", "btn-ghost video-prompt-btn", "提示词");
+    promptBtn.type = "button";
+    promptBtn.title = "左英文右中文对照查看；实际投喂的是英文段";
+    const prevBtn = el("button", "btn-ghost video-preview", "预览");
+    prevBtn.type = "button";
+    const delBtn = el("button", "btn-ghost btn-danger video-del", "删除");
+    delBtn.type = "button";
+    delBtn.title = "删掉本单元已出/采用的视频文件（videos/ 里该 ID 全部版本），卡片回到「待出片」。不动 H3分镜.md。";
+    acts.append(genBtn, promptBtn, prevBtn, delBtn);
+    card.appendChild(acts);
+    if (unit.prompt) promptBtn.addEventListener("click", () => openPromptModal(unit));
+    else promptBtn.disabled = true;
+
+    const setStatus = (txt, cls) => {
+      const s = card.querySelector(".confirm-status");
+      if (s) s.textContent = txt;
+      card.classList.remove("is-adopted", "is-generating", "is-failed");
+      if (cls) card.classList.add(cls);
+    };
+    thumb.addEventListener("click", () => previewCardVideo(card, unit));
+    prevBtn.addEventListener("click", () => previewCardVideo(card, unit));
+
+    delBtn.addEventListener("click", async () => {
+      const names = await listUnitVideos(ep.name, unit.id);
+      if (!names.length) { toast(`${unit.id} 没有已出的视频可删`); return; }
+      if (!window.confirm(`删除 ${unit.id} 已出的视频（${names.length} 个文件）？\n磁盘真删、不可恢复；分镜正文保留，可重新出片。`)) return;
+      delBtn.disabled = true;
+      try {
+        await removeUnitVideos(ep.name, unit.id);
+        delete adoptedVideo[unit.id];
+        const v = card.querySelector(".video-thumb video");
+        if (v && String(v.src).startsWith("blob:")) URL.revokeObjectURL(v.src);
+        card.querySelector(".video-thumb").replaceChildren(el("span", "confirm-plus", "+"));
+        card.classList.remove("is-adopted", "is-failed");
+        setStatus(unit.prompt ? "待出片" : "缺正文", "");
+        skippable = !!unit.prompt;
+        if (skippable) { check.checked = true; card.classList.remove("is-unchecked"); }
+        toast(`已删除 ${unit.id} 的 ${names.length} 个视频文件`);
+      } catch (error) { toast("删除失败：" + (error?.message || error), true); }
+      finally { delBtn.disabled = false; }
+    });
+
+    genBtn.addEventListener("click", async () => {
+      if (!unit.prompt) return;
+      if (!videoBackendReady()) {
+        setStatus(videoBackend === "comfy" ? "缺 ComfyUI" : "缺视频 API", "is-failed");
+        toast(videoBackend === "comfy" ? "ComfyUI 未就绪：选视频工作流或切「视频 API」" : "视频 API 未就绪，先去「设置 · 视频API来源设置」", true);
+        return;
+      }
+      const ctrl = new AbortController();
+      card._genAbort = ctrl;
+      genBtn.disabled = true;
+      setStatus("出片中…", "is-generating");
+      setVideoActive(true);
+      try {
+        const blob = await generateOneVideo(unit, refsByUnit[unit.id], ctrl.signal);
+        const name = await saveVideoBlob(ep, unit.id, blob, blob.type || "video/mp4");
+        adoptedVideo[unit.id] = name;
+        card.classList.remove("is-generating");
+        card.classList.add("is-adopted");
+        setStatus("已出片", "is-adopted");
+        adoptIntoVideoCard(card, ep, name);
+        toast(`已出片并采用 ${unit.id}`);
+      } catch (error) {
+        card.classList.remove("is-generating");
+        const stopped = String(error?.message || "").startsWith("已停止");
+        if (!stopped) card.classList.add("is-failed");
+        setStatus(stopped ? "已停止" : "出片失败", stopped ? "is-adopted" : "is-failed");
+        if (!stopped) toast("出片失败：" + (error?.message || error), true);
+      } finally {
+        genBtn.disabled = false;
+        card._genAbort = null;
+        setVideoActive(false);
+      }
+    });
+
+    return card;
+  }
+
+  function adoptIntoVideoCard(card, ep, fileName) {
+    FS.readBlob(state.token, `剧集/${ep.name}/${VIDEOS_DIR}/${fileName}`)
+      .then((blob) => {
+        const wrap = card.querySelector(".video-thumb");
+        const old = wrap.querySelector("video");
+        if (old && String(old.src).startsWith("blob:")) URL.revokeObjectURL(old.src);
+        wrap.replaceChildren();
+        const v = el("video", "confirm-thumb");
+        v.src = URL.createObjectURL(blob);
+        v.muted = true; v.loop = true; v.playsInline = true;
+        wrap.appendChild(v);
+      })
+      .catch(() => {});
+  }
+
+  function previewCardVideo(card, unit) {
+    const v = card.querySelector(".video-thumb video");
+    if (v && v.src) { openVideoPreview(v.src, unit.id + (unit.title ? " · " + unit.title : "")); return; }
+    toast("这段还没有视频，先「出片」再预览", true);
+  }
+
+  let videoPreviewOverlay = null;
+  function closeVideoPreview() {
+    if (!videoPreviewOverlay) return;
+    const overlay = videoPreviewOverlay;
+    videoPreviewOverlay = null;
+    overlay._onKey && document.removeEventListener("keydown", overlay._onKey);
+    if (overlay._objUrl) { URL.revokeObjectURL(overlay._objUrl); overlay._objUrl = ""; }
+    overlay.remove();
+  }
+  function openVideoPreview(src, title) {
+    closeVideoPreview();
+    const overlay = el("div", "confirm-preview-overlay");
+    const close = el("button", "btn-ghost confirm-preview-close", "✕ 关闭");
+    close.type = "button";
+    if (title) overlay.appendChild(el("div", "confirm-preview-cap", escapeHtml(title)));
+    const v = el("video", "confirm-preview-video");
+    v.src = src; v.controls = true; v.autoplay = true; v.loop = true;
+    overlay.append(v, close);
+    const onKey = (e) => { if (e.key === "Escape") closeVideoPreview(); };
+    overlay._onKey = onKey;
+    document.addEventListener("keydown", onKey);
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) closeVideoPreview(); });
+    close.addEventListener("click", closeVideoPreview);
+    if (/^blob:/.test(src)) overlay._objUrl = src;
+    videoPreviewOverlay = overlay;
+    document.body.appendChild(overlay);
+  }
+
+  // 提示词弹窗：左英文（可编辑，改动直接写回 unit.prompt——出片投喂的就是它）、右中文对照（只读）。
+  let promptModalOverlay = null;
+  function closePromptModal() {
+    if (!promptModalOverlay) return;
+    const overlay = promptModalOverlay;
+    promptModalOverlay = null;
+    overlay._onKey && document.removeEventListener("keydown", overlay._onKey);
+    overlay.remove();
+  }
+  function openPromptModal(unit) {
+    closePromptModal();
+    const overlay = el("div", "confirm-preview-overlay");
+    const box = el("div", "prompt-modal");
+    const head = el("div", "prompt-modal-head");
+    head.appendChild(el("strong", null, escapeHtml(unit.id) + (unit.title ? " · " + escapeHtml(unit.title) : "")));
+    const close = el("button", "btn-ghost prompt-modal-close", "✕ 关闭");
+    close.type = "button";
+    head.appendChild(close);
+    box.appendChild(head);
+    const cols = el("div", "prompt-modal-cols");
+    const left = el("div", "prompt-col");
+    const leftHead = el("div", "prompt-col-head");
+    leftHead.innerHTML = "<b>英文（投喂这段 · 可直接改）</b>";
+    const copyBtn = el("button", "btn-ghost prompt-copy", "复制");
+    copyBtn.type = "button";
+    leftHead.appendChild(copyBtn);
+    const en = document.createElement("textarea");
+    en.className = "prompt-col-text";
+    en.value = unit.prompt;
+    en.spellcheck = false;
+    en.addEventListener("input", () => { unit.prompt = en.value; });
+    copyBtn.addEventListener("click", () => copyText(en.value, copyBtn));
+    left.append(leftHead, en);
+    const right = el("div", "prompt-col");
+    right.appendChild(el("div", "prompt-col-head", "<b>中文对照（只读）</b>"));
+    const zh = el("pre", "prompt-col-text is-zh", escapeHtml(unit.contrast || "（本单元没有中文对照块）"));
+    right.append(zh);
+    cols.append(left, right);
+    box.appendChild(cols);
+    box.appendChild(el("div", "prompt-modal-note", "改英文即时生效——点「出片」投喂的就是这里的内容；中文对照仅参考，不参与投喂。"));
+    overlay.appendChild(box);
+    const onKey = (e) => { if (e.key === "Escape") closePromptModal(); };
+    overlay._onKey = onKey;
+    document.addEventListener("keydown", onKey);
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) closePromptModal(); });
+    close.addEventListener("click", closePromptModal);
+    promptModalOverlay = overlay;
+    document.body.appendChild(overlay);
+  }
+
+
+  // 保存手动添加的资产：持久化元数据到 localStorage；带了图片文件才落盘采用。
+  async function writeManualAsset(epName, id, name, tag, file) {
+    const meta = loadManualAssets(epName);
+    // 去重旧条目同 ID。
+    for (let i = 0; i < meta.length; i++) {
+      if (meta[i].id === id) { meta.splice(i, 1); break; }
+    }
+    meta.push({ id, name, tag, createdAt: Date.now() });
+    saveManualAssets(epName, meta);
+    if (file) {
+      const blob = new Blob([file], { type: file.type || "image/png" });
+      await saveAssetBlob({ name: epName }, id, blob, file.type || "image/png");
+      toast(`已新增「${id}」资产卡并采用图片`);
+    } else {
+      toast(`已新增「${id}」资产卡（空卡，可随时上传图片采用）`);
+    }
+  }
+/* ===== 路由 ===== */  backBtn.addEventListener("click", (event) => {
     event.preventDefault();
     state.token = "";
     renderDesk();
