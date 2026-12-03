@@ -249,6 +249,8 @@
         // 遇 ## H3-UNIT / ### SHOT / ### H3 提示词 / ### 中文对照 强制闭合，只丢半截块，不丢后续单元。
         if (H3_UNIT_RE.test(trimmed) || H3_SHOT_RE.test(trimmed)
             || /^###\s*H3\s*提示词/.test(trimmed) || /^###\s*中文对照/.test(trimmed)) {
+          // 只有被下一个单元标题截断才算内容丢失（###小节间漏闭合=少一行```，内容完整不标）
+          if (unit && H3_UNIT_RE.test(trimmed)) unit.truncated = true;
           commitFence();
         } else {
           fence.lines.push(line);
@@ -289,9 +291,8 @@
     });
 
     if (fence) {
-      const content = fence.lines.join("\n").replace(/^\n+|\n+$/g, "");
-      const target = shot || unit;
-      if (target) { if (fence.lang === "zh" || section === "contrast") target.contrast = content; else target.prompt = content; }
+      if (unit) unit.truncated = true; // 文件结尾仍在围栏内=截断
+      commitFence();
     }
 
     const stats = {
@@ -302,6 +303,7 @@
         return Number.isFinite(sec) && (sec < 4 || sec > 15);
       }).length,
       missingPrompt: units.filter((u) => !u.prompt.trim()).length,
+      truncated: units.filter((u) => u.truncated).map((u) => u.id),
     };
     return { units, stats };
   }
