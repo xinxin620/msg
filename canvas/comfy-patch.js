@@ -219,14 +219,17 @@
     const result = card.querySelector(".ms-comfy__result");
     if (result) {
       if (result.textContent !== status.text) result.textContent = status.text;
-      result.className = `ms-comfy__result ${statusClass(status.kind)}`.trim();
+      const nextClass = `ms-comfy__result ${statusClass(status.kind)}`.trim();
+      if (result.className !== nextClass) result.className = nextClass;
       result.hidden = !status.text;
     }
     const testBtn = card.querySelector('[data-ms-comfy-action="test"]');
     if (testBtn) {
       const testing = status.kind === "testing";
+      const nextLabel = testing ? "检测中…" : "测试连接";
       testBtn.disabled = testing;
-      testBtn.textContent = testing ? "检测中…" : "测试连接";
+      // 同值赋 textContent 也会产生 childList 记录 → 配合本文件 MutationObserver 成永动循环，比较后再写。
+      if (testBtn.textContent !== nextLabel) testBtn.textContent = nextLabel;
     }
   }
 
@@ -402,7 +405,11 @@
       row?.classList.toggle("is-selected", checked);
       row?.querySelector(".ms-comfy__workflow-tag")?.classList.toggle("is-selected", checked);
       const tag = row?.querySelector(".ms-comfy__workflow-tag");
-      if (tag && !row?.classList.contains("is-busy")) tag.textContent = checked ? "已选" : "选用";
+      // 同上：同值也产生 childList 记录，比较后再写。
+      if (tag && !row?.classList.contains("is-busy")) {
+        const nextTag = checked ? "已选" : "选用";
+        if (tag.textContent !== nextTag) tag.textContent = nextTag;
+      }
     });
   }
 
@@ -444,6 +451,8 @@
     installStyles();
     const body = document.querySelector(".settings-modal__body");
     if (!body) return;
+    // 打字期间绝不重写整块（同 text-api）：否则敲一个字就换掉聚焦框、第二个字符落空。
+    if (!force && section?.contains(document.activeElement)) return;
     if (!section || !section.isConnected) {
       section = document.getElementById(SECTION_ID) || document.createElement("section");
       section.id = SECTION_ID;
@@ -492,7 +501,10 @@
     const saveButton = document.querySelector(".settings-modal__save-btn");
     if (saveButton) {
       if (!saveButton.dataset.msComfyOriginal) saveButton.dataset.msComfyOriginal = saveButton.textContent || "保存配置";
-      saveButton.textContent = comfyActive ? "完成" : saveButton.dataset.msComfyOriginal;
+      // 同值赋 textContent 也会替换文本节点、产生 childList 记录：本函数由 sync() 每次调用，
+      // 无条件写就是 observer→sync→observer 的 60fps 永动循环，会把打字中的输入框刷掉。
+      const nextLabel = comfyActive ? "完成" : saveButton.dataset.msComfyOriginal;
+      if (saveButton.textContent !== nextLabel) saveButton.textContent = nextLabel;
     }
   }
 

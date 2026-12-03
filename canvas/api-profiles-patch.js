@@ -2207,6 +2207,14 @@
       document.getElementById(ROOT_ID)?.remove();
       return;
     }
+    // 打字期间绝不重写整块（同 text-api）：否则敲一个字就换掉聚焦框、第二个字符落空。
+    // 异步拉到模型的列表刷新走 refreshModelSection 就地更新，不经过这里。
+    if (
+      !force &&
+      document.getElementById(ROOT_ID)?.contains(document.activeElement)
+    ) {
+      return;
+    }
     if (!profileState) {
       // 云雾的 Key/Base URL 由 bundle 原生卡片持有，必须 hydrate 回 Profile，
       // 否则云雾卡永远拿不到 Key，「拉取全部模型」会被拦截或退化成公开全部模型。
