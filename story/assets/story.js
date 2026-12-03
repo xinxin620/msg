@@ -2535,7 +2535,7 @@
         inp.addEventListener("change", () => setVal(f, inp.value === "" ? "" : inp.value));
         box.appendChild(inp);
       } else {
-        const num = el("input", "wp-input wp-num"); num.type = "number"; num.step = "any";
+        const num = el("input", "wp-input"); num.type = "number"; num.step = "any";
         num.value = String(savedVal(f));
         num.addEventListener("change", () => setVal(f, num.value === "" ? "" : Number(num.value)));
         box.appendChild(num);
