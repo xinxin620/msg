@@ -3557,6 +3557,44 @@
     return Number.isFinite(n) && n > 0 ? n : null;
   }
 
+  // 出片进度条：按该后端历史耗时做时间预估（ComfyUI 无 WS step 进度，只能估时；无预估走不定进度）。
+  // 成功出片把本次耗时并入 EMA 存 { [estKey]: 秒 }，下次同后端就有预估。
+  const WF_ELAPSED_KEY = "manshiguang:story:video-wf-elapsed";
+  let wfElapsed = readWfParams(WF_ELAPSED_KEY);
+  const elapsedKey = () => (videoBackend === "comfy" ? (videoComfyWorkflow || "comfy") : "api");
+  function bumpElapsed(k, sec) {
+    if (!k || !(sec > 0)) return;
+    const prev = Number(wfElapsed[k]);
+    wfElapsed[k] = Number.isFinite(prev) && prev > 0 ? Math.round(prev * 0.6 + sec * 0.4) : Math.round(sec);
+    persistWfParams(WF_ELAPSED_KEY, wfElapsed);
+  }
+  function videoProgress(card) {
+    const bar = card?.querySelector(".video-progress");
+    const fill = bar?.querySelector(".vp-fill");
+    const txt = bar?.querySelector(".vp-txt");
+    let timer = null, t0 = 0, k = "";
+    return {
+      start() {
+        if (!bar) return;
+        k = elapsedKey(); t0 = Date.now();
+        const est = Number(wfElapsed[k]) || 0;
+        bar.classList.add("is-on");
+        if (fill) fill.classList.toggle("is-indet", !est);
+        timer = setInterval(() => {
+          const el = (Date.now() - t0) / 1000;
+          if (fill && est) fill.style.width = Math.min(el / est, 0.95) * 100 + "%";
+          if (txt) txt.textContent = est ? `出片中 ${Math.round(el)}s / 约 ${est}s` : `出片中 ${Math.round(el)}s…`;
+        }, 500);
+      },
+      stop(ok) {
+        if (timer) clearInterval(timer); timer = null;
+        if (ok) bumpElapsed(k, (Date.now() - t0) / 1000);
+        if (bar) bar.classList.remove("is-on");
+        if (fill) { fill.style.width = "0"; fill.classList.remove("is-indet"); }
+      },
+    };
+  }
+
   // 出一段视频 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
   async function generateOneVideo(unit, slots, signal) {
     const { dataUrls, blobs } = buildUnitImages(unit, slots);
@@ -3972,6 +4010,8 @@
       };
       if (genBtn) genBtn.disabled = true;
       setStatus("出片中…", "is-generating");
+      const prog = videoProgress(card);
+      prog.start();
       try {
         const blob = await generateOneVideo(unit, refsByUnit[unit.id], videoAbort.signal);
         const name = await saveVideoBlob(ep, unit.id, blob, blob.type || "video/mp4");
@@ -3981,8 +4021,10 @@
         setStatus("已出片", "is-adopted");
         adoptIntoVideoCard(card, ep, name);
         ok += 1;
+        prog.stop(true);
       } catch (error) {
         card?.classList.remove("is-generating");
+        prog.stop(false);
         const stopped = String(error?.message || "").startsWith("已停止");
         if (!stopped) { card?.classList.add("is-failed"); setStatus("出片失败", "is-failed"); fail += 1; }
         if (stopped) break;
@@ -4030,6 +4072,9 @@
     head.appendChild(durBox);
     head.appendChild(el("span", "confirm-status", adoptedVideo[unit.id] ? "已出片" : unit.prompt ? "待出片" : "缺正文"));
     card.appendChild(head);
+    const vprog = el("div", "video-progress");
+    vprog.append(el("div", "vp-track", '<div class="vp-fill"></div>'), el("span", "vp-txt", ""));
+    card.appendChild(vprog);
     let skippable = !!unit.prompt && !adoptedVideo[unit.id];
     check.addEventListener("change", () => { if (skippable) card.classList.toggle("is-unchecked", !check.checked); });
     if (skippable && !check.checked) card.classList.add("is-unchecked");
@@ -4157,6 +4202,8 @@
       genBtn.disabled = true;
       setStatus("出片中…", "is-generating");
       setVideoActive(true);
+      const prog = videoProgress(card);
+      prog.start();
       try {
         const blob = await generateOneVideo(unit, refsByUnit[unit.id], ctrl.signal);
         const name = await saveVideoBlob(ep, unit.id, blob, blob.type || "video/mp4");
@@ -4165,9 +4212,11 @@
         card.classList.add("is-adopted");
         setStatus("已出片", "is-adopted");
         adoptIntoVideoCard(card, ep, name);
+        prog.stop(true);
         toast(`已出片并采用 ${unit.id}`);
       } catch (error) {
         card.classList.remove("is-generating");
+        prog.stop(false);
         const stopped = String(error?.message || "").startsWith("已停止");
         if (!stopped) card.classList.add("is-failed");
         setStatus(stopped ? "已停止" : "出片失败", stopped ? "is-adopted" : "is-failed");
