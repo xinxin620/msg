@@ -73,6 +73,7 @@
 ## 已知边界与坑
 - **原生错误必须过 `friendlyError`**：File System Access 抛的是英文 `NotFoundError` 等，直接 `error.message` 上界面就是「A requested file or directory could not be found…」（用户 4173 实测截图抓到过）。fs 层读写入口统一 catch 翻中文；story.js 展示层拿到的应当已是中文。**翻中文时 `friendlyError` 保留原生 `name`**（`withName`），调用层才能区分「不存在」与真错误——典型：`scanProjectStats` 里新授权空目录没有 `剧集/`，`NotFoundError` 视为 0 集（显示「暂无剧集」），不算「读取失败」。
 - `fileMeta` 的 `lastModified` 是浏览器缓存的元数据，可能滞后于磁盘；显示文案别写成「实时」。
+- **02/03 的「已采用/参考图」状态一律从文件系统派生、零持久化**（每次渲染现扫 `assets/`、`videos/`，所以刷新即重新匹配是设计如此，不是缓存 bug）。「同 ID 哪个版本最新」＝`latestAdopted`/`latestAdoptedVideo`，**必须按 mtime 优先、序号兜底**（`20261202-29`）：`nextAssetName` 是补空位而非递增，用户手删中间版本后重传会落回小序号，只比 `-N` 会稳定显示没删干净的旧图。出片 chip 的 `title` 带命中文件名，可当场核对喂的是哪张。
 - 逐集探测文件存在性 = 每集一次 `listDir`，几十集会有一串 IO；剧集数上千要改成懒探测（现状漫剧规模不需要）。
 - 授权 token 与画布资产目录 token 同 store 混存，story 只认自己注册表里的 token；`removeProject` 只删自己那条。
 - 生成批次（story-gen.js 挂页 + 任务面板 + 确认表单）是下一批；启用时把 `skill-templates-data.js` 一并挂进 `story/index.html`（它无 DOM 无副作用，可安全直载）。

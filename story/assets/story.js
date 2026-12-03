@@ -2824,6 +2824,8 @@
   }
 
   // 某 ID 已存哪些图片文件（`<id>.png`/`<id>-2.png`…），返回最新一个文件名；目录没有/读失败→空。
+  // 「最新」＝先比文件修改时间、再比 -N 序号：只按序号取最大时，手动删图后重传会补进小序号空位
+  // （nextAssetName），显示会稳定停在没删干净的更大序号那张旧图上。单候选零额外扫描。
   async function latestAdopted(epName, imgId) {
     let files;
     try {
@@ -2836,11 +2838,13 @@
       return m.test(n);
     });
     if (!candidates.length) return "";
-    candidates.sort((a, b) => {
-      const na = /-(\d+)\./.exec(a) ? Number(/-(\d+)\./.exec(a)[1]) : 1;
-      const nb = /-(\d+)\./.exec(b) ? Number(/-(\d+)\./.exec(b)[1]) : 1;
-      return na - nb;
-    });
+    if (candidates.length === 1) return candidates[0];
+    const num = (n) => { const m = /-(\d+)\./.exec(n); return m ? Number(m[1]) : 1; };
+    const times = {};
+    try {
+      for (const f of (await FS.listDirDetail(state.token, `剧集/${epName}/${ASSETS_DIR}`, candidates)).files) times[f.name] = f.lastModified || 0;
+    } catch (_) { /* 拿不到时间戳退化成按序号 */ }
+    candidates.sort((a, b) => ((times[a] || 0) - (times[b] || 0)) || (num(a) - num(b)) || a.localeCompare(b));
     return candidates[candidates.length - 1];
   }
 
@@ -3723,14 +3727,18 @@
     try { files = (await FS.listDir(state.token, `剧集/${epName}/${VIDEOS_DIR}`)).files.map((f) => f.name); } catch (_) { return []; }
     return files.filter((n) => new RegExp(`^${escapeRegExp(unitId)}(-\\d+)?${VIDEO_EXT_RE.source}$`, "i").test(n));
   }
+  // 与 latestAdopted 同口径：先比 mtime 再比 -N 序号（删中间版本后重出片会补空位落回小序号）。
   async function latestAdoptedVideo(epName, unitId) {
     const names = await listUnitVideos(epName, unitId);
     if (!names.length) return "";
-    names.sort((a, b) => {
-      const na = /-(\d+)\./.exec(a) ? Number(/-(\d+)\./.exec(a)[1]) : 1;
-      const nb = /-(\d+)\./.exec(b) ? Number(/-(\d+)\./.exec(b)[1]) : 1;
-      return na - nb;
-    });
+    if (names.length === 1) return names[0];
+    const num = (n) => { const m = /-(\d+)\./.exec(n); return m ? Number(m[1]) : 1; };
+    const dir = `剧集/${epName}/${VIDEOS_DIR}`;
+    const times = {};
+    try {
+      for (const f of (await FS.listDirDetail(state.token, dir, names)).files) times[f.name] = f.lastModified || 0;
+    } catch (_) { /* 拿不到时间戳退化成按序号 */ }
+    names.sort((a, b) => ((times[a] || 0) - (times[b] || 0)) || (num(a) - num(b)) || a.localeCompare(b));
     return names[names.length - 1];
   }
   async function removeUnitVideos(epName, unitId) {
@@ -4179,7 +4187,7 @@
       if (mode === "base") { refsZone.appendChild(el("span", "video-refs-hint", "纯文生视频（模式 base）：不喂参考图。")); return; }
       (refsByUnit[unit.id] || []).forEach((slot, i) => {
         const chip = el("div", "video-ref-chip is-" + slot.status);
-        chip.title = `Picture ${slot.picture}${slot.charName ? " · " + slot.charName : ""}${slot.imgId ? "（" + slot.imgId + "）" : ""}｜${slot.status}`;
+        chip.title = `Picture ${slot.picture}${slot.charName ? " · " + slot.charName : ""}${slot.imgId ? "（" + slot.imgId + "）" : ""}｜${slot.status}${slot.fileName ? "｜" + slot.fileName : ""}`;
         if (slot.thumbUrl) { const im = el("img", "video-ref-thumb"); im.src = slot.thumbUrl; chip.appendChild(im); }
         else chip.appendChild(el("span", "video-ref-ph", slot.status === "unmatched" ? "未匹配" : slot.status === "no-adoption" ? "未出图" : "?"));
         chip.appendChild(el("span", "video-ref-label", "P" + slot.picture));
