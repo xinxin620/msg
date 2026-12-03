@@ -29,6 +29,9 @@
 
   // 单次输出上限默认值：网关不传 max_tokens 时常见只给 1~4K，整集剧本必被截断。
   const GEN_MAX_TOKENS_DEFAULT = 32000;
+  // 03 剧本转分镜单独 64K：整集 9 单元实测 ≈23K token，思考模型再吃 2~5K，
+  // 32K 下整篇档实测会把中段单元拦腰截断（EP001-007 即受害者）。
+  const GEN_MAX_TOKENS_BOARD = 65536;
 
   /* ---- 四类资产页签（生图提示词卡）：每类确认项不同（视图/背景选项与默认档各按 skill 确认卡），
      生成结果分段写回同一份 资产生图提示词.md（`# <heading>` 一级标题）。
@@ -1398,7 +1401,7 @@
     maxTok.type = "number";
     maxTok.min = "1024";
     maxTok.step = "1024";
-    maxTok.value = String(GEN_MAX_TOKENS_DEFAULT);
+    maxTok.value = String(task.continueMode ? GEN_MAX_TOKENS_BOARD : GEN_MAX_TOKENS_DEFAULT);
     maxTok.title =
       "max_tokens：模型单次最多输出多少 token（推理模型的思考也算在这里）。" +
       "填得比所选模型的真实 max 输出还大也不会多出，会被静默截到模型上限；太小会把成稿拦腰截断。";
