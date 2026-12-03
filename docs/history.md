@@ -1,3 +1,5 @@
+- 2026-12-03 · **出片参考图静默丢失改为显式报错**（`story/assets/story-video.js`+五页 guard →`20261202-25`）：用户问「参考图有没有传过去」。链路本身会传（buildUnitImages 按模式取槽 → comfyUploadImage 上传 → applyRefImages 写进 LoadImage 节点；API 分支走 body.images），但工作流里没有 LoadImage 类节点时 applyRefImages 返回 false 被忽略＝图白传、纯文生视频。改：接不上时 throw 中文提示（补 LoadImage 节点或该镜改 base 模式）。
+
 - 2026-12-03 · **修「第二次预览看不了」**（`story/assets/story.js`+五页 guard →`20261202-24`）：用户反馈出片后第一次能预览、关掉再看就黑屏。根因：`openVideoPreview` 借用卡片缩略 `<video>` 的 blob URL 作 src，但 `closeVideoPreview` 里对该 src 调了 `URL.revokeObjectURL`——URL 被释放，卡片 video 的 src 字符串虽还在但已失效，第二次预览拿到死 URL。改：预览浮层只借用、不负责回收（删掉 close 里的 revoke 与 openVideoPreview 里 `_objUrl=src` 赋值）；卡片 blob URL 仍由 `adoptIntoVideoCard` 替换前、删除按钮各自回收，无泄漏。
 
 - 2026-12-03 · **出片进度改成缩略框内百分比浮层**（`story/assets/story.js`+`story.css`+五页 guard →`20261202-23`）：用户看截图说想要「1%…100% 直接展示在这个界面、到 100% 就出成片」。原进度条是卡片下方细条+文案，改成`.video-thumb-wrap` 里覆盖缩略框的半透明浮层：大号百分比数字 + 进度条，出片结束浮层消失、框内直接换成成片视频。预估兜底 `WF_ELAPSED_DEFAULT=45s`（首次无历史也走 0→99% 爬升，跑完 EMA 校正），去掉不定进度分支。

@@ -512,7 +512,10 @@
         const blob = images[i];
         uploaded.push(await comfyUploadImage(blob, `ms_ref_${Date.now()}_${i}.png`, cfg.profile));
       }
-      applyRefImages(basePrompt, uploaded);
+      // 传了图但工作流没有图片输入节点＝静默丢参考图，明确报错（不假装成功）。
+      if (!applyRefImages(basePrompt, uploaded)) {
+        throw new Error(`已上传 ${uploaded.length} 张参考图，但这个工作流里没有图片输入节点（LoadImage 类）可接——给工作流补 LoadImage 节点，或把该镜模式设成 base 走纯文生视频。`);
+      }
     }
     const finalPrompt = (() => {
       let fp = injectPrompt(basePrompt, String(prompt || ""));
