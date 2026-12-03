@@ -2506,15 +2506,13 @@
     });
 
     function control(f) {
-      const box = el("div", "wf-param");
-      const cap = el("span", "wp-cap");
-      cap.appendChild(el("span", "wp-label", escapeHtml(f.label)));
+      const box = el("div", "wp-param");
       if (f.kind === "combo" && f.options) {
         const sel = el("select", "wp-input");
         f.options.forEach((o) => { const op = el("option"); op.value = String(o); op.textContent = String(o); sel.appendChild(op); });
         sel.value = String(savedVal(f));
         sel.addEventListener("change", () => setVal(f, sel.value));
-        box.appendChild(cap); box.appendChild(sel);
+        box.appendChild(sel);
       } else if (f.kind === "range") {
         const rng = el("input", "wp-rng"); rng.type = "range";
         if (f.min != null) rng.min = String(f.min);
@@ -2527,20 +2525,20 @@
         rng.addEventListener("input", () => { num.value = rng.value; });
         rng.addEventListener("change", () => setVal(f, Number(rng.value)));
         num.addEventListener("change", () => setVal(f, num.value === "" ? "" : Number(num.value)));
-        box.append(cap, rng, num);
+        box.append(rng, num);
       } else if (f.kind === "bool") {
         const chk = el("input", "wp-check"); chk.type = "checkbox"; chk.checked = !!savedVal(f);
         chk.addEventListener("change", () => setVal(f, chk.checked));
-        box.append(cap, chk);
+        box.appendChild(chk);
       } else if (f.kind === "text") {
         const inp = el("input", "wp-input"); inp.type = "text"; inp.value = String(savedVal(f) ?? "");
         inp.addEventListener("change", () => setVal(f, inp.value === "" ? "" : inp.value));
-        box.append(cap, inp);
+        box.appendChild(inp);
       } else {
         const num = el("input", "wp-input wp-num"); num.type = "number"; num.step = "any";
         num.value = String(savedVal(f));
         num.addEventListener("change", () => setVal(f, num.value === "" ? "" : Number(num.value)));
-        box.append(cap, num);
+        box.appendChild(num);
         if (f.seed) {
           const rnd = el("button", "btn-ghost confirm-back wp-rand", "随机");
           rnd.type = "button";
@@ -2581,6 +2579,18 @@
       return [mk("◀", -1, index <= 0), mk("▶", 1, index >= count - 1)];
     }
 
+    function cellWrap(f, extra, pinned) {
+      // 画布同款两行格：上行＝标签 +（◀▶）+ ☆，下行＝控件本体
+      const cell = el("div", "wp-cell");
+      const cap = el("div", "wp-cap");
+      cap.appendChild(el("span", "wp-label", escapeHtml(f.label)));
+      cap.appendChild(el("span", "wp-cap-act"));
+      if (extra) extra.forEach((b) => cap.querySelector(".wp-cap-act").appendChild(b));
+      cap.querySelector(".wp-cap-act").appendChild(pinBtn(f, pinned));
+      cell.append(cap, control(f));
+      return cell;
+    }
+
     function paint() {
       sheet.replaceChildren();
       if (!getPath() || !fields.length) { note.textContent = ""; return; }
@@ -2591,13 +2601,7 @@
         const grp = el("div", "wp-group");
         grp.appendChild(el("div", "wp-group-label", "常用参数"));
         const row = el("div", "wp-row wp-row--pins");
-        pinned.forEach((f, i) => {
-          const cell = el("div", "wp-cell");
-          moveBtns(f, i, pinned.length).forEach((b) => cell.appendChild(b));
-          cell.appendChild(pinBtn(f, true));
-          cell.appendChild(control(f));
-          row.appendChild(cell);
-        });
+        pinned.forEach((f, i) => row.appendChild(cellWrap(f, moveBtns(f, i, pinned.length), true)));
         grp.appendChild(row);
         sheet.appendChild(grp);
       } else {
@@ -2606,12 +2610,7 @@
       const det = el("details", "wp-all");
       det.appendChild(el("summary", null, `全部参数（${fields.length}）`));
       const body = el("div", "wp-row");
-      fields.forEach((f) => {
-        const cell = el("div", "wp-cell");
-        cell.appendChild(pinBtn(f, ids.includes(f.id)));
-        cell.appendChild(control(f));
-        body.appendChild(cell);
-      });
+      fields.forEach((f) => body.appendChild(cellWrap(f, null, ids.includes(f.id))));
       det.appendChild(body);
       sheet.appendChild(det);
     }
