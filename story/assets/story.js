@@ -2007,7 +2007,7 @@
 
     if (stats.truncated.length) {
       const bar = el("div", "h3-alert");
-      bar.innerHTML = `<strong>${stats.truncated.length} 个单元输出被截断</strong>代码块未闭合、正文停在半句（多半撞了模型输出上限）——点卡片头上的「补全截断」直接续写并写回文件。`;
+      bar.innerHTML = `<strong>${stats.truncated.length} 个单元输出被截断</strong>代码块未闭合、正文停在半句（多半撞了模型输出上限）——点下方该单元卡<strong>标题行右侧的「修复截断」</strong>，自动续写并写回文件（≠ 上方生成卡的「补全截断」，那个只接着当前预览写、读不到已存盘文件）。`;
       content.appendChild(bar);
     }
 
@@ -2069,7 +2069,7 @@
       await FS.writeText(state.token, rel, finalText);
       await rescanEpisodeFiles(state.activeEp);
       toast(parsed.stats.truncated.includes(unitId)
-        ? `已续写写回 ${unitId}，仍未闭合——再点一次接着补`
+        ? `已续写写回 ${unitId}，仍未闭合——再点一次「修复截断」接着补`
         : `已补全写回 ${unitId}`);
       const host = document.querySelector(".view-host");
       if (host) loadView(host);
@@ -2078,7 +2078,7 @@
       else toast("补全失败：" + (error?.message || error), true);
     } finally {
       btn.disabled = false;
-      btn.textContent = "补全截断";
+      btn.textContent = "修复截断";
       stop.remove();
     }
   }
@@ -2143,9 +2143,9 @@
     card.appendChild(bodyEl);
     if (unit.truncated) {
       head.appendChild(el("span", "h3-dur is-bad", "已截断 ⚠"));
-      const fix = el("button", "h3-fix-btn", "补全截断");
+      const fix = el("button", "h3-fix-btn", "修复截断");
       fix.type = "button";
-      fix.title = "接着被截断的半句续写本单元，补完直接写回 H3分镜.md（不动其他单元）";
+      fix.title = "直接读 H3分镜.md：接着本单元被截断的半句续写、补完就地写回（不动其他单元，无需预览）";
       fix.addEventListener("click", (event) => {
         event.stopPropagation();
         repairH3Unit(unit.id, fix);

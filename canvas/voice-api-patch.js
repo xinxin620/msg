@@ -262,15 +262,19 @@
     const element = card.querySelector(".ms-voice-api__result");
     if (element) {
       const status = runtime.status.get(id);
-      element.textContent = status?.text || "";
-      element.className = "ms-voice-api__result" + (status?.kind ? " is-" + status.kind : "");
+      // 同值赋 textContent 也会产生 childList 记录 → 配合本文件 MutationObserver 成永动循环，比较后再写。
+      const nextText = status?.text || "";
+      if (element.textContent !== nextText) element.textContent = nextText;
+      const nextClass = "ms-voice-api__result" + (status?.kind ? " is-" + status.kind : "");
+      if (element.className !== nextClass) element.className = nextClass;
       element.hidden = !status?.text;
     }
     const button = card.querySelector('[data-ms-voice-action="models-refresh"]');
     if (button) {
       const loading = runtime.loading.has(id);
+      const nextLabel = loading ? "拉取中…" : "拉取全部模型";
       button.disabled = loading;
-      button.textContent = loading ? "拉取中…" : "拉取全部模型";
+      if (button.textContent !== nextLabel) button.textContent = nextLabel;
     }
   }
 
@@ -571,6 +575,8 @@
     installStyles();
     const body = settingsBody();
     if (!body || !voiceState) return;
+    // 打字期间绝不重写整块（同 text-api）：否则敲一个字就换掉聚焦框、第二个字符落空。
+    if (!force && section?.contains(document.activeElement)) return;
     if (!section || !section.isConnected) {
       section = document.getElementById(SECTION_ID) || document.createElement("section");
       section.id = SECTION_ID;

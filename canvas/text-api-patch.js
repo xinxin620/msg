@@ -252,15 +252,20 @@
     const element = card.querySelector(".ms-text-api__result");
     if (element) {
       const status = runtime.status.get(id);
-      element.textContent = status?.text || "";
-      element.className = "ms-text-api__result" + (status?.kind ? " is-" + status.kind : "");
+      // 同值赋 textContent 也会替换子节点、产生 childList 记录，配合本文件末尾的
+      // MutationObserver 就是 60fps 永动循环（api-profiles 同款坑），必须比较后再写。
+      const nextText = status?.text || "";
+      if (element.textContent !== nextText) element.textContent = nextText;
+      const nextClass = "ms-text-api__result" + (status?.kind ? " is-" + status.kind : "");
+      if (element.className !== nextClass) element.className = nextClass;
       element.hidden = !status?.text;
     }
     const button = card.querySelector('[data-ms-text-action="models-refresh"]');
     if (button) {
       const loading = runtime.loading.has(id);
+      const nextLabel = loading ? "拉取中…" : "拉取全部模型";
       button.disabled = loading;
-      button.textContent = loading ? "拉取中…" : "拉取全部模型";
+      if (button.textContent !== nextLabel) button.textContent = nextLabel;
     }
   }
 
@@ -561,6 +566,9 @@
     installStyles();
     const body = settingsBody();
     if (!body || !textState) return;
+    // 打字期间绝不重写整块：nextHtml 含输入框现值，敲一个字就与缓存不同 → innerHTML
+    // 换掉聚焦框，第二个字符落空（表现为「只输得进一个字符」）。落盘已在 handleInput 完成。
+    if (!force && section?.contains(document.activeElement)) return;
     if (!section || !section.isConnected) {
       section = document.getElementById(SECTION_ID) || document.createElement("section");
       section.id = SECTION_ID;
