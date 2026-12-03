@@ -598,8 +598,6 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .wf-params-clear { margin-left: auto; }
 /* ComfyUI 工作流参数面板（照画布 comfy-node：常用参数 + 全部参数 + ☆置顶） */
 .wf-sheet { width: 100%; display: flex; flex-direction: column; gap: 10px; }
-.wf-sheet .wp-group { display: flex; flex-direction: column; gap: 6px; }
-.wf-sheet .wp-group-label { font-size: 12px; font-weight: 700; color: var(--muted); }
 .wf-sheet .wp-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; }
 .wf-sheet .wp-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .wf-sheet .wp-cap { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -615,8 +613,8 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .wf-sheet .wp-pin.is-on { border-color: var(--primary); color: var(--primary); background: rgba(124, 92, 255, 0.1); font-weight: 700; }
 .wf-sheet .wp-move { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 6px; padding: 2px 5px; font-size: 11px; cursor: pointer; }
 .wf-sheet .wp-move:disabled { opacity: 0.35; cursor: default; }
-.wf-sheet .wp-all > summary { cursor: pointer; font-size: 12px; font-weight: 700; color: var(--muted); }
-.wf-sheet .wp-all[open] > summary { margin-bottom: 8px; }
+.wf-sheet .wp-all > summary, .wf-sheet .wp-pins > summary { display: inline-block; width: fit-content; cursor: pointer; font-size: 12px; font-weight: 700; color: var(--muted); }
+.wf-sheet .wp-all[open] > summary, .wf-sheet .wp-pins[open] > summary { margin-bottom: 8px; }
 @media (max-width: 1100px) { .wf-sheet .wp-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 860px) { .wf-sheet .wp-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .wf-sheet .wp-row { grid-template-columns: 1fr; } }

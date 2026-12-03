@@ -1,3 +1,5 @@
+- 2026-12-03 · **导演台参数面板：常用区可折叠（默认收起）+ summary 只点文字触发**（`story/assets/story.js`+`story.css`+五页 guard →`20261202-20`）：用户要「常用参数也能折叠（默认）」「全部参数别点右边空白就展开」。改：常用区由 div 换成 `details.wp-pins`（与全部参数同款样式，折叠态记在闭包 pinsOpen，页面内保持；点 ☆ 新置顶自动展开，换工作流回落默认收起）；summary 加 `display:inline-block;width:fit-content`，点击热区收缩到标题文字本身。删废弃 .wp-group 样式。
+
 - 2026-12-03 · **导演台参数面板修「点设为常用后全部参数折叠」**（`story/assets/story.js`+五页 guard →`20261202-19`）：用户实测点 ☆ 后「全部参数」区自动收起。根因：paint() 每次重建 details 元素、展开态丢失；画布版 paintParamSheet 有 wasOpen 保留逻辑，story 版移植时漏了。改：paint() 重绘前记 `wasOpen`，重建后 `det.open=true` 还原。验证：node --check 过；4173 点 ☆/◀▶ 后折叠区保持展开；改值/清除覆写同样不再收起。
 
 - 2026-12-03 · **导演台 02/03 ComfyUI 参数面板改每行 4 格（画布不变）**（`story/assets/story.js`+`story.css`+五页 guard →`20261202-18`）：用户看 4173 截图说「这个排版能不能展示 4 个，画布里面不变」。原 story 面板一格是「☆+标签+控件」挤在一行，两列就顶满宽度。改：`story.js` 抽 `cellWrap` 走画布同款两行格（上行＝标签 +（◀▶）+ ☆，下行＝控件本体，range 为滑块+定宽数字框、其余控件铺满格宽），`story.css` `.wp-row` 网格 `repeat(4, minmax(0,1fr))` 并按宽度降 3/2/1 列（1100/860/560 断点）。画布 comfy-node 面板零改动（独立样式与 DOM）。验证：`node --check` story.js 过；排版效果待用户 4173 Ctrl+F5 看。

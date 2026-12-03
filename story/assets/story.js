@@ -2480,6 +2480,7 @@
     wrap.append(label, note, clearBtn, sheet);
     let loadedPath = "";
     let fields = [];
+    let pinsOpen = false; // 常用参数区折叠态（默认收起，置顶时自动展开）
     const PINS = () => paramsKey + ":pins";
     const readPins = () => {
       try { const o = JSON.parse(localStorage.getItem(PINS()) || "{}"); return o && typeof o === "object" ? o : {}; } catch (_) { return {}; }
@@ -2557,7 +2558,7 @@
       b.addEventListener("click", () => {
         const ids = pins();
         const i = ids.indexOf(f.id);
-        if (i >= 0) ids.splice(i, 1); else ids.push(f.id);
+        if (i >= 0) ids.splice(i, 1); else { ids.push(f.id); pinsOpen = true; } // 新置顶自动展开常用区
         setPins(ids);
       });
       return b;
@@ -2599,12 +2600,14 @@
       const ids = pins();
       const pinned = ids.map((id) => fields.find((f) => f.id === id)).filter(Boolean);
       if (pinned.length) {
-        const grp = el("div", "wp-group");
-        grp.appendChild(el("div", "wp-group-label", "常用参数"));
+        const dg = el("details", "wp-pins");
+        dg.appendChild(el("summary", null, `常用参数（${pinned.length}）`));
         const row = el("div", "wp-row wp-row--pins");
         pinned.forEach((f, i) => row.appendChild(cellWrap(f, moveBtns(f, i, pinned.length), true)));
-        grp.appendChild(row);
-        sheet.appendChild(grp);
+        dg.appendChild(row);
+        if (pinsOpen) dg.open = true;
+        dg.addEventListener("toggle", () => { pinsOpen = dg.open; });
+        sheet.appendChild(dg);
       } else {
         sheet.appendChild(el("div", "task-hint", "在「全部参数」点 ☆，把常用参数置顶到这里。"));
       }
@@ -2625,6 +2628,7 @@
         try {
           fields = await api.comfyWorkflowFields(path);
           loadedPath = path;
+          pinsOpen = false; // 换工作流：常用区回落默认折叠
         } catch (error) {
           fields = [];
           note.textContent = "读参数失败：" + (error?.message || error);
