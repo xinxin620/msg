@@ -1785,8 +1785,8 @@
     if (host && state.phase === "assets" && (state.activeView === "资产生图提示词.md" || state.activeView === "资产确认台")) {
       loadView(host);
     }
-    // 出片落盘后重读当前集（采用状态从文件系统派生，重渲即最新）。
-    if (host && state.phase === "board" && state.activeView === "出片") {
+    // 出片/H3分镜落盘后重读当前集（采用状态从文件系统派生，重渲即最新）。
+    if (host && state.phase === "board" && (state.activeView === "出片" || state.activeView === "H3分镜.md")) {
       loadView(host);
     }
   }

@@ -230,22 +230,30 @@
     let section = ""; // unit | shot | prompt | contrast
     let fence = null; // { lang, lines[] }
 
+    const commitFence = () => {
+      const content = fence.lines.join("\n").replace(/^\n+|\n+$/g, "");
+      const target = shot || unit;
+      if (target) {
+        if (fence.lang === "zh" || section === "contrast") target.contrast = content;
+        else target.prompt = content;
+      }
+      fence = null;
+    };
+
     lines.forEach((line) => {
       const trimmed = line.trim();
 
       if (fence) {
-        if (trimmed.startsWith("```")) {
-          fence.content = fence.lines.join("\n").replace(/^\n+|\n+$/g, "");
-          const target = shot || unit;
-          if (target) {
-            if (fence.lang === "zh" || section === "contrast") target.contrast = fence.content;
-            else target.prompt = fence.content;
-          }
-          fence = null;
+        if (trimmed.startsWith("```")) { commitFence(); return; }
+        // 截断围栏（模型输出被 token 上限切断、闭合 ``` 缺失）会吞掉后续结构标题：
+        // 遇 ## H3-UNIT / ### SHOT / ### H3 提示词 / ### 中文对照 强制闭合，只丢半截块，不丢后续单元。
+        if (H3_UNIT_RE.test(trimmed) || H3_SHOT_RE.test(trimmed)
+            || /^###\s*H3\s*提示词/.test(trimmed) || /^###\s*中文对照/.test(trimmed)) {
+          commitFence();
+        } else {
+          fence.lines.push(line);
           return;
         }
-        fence.lines.push(line);
-        return;
       }
 
       if (trimmed.startsWith("```")) {

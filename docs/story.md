@@ -63,7 +63,7 @@
 - 未知结构降级为动作段落原样显示，正文一字不丢。
 
 ## 分镜/资产解析口径（`20261123-3`）
-- `parseH3` 跟 `liang-h3-storyboard-prompts` 骨架：`## H3-UNIT-… · 标题` / `- 时长：N 秒` / `### SHOT-…` / `### H3 提示词` 下英文 ```text 块 / `### 中文对照` 下中文块。**双块按 section 归属，不混**（英文块混中文=提示词污染，是 skill 点名的事故源）。解析不出单元时整篇 raw 兜底显示，不白屏。
+- `parseH3` 跟 `liang-h3-storyboard-prompts` 骨架：`## H3-UNIT-… · 标题` / `- 时长：N 秒` / `### SHOT-…` / `### H3 提示词` 下英文 ```text 块 / `### 中文对照` 下中文块。**双块按 section 归属，不混**（英文块混中文=提示词污染，是 skill 点名的事故源）。解析不出单元时整篇 raw 兜底显示，不白屏。**未闭合围栏容错（`20261202-9`）**：模型输出被 token 上限截断时闭合 ` ``` ` 常缺失，state machine 会把后续 `## H3-UNIT` 标题当块内正文吞掉——「追加·灵感」存盘成功却在分镜工作台/出片双双消失（二者共用 `parseH3`）。改：fence 内遇 `## H3-UNIT` / `### SHOT-` / `### H3 提示词` / `### 中文对照` 即强制闭合（`commitFence()` 把半截内容照常落为该 unit/shot 的 prompt/contrast），只丢截断块自身、不丢后续单元；模板保证结构标题不会出现在代码块内，故格式正常的文件零行为变化。
 - `parseVisualAssets`/`parseAssetPrompts` 跟 `liang-visual-assets-prompts` 的 `references/documents-and-extraction.md` 骨架：四分组标题精确匹配、`CHAR-/LOC-/PROP-/LOOK-/IMG-` ID 前缀；分组外内容（项目视觉方向/跨场连续性）只显示不解析。
 - 浏览器侧解析只做**即时反馈**（越界/缺块计数），结构校验权威仍在 skills 的 `validate_h3_storyboard.py`——两边规则冲突时以 skills 为准并回改这里。
 
