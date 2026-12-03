@@ -662,8 +662,12 @@
       .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
   }
 
-  // 读工作流（画布同款 userdata 端点）→ 转 API 格式。
-  async function comfyReadWorkflow(base, apiKey, path) {
+  // 读工作流原文（画布同款 userdata 端点），带缓存（key=base::path，仿画布 ensureWorkflowRaw）。
+  // 原文含 .groups（分组开关要），convert 后才丢，故单独缓存原文。force=true 绕缓存（工作流文件可能已改）。
+  const wfRawCache = new Map(); // `${base}::${path}` -> payload
+  async function comfyWorkflowRaw(base, apiKey, path, force) {
+    const cacheKey = `${base}::${path}`;
+    if (!force && wfRawCache.has(cacheKey)) return wfRawCache.get(cacheKey);
     const response = await fetch(
       `${COMFY_PROXY}api/userdata/${encodeURIComponent(`workflows/${path}`)}?base=${encodeURIComponent(base)}`,
       { method: "GET", cache: "no-store", headers: comfyHeaders({ apiKey }) },
@@ -676,7 +680,167 @@
     if (!payload || (!Array.isArray(payload.nodes) && !helper.isApiFormat(payload))) {
       throw new Error("这个文件不是可执行的 ComfyUI 工作流（既无 nodes 数组，也不是 API 格式）。");
     }
-    return helper.convert(payload, {});
+    wfRawCache.set(cacheKey, payload);
+    return payload;
+  }
+
+  // 读工作流 → 转 API 格式。options={offGroups,types,force}：offGroups 关组、types 启用前端节点过滤、force 绕原文缓存。
+  async function comfyReadWorkflow(base, apiKey, path, options = {}) {
+    const payload = await comfyWorkflowRaw(base, apiKey, path, options.force);
+    return COMFY_HELPER().convert(payload, { offGroups: options.offGroups || [], types: options.types || null });
+  }
+
+  // 列工作流分组标题 + 按文件旁路态播种的 offGroups（分组开关 UI 与生成前播种共用）。
+  // API 格式文件无 groups（convert 对 API 格式早返回、分组无效）→ groups/seed 都空，UI 隐藏胶囊行。
+  async function comfyWorkflowGroups(workflowPath) {
+    const cfg = comfyConfig();
+    if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。`);
+    if (!workflowPath) throw new Error("没选工作流。");
+    const helper = COMFY_HELPER();
+    const raw = await comfyWorkflowRaw(cfg.base, cfg.key, workflowPath);
+    if (helper.isApiFormat(raw)) return { groups: [], seed: [] };
+    const groups = (Array.isArray(raw.groups) ? raw.groups : [])
+      .map((g) => String(g?.title || "").trim()).filter(Boolean);
+    const uniq = [...new Set(groups)];
+    const seed = Array.isArray(helper.seedOffGroups?.(raw)) ? helper.seedOffGroups(raw) : [];
+    return { groups: uniq, seed };
+  }
+
+  /* ---- 参考图注入 + 「以连线为准」清理（照画布 comfy-node-patch 的纯逻辑子集，story 本地一份） ---- */
+  // 媒体加载节点表（class_type -> {kind, field}）：抄画布 MEDIA_LOADERS（comfy-node-patch.js:1107）。
+  const WF_MEDIA_LOADERS = {
+    LoadImage: { kind: "image", field: "image" },
+    LoadImageGoohai: { kind: "image", field: "image" },
+    LoadAudio: { kind: "audio", field: "audio" },
+    VHS_LoadVideo: { kind: "video", field: "video" },
+    LoadVideo: { kind: "video", field: "file" },
+  };
+  const WF_DT_BUNDLE_CLASS = "DT_MediaLoader";
+  const WF_DT_MAX = { image: 9, audio: 3, video: 3 };
+  const WF_DT_KEY = { image: "images", audio: "audios", video: "videos" };
+  const WF_MEDIA_BUNDLE_RE = /mediabundle|DT_LoadImagePlus|DT_BatchImageLoader|DT_Subfolder/i;
+  // 专用文本模板节点类（烧死的 FIFA/示例那种），清空它们；绝不含 CLIPTextEncode（抄画布 TEMPLATE_TEXT_CLASS_RE）。
+  const WF_TEMPLATE_TEXT_RE = /^(CR Text( Multiline)?|PrimitiveStringMultiline|StringLiteralEvalPrimitive|Comfy__StringPrimitive|TextMultiline|StringFunction)$/i;
+
+  // media_state 可能是字符串 JSON 或对象，统一解析成 {image:[文件名], audio:[...], video:[...]}（抄画布 parseMediaState:1130）。
+  function parseMediaState(value) {
+    let obj = value;
+    if (typeof value === "string") { try { obj = value.trim() ? JSON.parse(value) : {}; } catch (_) { obj = {}; } }
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) obj = {};
+    const out = {};
+    for (const kind of ["image", "audio", "video"]) {
+      const arr = Array.isArray(obj[WF_DT_KEY[kind]]) ? obj[WF_DT_KEY[kind]] : [];
+      out[kind] = arr.map((e) => (typeof e === "string" ? e : (e && typeof e === "object" && typeof e.filename === "string" ? e.filename : ""))).filter(Boolean);
+    }
+    return out;
+  }
+  // 把某 kind 的文件名列表写回 media_state（其余 kind 原样保留），服务端格式 {filename:...}（抄画布 writeMediaState:1142）。
+  function writeMediaState(node, kind, filenames) {
+    if (!node.inputs || typeof node.inputs !== "object") node.inputs = {};
+    const st = parseMediaState(node.inputs.media_state);
+    st[kind] = filenames;
+    node.inputs.media_state = JSON.stringify({
+      images: st.image.map((f) => ({ filename: f })),
+      audios: st.audio.map((f) => ({ filename: f })),
+      videos: st.video.map((f) => ({ filename: f })),
+    });
+  }
+  function refName(ref) { return ref.subfolder ? `${ref.subfolder}/${ref.name}` : ref.name; }
+
+  // 该 class_type 的某输入槽是否必填（抄画布 slotIsRequired:1253）——喂必填槽的多余加载节点不能删。
+  function slotIsRequired(types, classType, slotKey) {
+    const req = types?.[classType]?.input?.required;
+    if (!req) return false;
+    if (Array.isArray(req)) return req.some((p) => Array.isArray(p) && p[0] === slotKey);
+    return Object.prototype.hasOwnProperty.call(req, slotKey);
+  }
+
+  // 删超出 keepCount 的图片加载节点（保留前 keepCount 个；喂必填槽的保留；types 取不到则整体不删，比画布安全）。
+  // 删后清掉指向被删节点的悬空 [id,slot] 引用。story 不移植画布 autogrow 配平（不会凭空造多于上传数的槽）。
+  function dropExtraImageLoaders(promptObj, keepCount, types) {
+    if (!types) return; // object_info 不可用：宁可保留脏加载节点，也不盲删（可能删掉必填首帧）
+    const ids = Object.entries(promptObj || {})
+      .filter(([, node]) => node && WF_MEDIA_LOADERS[node.class_type] && WF_MEDIA_LOADERS[node.class_type].kind === "image")
+      .map(([id]) => id);
+    const feedsRequired = (id) => {
+      for (const [cid, node] of Object.entries(promptObj)) {
+        if (cid === id) continue;
+        for (const [key, value] of Object.entries(node.inputs || {})) {
+          if (Array.isArray(value) && String(value[0]) === id && slotIsRequired(types, node.class_type, key)) return true;
+        }
+      }
+      return false;
+    };
+    const removed = [];
+    for (const id of ids.slice(Math.max(0, keepCount))) {
+      if (feedsRequired(id)) continue;
+      delete promptObj[id]; removed.push(id);
+    }
+    if (removed.length) {
+      const rm = new Set(removed);
+      for (const node of Object.values(promptObj)) {
+        for (const [key, value] of Object.entries(node.inputs || {})) {
+          if (Array.isArray(value) && rm.has(String(value[0]))) delete node.inputs[key];
+        }
+      }
+    }
+  }
+
+  // 「以连线为准」：清空专用文本节点里烧死的模板（非系统/角色槽），别让它干扰本次生成（抄画布 :2615-2626）。
+  function clearBakedTemplates(promptObj) {
+    const helper = COMFY_HELPER();
+    const feedsTo = buildComfyFeedsTo(promptObj);
+    const isSystemKey = (k) => /(^|_)(system|role|instruction|persona)(_|$)/i.test(String(k || ""));
+    const isSystemField = (field) => isSystemKey(field.key) || (feedsTo[field.nodeId] || []).some(isSystemKey);
+    const edits = {};
+    for (const field of helper.editableFields(promptObj)) {
+      if (typeof field.value !== "string" || !field.value) continue;
+      if (!WF_TEMPLATE_TEXT_RE.test(field.classType)) continue;
+      if (isSystemField(field)) continue;
+      if (!edits[field.nodeId]) edits[field.nodeId] = {};
+      edits[field.nodeId][field.key] = "";
+    }
+    if (Object.keys(edits).length) helper.applyEdits(promptObj, edits);
+  }
+
+  // DT_MediaLoader 的 media_state 注入：replace=true 整组覆写为上传图（连线为准）、false 追加去重封顶 9（按原样）。
+  // media_state 若是连线来的（数组＝link）不覆写，免得拆线。
+  function applyDtMediaState(promptObj, uploaded, replace) {
+    const node = Object.values(promptObj || {}).find((n) => String(n?.class_type || "") === WF_DT_BUNDLE_CLASS);
+    if (!node?.inputs) return false;
+    if (Array.isArray(node.inputs.media_state)) return false;
+    const names = uploaded.map(refName);
+    if (replace) {
+      writeMediaState(node, "image", names.slice(0, WF_DT_MAX.image));
+    } else {
+      const merged = [...parseMediaState(node.inputs.media_state).image];
+      for (const nm of names) if (!merged.includes(nm) && merged.length < WF_DT_MAX.image) merged.push(nm);
+      writeMediaState(node, "image", merged);
+    }
+    return true;
+  }
+
+  // 把上传后的文件名写进工作流图片输入节点。opts={authoritative,types}：
+  // LoadImage 类按序填多槽；authoritative 且加载节点多于上传数时删多余；
+  // DT_MediaLoader 按 authoritative 覆写/追加；其余自带素材加载器放行不注入。
+  function applyRefImages(promptObj, uploaded, opts = {}) {
+    const { authoritative = true, types = null } = opts;
+    const loadNodes = Object.entries(promptObj || {}).filter(([, n]) => WF_MEDIA_LOADERS[n?.class_type]?.kind === "image");
+    uploaded.forEach((ref, i) => {
+      const target = loadNodes[Math.min(i, loadNodes.length - 1)];
+      if (!target) return;
+      const [, node] = target;
+      const field = WF_MEDIA_LOADERS[node.class_type].field;
+      if (node.inputs && typeof node.inputs === "object") node.inputs[field] = refName(ref);
+      else node.inputs = { [field]: refName(ref) };
+    });
+    if (authoritative && loadNodes.length && uploaded.length < loadNodes.length) {
+      dropExtraImageLoaders(promptObj, uploaded.length, types);
+    }
+    if (loadNodes.length) return true;
+    if (applyDtMediaState(promptObj, uploaded, authoritative)) return true;
+    if (Object.values(promptObj || {}).some((n) => WF_MEDIA_BUNDLE_RE.test(String(n?.class_type || "")))) return true;
+    return uploaded.length > 0;
   }
 
   // 提示词注入：把文本写进工作流正确的正向提示词字段（照搬画布 POSITIVE_RE / 系统槽判定 / combo 判）。
@@ -809,14 +973,15 @@
 
   // 列某工作流可覆写的标量参数（排除连线/文件槽/提示词类字段，提示词走 injectPrompt 通道）。
   // 返回带控件元数据（kind/min/max/step/options），与画布参数面板同口径。
-  async function comfyWorkflowFields(workflowPath) {
+  async function comfyWorkflowFields(workflowPath, offGroups) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载。");
     const cfg = comfyConfig();
     if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。`);
     if (!workflowPath) throw new Error("没选工作流。");
-    const prompt = await comfyReadWorkflow(cfg.base, cfg.key, workflowPath);
     const types = await comfyObjectInfo(cfg.base, cfg.key);
+    // 带 offGroups：关掉的组内节点不进 prompt，其参数也就不出现在面板（与生成口径一致）。
+    const prompt = await comfyReadWorkflow(cfg.base, cfg.key, workflowPath, { offGroups: offGroups || [], types });
     return helper.editableFields(prompt)
       .filter((f) => !WF_SKIP_KEY_RE.test(f.key))
       // 正向提示词/文本节点类字段不进参数面板（画布同款：提示词走注入通道，露出来会误导）
@@ -850,23 +1015,24 @@
 
   // 定位工作流的「秒数」字段（分镜时长注入用）：数值型且 key 命中 duration/seconds，或标签含「秒」。
   // 按工作流缓存，找不到返回 null（则该工作流不支持分镜时长联动，仍用面板值）。
-  const wfSecondsCache = new Map(); // workflowPath -> {field|null}
-  async function comfySecondsField(workflowPath) {
-    const hit = wfSecondsCache.get(workflowPath);
+  const wfSecondsCache = new Map(); // `${workflowPath}|${offGroups}` -> {field|null}
+  async function comfySecondsField(workflowPath, offGroups) {
+    const cacheKey = `${workflowPath}|${(offGroups || []).join(",")}`;
+    const hit = wfSecondsCache.get(cacheKey);
     if (hit) return hit.field;
     let field = null;
     try {
-      const fields = await comfyWorkflowFields(workflowPath);
+      const fields = await comfyWorkflowFields(workflowPath, offGroups);
       field = fields.find((f) => (f.kind === "number" || f.kind === "range")
         && (WF_SECONDS_DUR_RE.test(f.key) || WF_SECONDS_LABEL_RE.test(f.label))) || null;
     } catch (_) { field = null; }
-    wfSecondsCache.set(workflowPath, { field });
+    wfSecondsCache.set(cacheKey, { field });
     return field;
   }
 
   // 出图：读工作流 → 注入提示词 → 覆写用户参数 → /__comfy/prompt 提交 → /__comfy/history 轮询 → 取第一张输出图。
   // 结果经 /__comfy/view? 下载成 Blob（dataUrl 或 url，交给 resultToBlob 落盘，沿用保留历史）。
-  async function generateImageComfy({ prompt, workflowPath, model, signal, paramEdits } = {}) {
+  async function generateImageComfy({ prompt, workflowPath, model, signal, paramEdits, offGroups, authoritative = true } = {}) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
     const cfg = comfyConfig();
@@ -875,7 +1041,9 @@
     const headers = comfyHeaders(cfg.profile);
     if (!workflowPath) throw new Error("没有选中 ComfyUI 工作流，请先在画布 ComfyUI 设置里勾选一个。");
 
-    const basePrompt = await comfyReadWorkflow(base, cfg.key, workflowPath);
+    const types = await comfyObjectInfo(base, cfg.key);
+    const basePrompt = await comfyReadWorkflow(base, cfg.key, workflowPath, { offGroups: offGroups || [], types, force: true });
+    if (authoritative) clearBakedTemplates(basePrompt); // 02 无参考图，authoritative 只清烧死文本模板
     let finalPrompt = injectPrompt(basePrompt, String(prompt || ""));
     if (paramEdits && Object.keys(paramEdits).length) {
       finalPrompt = helper.applyEdits(finalPrompt, capWfEdits(paramEdits));
@@ -972,5 +1140,7 @@
     // ComfyUI 后端
     comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, comfyImageWorkflows, generateImageComfy,
     comfyWorkflowFields, capWfParam, capWfEdits, comfySecondsField,
+    comfyReadWorkflow, comfyWorkflowGroups, comfyObjectInfo,
+    applyRefImages, applyDtMediaState, clearBakedTemplates,
   };
 })();

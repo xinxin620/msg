@@ -371,20 +371,9 @@
       .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
   }
 
-  async function comfyReadWorkflow(base, apiKey, path) {
-    const response = await fetch(
-      `${COMFY_PROXY}api/userdata/${encodeURIComponent(`workflows/${path}`)}?base=${encodeURIComponent(base)}`,
-      { method: "GET", cache: "no-store", headers: comfyHeaders({ apiKey }) },
-    );
-    const text = await response.text();
-    let payload = null;
-    try { payload = JSON.parse(text); } catch (_) { payload = null; }
-    if (!response.ok) throw new Error(`读取工作流失败 HTTP ${response.status}`);
-    const helper = COMFY_HELPER();
-    if (!payload || (!Array.isArray(payload.nodes) && !helper.isApiFormat(payload))) {
-      throw new Error("这个文件不是可执行的 ComfyUI 工作流（既无 nodes 数组，也不是 API 格式）。");
-    }
-    return helper.convert(payload, {});
+  // 读工作流 → API 格式：委托 story-img（唯一实现，含原文缓存 + offGroups/types/force）。
+  function comfyReadWorkflow(base, apiKey, path, options) {
+    return IMG().comfyReadWorkflow(base, apiKey, path, options);
   }
 
   // 「勾选的」ComfyUI 工作流里，哪些是**出视频**的（comfyImageWorkflows 的反向）：
@@ -456,44 +445,8 @@
     return { name: payload.name, subfolder: payload.subfolder || "", type: payload.type || "input" };
   }
 
-  // 自定义素材加载器（DTUNG 的 DT_LoadImagePlus/DT_BatchImageLoader/DT_Subfolder 等，
-  // 从自带素材目录喂图、不接上传文件名）：识别到就放行，不拦、也不硬塞。
-  const MEDIA_BUNDLE_NODE_RE = /mediabundle|DT_LoadImagePlus|DT_BatchImageLoader|DT_Subfolder/i;
-  function hasMediaBundleNode(promptObj) {
-    return Object.values(promptObj || {}).some((n) => MEDIA_BUNDLE_NODE_RE.test(String(n?.class_type || "")));
-  }
-
-  // DT_MediaLoader 的 media_state 是 JSON 串 {"images":[{"filename":...}],...}，
-  // filename 按 ComfyUI input 目录解析——而 /upload/image 正落该目录，故把上传文件名
-  // 写进 media_state.images 即可真喂参考图（保留原 audios/videos，只覆写 images，上限 9）。
-  function applyDtMediaState(promptObj, uploaded) {
-    const node = Object.values(promptObj || {}).find((n) => /^DT_MediaLoader$/i.test(String(n?.class_type || "")));
-    if (!node?.inputs) return false;
-    // media_state 若是连线来的（数组＝link），不覆写，免得拆线。
-    if (Array.isArray(node.inputs.media_state)) return false;
-    let state = {};
-    try { const p = JSON.parse(node.inputs.media_state || "{}"); if (p && typeof p === "object" && !Array.isArray(p)) state = p; } catch (_) { state = {}; }
-    state.images = uploaded.slice(0, 9).map((ref) => ({ filename: ref.subfolder ? `${ref.subfolder}/${ref.name}` : ref.name }));
-    node.inputs.media_state = JSON.stringify(state);
-    return true;
-  }
-
-  // 把上传后的文件名写进工作流里的图片输入节点：LoadImage 类按顺序填多槽；
-  // DT_MediaLoader 写进 media_state.images；其余自带素材加载器放行不注入。
-  function applyRefImages(promptObj, uploaded) {
-    const loadNodes = Object.entries(promptObj || {}).filter(([, n]) => /loadimage/i.test(String(n?.class_type || "")));
-    uploaded.forEach((ref, i) => {
-      const target = loadNodes[Math.min(i, loadNodes.length - 1)];
-      if (!target) return;
-      const [, node] = target;
-      const field = node.inputs && "image" in node.inputs ? "image" : Object.keys(node.inputs || {})[0] || "image";
-      node.inputs[field] = ref.subfolder ? `${ref.subfolder}/${ref.name}` : ref.name;
-    });
-    if (loadNodes.length) return true;
-    if (applyDtMediaState(promptObj, uploaded)) return true;
-    if (hasMediaBundleNode(promptObj)) return true;
-    return uploaded.length > 0;
-  }
+  // 参考图注入（applyRefImages/applyDtMediaState/DT 素材包识别）与「以连线为准」清理
+  // 全部收编到 story-img（唯一实现），此处不再重复一份。见 IMG().applyRefImages。
 
   function comfyViewUrl(base, item) {
     const params = new URLSearchParams({
@@ -515,14 +468,19 @@
   }
 
   // 出片（ComfyUI）：读工作流 → 注入提示词（+ 上传参考图进 LoadImage 槽）→ 提交 → 轮询 → 取视频输出。
-  // 工作流参数覆写：枚举/上限/注入与 story-img 同机制（LABELS/cap 从 IMG 借，避免两份漂移）。
-  async function comfyWorkflowFields(workflowPath) {
+  // 工作流参数覆写 / 分组：枚举与 story-img 同机制（LABELS/cap/分组从 IMG 借，避免两份漂移）。
+  async function comfyWorkflowFields(workflowPath, offGroups) {
     const img = window.__MS_STORY_IMG__;
     if (!img?.comfyWorkflowFields) throw new Error("出图模块未加载（comfy 参数面板依赖它）。");
-    return img.comfyWorkflowFields(workflowPath);
+    return img.comfyWorkflowFields(workflowPath, offGroups);
+  }
+  async function comfyWorkflowGroups(workflowPath) {
+    const img = window.__MS_STORY_IMG__;
+    if (!img?.comfyWorkflowGroups) throw new Error("出图模块未加载（分组开关依赖它）。");
+    return img.comfyWorkflowGroups(workflowPath);
   }
 
-  async function generateVideoComfy({ prompt, images = [], workflowPath, signal, paramEdits } = {}) {
+  async function generateVideoComfy({ prompt, images = [], workflowPath, signal, paramEdits, offGroups, authoritative = true } = {}) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
     const cfg = comfyConfig();
@@ -531,23 +489,24 @@
     const base = cfg.base;
     const headers = comfyHeaders(cfg.profile);
 
-    const basePrompt = await comfyReadWorkflow(base, cfg.key, workflowPath);
+    const types = await IMG().comfyObjectInfo(base, cfg.key);
+    const basePrompt = await comfyReadWorkflow(base, cfg.key, workflowPath, { offGroups: offGroups || [], types, force: true });
     if (images.length) {
       const uploaded = [];
       for (let i = 0; i < images.length; i++) {
         const blob = images[i];
         uploaded.push(await comfyUploadImage(blob, `ms_ref_${Date.now()}_${i}.png`, cfg.profile));
       }
-      // 传了图但工作流没有图片输入节点＝静默丢参考图，明确报错（不假装成功）。
-      if (!applyRefImages(basePrompt, uploaded)) {
-        throw new Error(`已上传 ${uploaded.length} 张参考图，但这个工作流里没有图片输入节点（LoadImage 类）可接——给工作流补 LoadImage 节点，或把该镜模式设成 base 走纯文生视频。`);
+      // 传了图但工作流没有任何图片输入节点＝静默丢参考图，明确报错（不假装成功）。
+      if (!IMG().applyRefImages(basePrompt, uploaded, { authoritative, types })) {
+        throw new Error(`已上传 ${uploaded.length} 张参考图，但这个工作流里没有图片输入节点（LoadImage / DT_MediaLoader 等）可接——给工作流补图片输入节点，或把该镜模式设成 base 走纯文生视频。`);
       }
     }
+    if (authoritative) IMG().clearBakedTemplates(basePrompt); // 清工作流自带烧死文本模板（在注入提示词前）
     const finalPrompt = (() => {
       let fp = injectPrompt(basePrompt, String(prompt || ""));
-      const img = window.__MS_STORY_IMG__;
-      if (paramEdits && Object.keys(paramEdits).length && img?.capWfEdits) {
-        fp = helper.applyEdits(fp, img.capWfEdits(paramEdits));
+      if (paramEdits && Object.keys(paramEdits).length && IMG().capWfEdits) {
+        fp = helper.applyEdits(fp, IMG().capWfEdits(paramEdits));
       }
       return fp;
     })();
@@ -604,7 +563,7 @@
 
   window.__MS_STORY_VIDEO__ = {
     videoReady, resolveVideoConfig, videoTransits, transitDefaultModel, activeVideoProfile,
-    generateVideo, comfyVideoWorkflows, generateVideoComfy, comfyWorkflowFields, comfyConfig, comfyReady,
+    generateVideo, comfyVideoWorkflows, generateVideoComfy, comfyWorkflowFields, comfyWorkflowGroups, comfyConfig, comfyReady,
     // 结果下载复用 story-img 的 resultToBlob（{blob}/{dataUrl}/{url} 三态已覆盖视频）。
     resultToBlob: (result, signal) => {
       const img = IMG();
