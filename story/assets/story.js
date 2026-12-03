@@ -2592,6 +2592,7 @@
     }
 
     function paint() {
+      const wasOpen = !!(sheet.querySelector(".wp-all") || {}).open; // 重绘前记展开态（画布同款）
       sheet.replaceChildren();
       if (!getPath() || !fields.length) { note.textContent = ""; return; }
       note.textContent = `共 ${fields.length} 项（清空即工作流原值）`;
@@ -2611,7 +2612,8 @@
       det.appendChild(el("summary", null, `全部参数（${fields.length}）`));
       const body = el("div", "wp-row");
       fields.forEach((f) => body.appendChild(cellWrap(f, null, ids.includes(f.id))));
-      det.appendChild(body);
+      det.append(body);
+      if (wasOpen) det.open = true;
       sheet.appendChild(det);
     }
 
