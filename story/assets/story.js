@@ -2789,6 +2789,75 @@
     await FS.writeText(state.token, `剧集/${epName}/${MANUAL_ASSETS_FILE}`, serializeManualAssets(arr));
   }
 
+  /* ---- 03 出片参考图槽位：卡上的手动改动落盘，刷新不丢 ---- */
+  // 一行一单元：`- <单元ID> | <picture>:<资产ID|LOCAL 文件名>,…`。资产ID＝跟随 02 该资产最新采用图；
+  // `LOCAL-` 开头＝卡上本地上传的图（同集 assets/ 里的精确文件）。没记录＝按分镜自动匹配；记录为空＝该单元不喂参考图。
+  const VIDEO_REFS_FILE = "出片参考图.md";
+  const LOCAL_REF_PREFIX = "LOCAL";
+  const isLocalRefId = (id) => String(id || "").toUpperCase().startsWith(`${LOCAL_REF_PREFIX}-`);
+  function parseUnitRefs(text) {
+    const out = {};
+    String(text || "").split("\n").forEach((line) => {
+      if (!line.startsWith("- ")) return;
+      const parts = line.slice(2).split("|");
+      const unitId = (parts[0] || "").trim();
+      if (!unitId) return;
+      const slots = [];
+      (parts[1] || "").split(",").forEach((tok) => {
+        const m = /^(\d+):(.*)$/.exec(tok.trim());
+        if (m) slots.push({ picture: Number(m[1]), id: m[2].trim() });
+      });
+      out[unitId] = slots;
+    });
+    return out;
+  }
+  function serializeUnitRefs(map) {
+    const head = [
+      "# 出片参考图槽位",
+      "",
+      "> 由「03 分镜出片」卡上改参考图时自动维护：一行一个单元，`- 单元ID | Picture:资产ID,…`。",
+      "> 资产ID＝跟随 02 该资产最新采用图；`LOCAL-` 开头＝卡上本地上传的图（文件在同集 assets/）。",
+      "> 删掉整行＝该单元回到按分镜自动匹配；行里没有槽位＝该单元不喂参考图。",
+      "",
+    ];
+    const lines = Object.keys(map).filter((k) => Array.isArray(map[k]))
+      .map((k) => `- ${k} | ${map[k].map((s) => `${s.picture}:${s.id}`).join(",")}`);
+    return head.concat(lines).join("\n") + "\n";
+  }
+  // 读失败（含缺文件）一律退成全表空＝纯自动匹配，不硬拦出片渲染。
+  async function readUnitRefs(epName) {
+    try {
+      return parseUnitRefs((await FS.readText(state.token, `剧集/${epName}/${VIDEO_REFS_FILE}`)).text);
+    } catch (_) {
+      return {};
+    }
+  }
+  async function writeUnitRefs(epName, map) {
+    await FS.writeText(state.token, `剧集/${epName}/${VIDEO_REFS_FILE}`, serializeUnitRefs(map));
+  }
+  // 卡上槽位 → 记录条目：picture 用槽位自己的编号（删中间一张后仍标原来的 P，不重排），
+  // 没匹配到资产的槽写空 id（`3:`）保住占位。
+  function slotsToRefs(slots) {
+    return (slots || []).map((s) => ({ picture: s.picture || 1, id: s.refId || "" }));
+  }
+  // 新加槽位的 Picture 编号：现有最大 +1（删过中间槽后不按长度算，避免编号撞车）。
+  function nextPicture(slots) {
+    return (slots || []).reduce((mx, s) => Math.max(mx, Number(s.picture) || 0), 0) + 1;
+  }
+  // 本地上传图落盘名：`LOCAL-<单元ID>-<n>.<ext>`，取第一空位（同 ID 重传留历史，latestAdopted 那套序号规则不参与）。
+  async function nextLocalRefName(epName, unitId, mime) {
+    let files = [];
+    try {
+      files = (await FS.listDir(state.token, `剧集/${epName}/${ASSETS_DIR}`)).files.map((f) => f.name);
+    } catch (_) { /* 目录还不存在，从 1 开始 */ }
+    const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" }[mime] || "png";
+    const base = `${LOCAL_REF_PREFIX}-${unitId}`;
+    const owned = files.filter((n) => new RegExp(`^${escapeRegExp(base)}-\\d+\\.(png|jpe?g|webp|gif)$`, "i").test(n));
+    let n = 1;
+    while (owned.some((x) => x.toLowerCase() === `${base}-${n}.${ext}`.toLowerCase())) n++;
+    return `${base}-${n}.${ext}`;
+  }
+
   // 当前后端就绪？（api 看图片 API 配置；comfy 看 ComfyUI 配置 + 已勾选工作流）
   function confirmBackendReady() {
     if (confirmBackend === "comfy") return IMG.comfyReady();
@@ -3850,24 +3919,37 @@
     const fuzzy = assetItems.map((a) => ({ a, s: nameScore(a) })).filter((c) => c.s >= 2).sort((x, y) => y.s - x.s);
     return fuzzy.length ? fuzzy[0].a : null;
   }
-  // 单个 imgId → 已采用图 → dataURL（供喂接口）+ blob（供 ComfyUI 上传）+ 缩略 objectURL。
-  async function resolveSlotFile(ep, imgId, order, picture, charName) {
-    const fileName = await latestAdopted(ep.name, imgId);
-    if (!fileName) return { order, picture, charName, imgId, fileName: "", dataUrl: "", blob: null, thumbUrl: "", status: "no-adoption" };
+  // 槽位 id → 图文件 → dataURL（供喂接口）+ blob（供 ComfyUI 上传）+ 缩略 objectURL。
+  // id 两种：`LOCAL-…`＝卡上本地上传落盘的精确文件名；其余＝02 资产 IMG-ID（跟随其最新采用图）。
+  async function resolveSlotFile(ep, id, order, picture, charName) {
+    const local = isLocalRefId(id);
+    const fileName = local ? id : await latestAdopted(ep.name, id);
+    if (!fileName) return { order, picture, charName, refId: id, imgId: local ? "" : id, fileName: "", dataUrl: "", blob: null, thumbUrl: "", status: local ? "unmatched" : "no-adoption" };
     try {
       const file = await FS.readBlob(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${fileName}`);
       const dataUrl = await GEN.downscaleToDataUrl(file, 1024, 0.8);
-      return { order, picture, charName, imgId, fileName, dataUrl, blob: file, thumbUrl: URL.createObjectURL(file), status: "ok" };
+      return { order, picture, charName, refId: id, imgId: local ? "" : id, fileName, dataUrl, blob: file, thumbUrl: URL.createObjectURL(file), status: local ? "manual" : "ok" };
     } catch (error) {
-      return { order, picture, charName, imgId, fileName, dataUrl: "", blob: null, thumbUrl: "", status: "unmatched", error: error?.message || String(error) };
+      return { order, picture, charName, refId: id, imgId: local ? "" : id, fileName, dataUrl: "", blob: null, thumbUrl: "", status: "unmatched", error: error?.message || String(error) };
     }
+  }
+  // 记录条目 → 槽位。空 id＝占位槽（没资产，不喂图）；缺文件的 LOCAL 槽保留占位，让用户看得见并手动处理。
+  async function slotsFromRecord(ep, entries, assetItems) {
+    const out = [];
+    for (const s of entries || []) {
+      const picture = s.picture || out.length + 1;
+      if (!s.id) { out.push({ order: out.length + 1, picture, charName: "", refId: "", imgId: "", fileName: "", dataUrl: "", blob: null, thumbUrl: "", status: "unmatched" }); continue; }
+      const asset = !isLocalRefId(s.id) && (assetItems || []).find((a) => String(a.id).toUpperCase() === String(s.id).toUpperCase());
+      out.push(await resolveSlotFile(ep, s.id, out.length + 1, picture, asset ? (asset.name || s.id) : ""));
+    }
+    return out;
   }
   async function resolveUnitReferences(unit, assetItems, ep) {
     const parsed = parsePictureSlots(unit);
     const out = [];
     for (const p of parsed) {
       const asset = matchAsset(p.charName, p.refKey, assetItems);
-      if (!asset) { out.push({ order: out.length + 1, picture: p.picture, charName: p.charName, imgId: "", fileName: "", dataUrl: "", blob: null, thumbUrl: "", status: "unmatched" }); continue; }
+      if (!asset) { out.push({ order: out.length + 1, picture: p.picture, charName: p.charName, refId: "", imgId: "", fileName: "", dataUrl: "", blob: null, thumbUrl: "", status: "unmatched" }); continue; }
       out.push(await resolveSlotFile(ep, asset.id, out.length + 1, p.picture, p.charName || asset.name));
     }
     return out;
@@ -3899,12 +3981,23 @@
       });
     } catch (_) { /* 手动卡读失败不硬拦出片 */ }
 
+    // 槽位记录（出片参考图.md）：有记录的单元按记录还原（含本地上传图与手动删槽），没有＝自动匹配。
+    const refsRecord = await readUnitRefs(ep.name);
     const refsByUnit = {};
     const adoptedVideo = {};
     await Promise.all(units.map(async (u) => {
-      refsByUnit[u.id] = await resolveUnitReferences(u, assetItems, ep);
+      refsByUnit[u.id] = Array.isArray(refsRecord[u.id])
+        ? await slotsFromRecord(ep, refsRecord[u.id], assetItems)
+        : await resolveUnitReferences(u, assetItems, ep);
       adoptedVideo[u.id] = await latestAdoptedVideo(ep.name, u.id);
     }));
+    // 槽位改动只写「这一单元」的记录（其余单元保持无记录＝继续按分镜自动匹配，分镜改了也跟得上）。
+    // drop=true 删掉本单元记录（「重新自动匹配」）。读写都走 FS，失败由调用处 toast 提示。
+    const persistRefs = async (unitId, drop) => {
+      if (drop) delete refsRecord[unitId];
+      else refsRecord[unitId] = slotsToRefs(refsByUnit[unitId]);
+      await writeUnitRefs(ep.name, refsRecord);
+    };
 
     host.replaceChildren();
     const doneCount = units.filter((u) => adoptedVideo[u.id]).length;
@@ -4055,7 +4148,7 @@
     else { try { loadVideoTransits(); } catch (e) { toast("读视频 API 中转失败：" + (e?.message || e), true); } }
 
     const grid = el("div", "confirm-grid");
-    units.forEach((u) => grid.appendChild(videoCard(u, { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive })));
+    units.forEach((u) => grid.appendChild(videoCard(u, { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive, persistRefs })));
     host.appendChild(grid);
 
     // 回显已出片视频。
@@ -4181,6 +4274,8 @@
 
     const refsZone = el("div", "video-refs");
     card.appendChild(refsZone);
+    // 槽位改动写回 出片参考图.md：失败只提示，不回滚界面（内存里已是新状态，下次改动会再试）。
+    const saveRefs = (drop) => ctx.persistRefs(unit.id, drop).catch((e) => toast("参考图记录保存失败：" + (e?.message || e), true));
     function renderRefs() {
       refsZone.replaceChildren();
       const mode = String(unit.meta?.["模式"] || "reference").toLowerCase();
@@ -4192,11 +4287,12 @@
         else chip.appendChild(el("span", "video-ref-ph", slot.status === "unmatched" ? "未匹配" : slot.status === "no-adoption" ? "未出图" : "?"));
         chip.appendChild(el("span", "video-ref-label", "P" + slot.picture));
         const rm = el("button", "video-ref-rm", "×");
-        rm.type = "button"; rm.title = "移除这张参考图";
-        rm.addEventListener("click", () => {
+        rm.type = "button"; rm.title = "移除这张参考图（记进 出片参考图.md，刷新不还原）";
+        rm.addEventListener("click", async () => {
           if (slot.thumbUrl && String(slot.thumbUrl).startsWith("blob:")) URL.revokeObjectURL(slot.thumbUrl);
           refsByUnit[unit.id].splice(i, 1);
           renderRefs();
+          await saveRefs();
         });
         chip.appendChild(rm);
         refsZone.appendChild(chip);
@@ -4209,10 +4305,12 @@
       pickCombo.onChange(async (id) => {
         if (!id) return;
         const item = assetItems.find((a) => a.id === id);
-        const resolved = await resolveSlotFile(ep, id, (refsByUnit[unit.id]?.length || 0) + 1, (refsByUnit[unit.id]?.length || 0) + 1, item?.name || "");
+        const pic = nextPicture(refsByUnit[unit.id]);
+        const resolved = await resolveSlotFile(ep, id, (refsByUnit[unit.id]?.length || 0) + 1, pic, item?.name || "");
         (refsByUnit[unit.id] = refsByUnit[unit.id] || []).push(resolved);
         pickCombo.el.hidden = true;
         renderRefs();
+        await saveRefs();
       });
       const fileInput = document.createElement("input");
       fileInput.type = "file"; fileInput.accept = "image/*"; fileInput.style.display = "none";
@@ -4221,20 +4319,26 @@
         fileInput.value = "";
         if (!file) return;
         try {
-          const dataUrl = await GEN.downscaleToDataUrl(file, 1024, 0.8);
+          // 本地图先落盘 assets/（LOCAL-<单元>-n.<ext>）再进槽：槽里只记文件名，刷新才能读回来。
+          const name = await nextLocalRefName(ep.name, unit.id, file.type);
+          await FS.writeBinary(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${name}`, file, file.type);
           const n = (refsByUnit[unit.id]?.length || 0) + 1;
-          (refsByUnit[unit.id] = refsByUnit[unit.id] || []).push({ order: n, picture: n, charName: "本地", imgId: "", fileName: "", dataUrl, blob: file, thumbUrl: URL.createObjectURL(file), status: "manual" });
+          const dataUrl = await GEN.downscaleToDataUrl(file, 1024, 0.8);
+          (refsByUnit[unit.id] = refsByUnit[unit.id] || []).push({ order: n, picture: nextPicture(refsByUnit[unit.id]), charName: "本地", refId: name, imgId: "", fileName: name, dataUrl, blob: file, thumbUrl: URL.createObjectURL(file), status: "manual" });
           renderRefs();
+          await saveRefs();
         } catch (error) { toast("图片处理失败：" + (error?.message || error), true); }
       });
       addBtn.addEventListener("click", () => { pickCombo.el.hidden = !pickCombo.el.hidden; if (!pickCombo.el.hidden) fileInput.click(); });
       refsZone.append(addBtn, pickCombo.el, fileInput);
       const rematch = el("button", "btn-ghost video-ref-rematch", "重新自动匹配");
       rematch.type = "button";
+      rematch.title = "按分镜「主体映射/参考图」重算，并清掉本单元在 出片参考图.md 里的手动记录";
       rematch.addEventListener("click", async () => {
         (refsByUnit[unit.id] || []).forEach((s) => s.thumbUrl && String(s.thumbUrl).startsWith("blob:") && URL.revokeObjectURL(s.thumbUrl));
         refsByUnit[unit.id] = await resolveUnitReferences(unit, assetItems, ep);
         renderRefs();
+        await saveRefs(true); // 清掉本单元手动记录，回到「按分镜自动匹配」
       });
       refsZone.appendChild(rematch);
     }
