@@ -2424,6 +2424,118 @@
     try { localStorage.setItem(CONFIRM_API_KEY, JSON.stringify({ transitId: confirmApiTransit, model: confirmApiModel })); } catch (_) {}
   }
 
+  // 02 图片 API 参数覆写（对齐画布图片节点）：ratio=""=跟随视图档比例；size=画质档。
+  const CONFIRM_IMAGE_PARAMS_KEY = "manshiguang:story:confirm-image-params";
+  let confirmImageRatio = "";
+  let confirmImageSize = "2K";
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONFIRM_IMAGE_PARAMS_KEY) || "{}");
+    confirmImageRatio = String(saved.ratio || "");
+    confirmImageSize = ["1K", "2K", "4K"].includes(saved.size) ? saved.size : "2K";
+  } catch (_) {}
+  function persistConfirmImageParams() {
+    try { localStorage.setItem(CONFIRM_IMAGE_PARAMS_KEY, JSON.stringify({ ratio: confirmImageRatio, size: confirmImageSize })); } catch (_) {}
+  }
+
+  // ComfyUI 工作流参数覆写：{ [workflowPath]: { [nodeId]: { key: value } } }，两链路各存各的。
+  const WF_IMAGE_PARAMS_KEY = "manshiguang:story:confirm-comfy-params";
+  const WF_VIDEO_PARAMS_KEY = "manshiguang:story:video-comfy-params";
+  function readWfParams(key) {
+    try { const o = JSON.parse(localStorage.getItem(key) || "{}"); return o && typeof o === "object" ? o : {}; } catch (_) { return {}; }
+  }
+  function persistWfParams(key, store) {
+    try { localStorage.setItem(key, JSON.stringify(store)); } catch (_) {}
+  }
+  let wfParamsImage = readWfParams(WF_IMAGE_PARAMS_KEY);
+  let wfParamsVideo = readWfParams(WF_VIDEO_PARAMS_KEY);
+
+  /* ---- 参数面板共用件（照搬画布 video-inspector 的分段按钮 + comfy-node 的按节点覆写） ---- */
+  function segmentInto(row, label, opts, getVal, setVal) {
+    row.appendChild(el("span", "task-label", label));
+    const btns = opts.map(([value, text, title]) => {
+      const b = el("button", "btn-ghost confirm-back" + (String(getVal()) === String(value) ? " is-active" : ""), text);
+      b.type = "button";
+      if (title) b.title = title;
+      b.addEventListener("click", () => {
+        if (String(getVal()) === String(value)) return;
+        setVal(value);
+        btns.forEach((x) => x.classList.remove("is-active"));
+        b.classList.add("is-active");
+      });
+      row.appendChild(b);
+      return b;
+    });
+  }
+
+  // ComfyUI 工作流参数行：选中工作流后枚举其可改标量字段（步数/CFG/种子/宽高…），
+  // 改动按 nodeId:key 记进该工作流的覆写表，提交时经 applyEdits 注入（危险参数上限在 story-img 钉）。
+  function comfyParamsRow(api, store, paramsKey, getPath) {
+    const wrap = el("div", "confirm-wfrow is-hidden");
+    const label = el("span", "task-label", "工作流参数");
+    const note = el("span", "task-hint", "");
+    const grid = el("div", "wf-params-grid");
+    const clearBtn = el("button", "btn-ghost confirm-back wf-params-clear", "清除覆写");
+    clearBtn.type = "button";
+    wrap.append(label, note, clearBtn, grid);
+    let loadedPath = "";
+    const cur = () => (store[getPath()] = store[getPath()] || {});
+    clearBtn.addEventListener("click", () => {
+      delete store[getPath()];
+      persistWfParams(paramsKey, store);
+      loadedPath = "";
+      render();
+    });
+    function fieldControl(f) {
+      const box = el("div", "wf-param");
+      box.appendChild(el("span", "wp-label", [escapeHtml(f.label), escapeHtml(f.classType)].join(" ")));
+      const saved = cur()[f.nodeId] && f.key in cur()[f.nodeId] ? cur()[f.nodeId][f.key] : f.value;
+      const set = (v) => { cur()[f.nodeId] = cur()[f.nodeId] || {}; cur()[f.nodeId][f.key] = v; persistWfParams(paramsKey, store); };
+      let input;
+      if (f.type === "boolean") {
+        input = el("input", "wp-input"); input.type = "checkbox"; input.checked = !!saved;
+        input.addEventListener("change", () => set(input.checked));
+      } else if (f.type === "number") {
+        input = el("input", "wp-input"); input.type = "number"; input.step = "any"; input.value = String(saved);
+        input.addEventListener("change", () => {
+          const n = Number(input.value);
+          if (Number.isFinite(n)) set(Math.round(n * 1000) / 1000);
+        });
+      } else {
+        input = el("input", "wp-input"); input.type = "text"; input.value = String(saved);
+        input.addEventListener("change", () => set(input.value));
+      }
+      box.appendChild(input);
+      if (f.type === "number" && /seed/i.test(f.key)) {
+        const rnd = el("button", "btn-ghost confirm-back wp-rand", "随机");
+        rnd.type = "button";
+        rnd.addEventListener("click", () => { const n = Math.floor(Math.random() * 2 ** 31); input.value = String(n); set(n); });
+        box.appendChild(rnd);
+      }
+      return box;
+    }
+    async function render() {
+      const path = getPath();
+      if (!path) { note.textContent = ""; grid.replaceChildren(); return; }
+      if (loadedPath !== path) {
+        note.textContent = "读取参数…";
+        try {
+          render._fields = await api.comfyWorkflowFields(path);
+          loadedPath = path;
+        } catch (error) {
+          note.textContent = "读参数失败：" + (error?.message || error);
+          grid.replaceChildren();
+          return;
+        }
+      }
+      const fields = render._fields || [];
+      if (!fields.length) { note.textContent = "该工作流没有可改参数"; grid.replaceChildren(); return; }
+      note.textContent = `共 ${fields.length} 项（留空即工作流原值）`;
+      grid.replaceChildren(...fields.map(fieldControl));
+    }
+    wrap.reload = render;
+    return wrap;
+  }
+
   // 手动添加的自定义卡片（不走 IMG- 条目）持久化在 剧集/<EP>/手动资产.md，
   // 一行一张卡 `- ID | 名称 | 类型标签`；不污染 资产生图提示词.md。
   // 旧 localStorage 数据读出时自动并入落盘（迁移一次）。
@@ -2495,12 +2607,13 @@
       const result = await IMG.generateImageComfy({
         prompt,
         workflowPath: confirmComfyWorkflow,
+        paramEdits: wfParamsImage[confirmComfyWorkflow] || {},
         signal,
       });
       return await IMG.resultToBlob(result, signal);
     }
     const result = await IMG.generateImage({
-      prompt, aspectRatio, imageSize: "2K",
+      prompt, aspectRatio: confirmImageRatio || aspectRatio, imageSize: confirmImageSize,
       profileId: confirmApiTransit || undefined,
       model: confirmApiModel || undefined,
       signal,
@@ -2656,7 +2769,7 @@
     wfRow.appendChild(el("span", "task-label", "ComfyUI 工作流"));
     const wfCombo = comboSelect([]);
     wfCombo.el.classList.add("confirm-wf-combo");
-    wfCombo.onChange((p) => persistConfirmComfyWorkflow(p));
+    wfCombo.onChange((p) => { persistConfirmComfyWorkflow(p); imgWfParams.reload(); });
     wfRow.appendChild(wfCombo.el);
     const wfNote = el("span", "task-hint confirm-wf-note", "");
     wfRow.appendChild(wfNote);
@@ -2673,6 +2786,21 @@
     apiRow.appendChild(transitCombo.el);
     apiRow.appendChild(modelCombo.el);
     batch.appendChild(apiRow);
+
+    // 图片 API 参数（比例覆写 / 画质），仅 api 后端。
+    const imgParamRow = el("div", "confirm-apirow" + (confirmBackend === "api" ? "" : " is-hidden"));
+    segmentInto(imgParamRow, "比例",
+      [["", "跟随视图"], ["1:1", "1:1"], ["16:9", "16:9"], ["9:16", "9:16"], ["4:3", "4:3"], ["3:4", "3:4"], ["3:2", "3:2"], ["2:3", "2:3"]],
+      () => confirmImageRatio, (v) => { confirmImageRatio = v; persistConfirmImageParams(); });
+    segmentInto(imgParamRow, "画质",
+      [["1K", "1K"], ["2K", "2K"], ["4K", "4K"]],
+      () => confirmImageSize, (v) => { confirmImageSize = v; persistConfirmImageParams(); });
+    batch.appendChild(imgParamRow);
+
+    // ComfyUI 工作流参数覆写，仅 comfy 后端 + 选了工作流时显示。
+    const imgWfParams = comfyParamsRow(IMG, wfParamsImage, WF_IMAGE_PARAMS_KEY, () => confirmComfyWorkflow);
+    if (confirmBackend === "comfy") imgWfParams.classList.remove("is-hidden");
+    batch.appendChild(imgWfParams);
 
     // 加载已建图片 API 中转清单 + 该中转的模型清单（默认选中当前启用中转 + 其自动模型）。
     function loadApiTransits() {
@@ -2852,6 +2980,7 @@
         wfNote.textContent = list.length
           ? `已勾选 ${checkedCount} 个，其中出图 ${list.length} 个（非出图已隐藏）`
           : (checkedCount ? "勾选的里没有识别出出图工作流（末端没接 SaveImage）" : "这个 ComfyUI 还没勾选工作流（去画布 ComfyUI 设置勾选）");
+        imgWfParams.reload();
       } catch (error) {
         wfNote.textContent = "筛出图工作流失败：" + (error?.message || error);
       }
@@ -2863,6 +2992,8 @@
       comfyBtn.classList.remove("is-active");
       wfRow.classList.add("is-hidden");
       apiRow.classList.remove("is-hidden");
+      imgParamRow.classList.remove("is-hidden");
+      imgWfParams.classList.add("is-hidden");
       if (!apiRow._loaded) loadApiTransits();
     });
     comfyBtn.addEventListener("click", () => {
@@ -2872,6 +3003,9 @@
       apiBtn.classList.remove("is-active");
       wfRow.classList.remove("is-hidden");
       apiRow.classList.add("is-hidden");
+      imgParamRow.classList.add("is-hidden");
+      imgWfParams.classList.remove("is-hidden");
+      imgWfParams.reload();
       loadComfyWorkflows();
     });
     if (confirmBackend === "comfy") { try { loadComfyWorkflows(); } catch (e) { wfNote.textContent = "读工作流失败：" + (e?.message || e); } }
@@ -3267,8 +3401,21 @@
 
   const VIDEO_RES_KEY = "manshiguang:story:video-resolution";
   let videoResolution = "720P";
-  try { const r = localStorage.getItem(VIDEO_RES_KEY); if (r === "720P" || r === "1080P") videoResolution = r; } catch (_) {}
+  try { const r = localStorage.getItem(VIDEO_RES_KEY); if (["480P", "720P", "1080P", "4K"].includes(r)) videoResolution = r; } catch (_) {}
   function persistVideoResolution() { try { localStorage.setItem(VIDEO_RES_KEY, videoResolution); } catch (_) {} }
+
+  // 03 视频 API 参数（对齐画布视频节点）：比例覆写 / 时长（""=跟分镜 4~15s clamp，固定值原样喂接口）。
+  const VIDEO_PARAMS_KEY = "manshiguang:story:video-params";
+  let videoRatio = "";
+  let videoDurationFixed = "";
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIDEO_PARAMS_KEY) || "{}");
+    videoRatio = String(saved.ratio || "");
+    videoDurationFixed = String(saved.duration || "");
+  } catch (_) {}
+  function persistVideoParams() {
+    try { localStorage.setItem(VIDEO_PARAMS_KEY, JSON.stringify({ ratio: videoRatio, duration: videoDurationFixed })); } catch (_) {}
+  }
 
   function videoBackendReady() {
     if (videoBackend === "comfy") return VID.comfyReady();
@@ -3296,12 +3443,17 @@
     const prompt = unit.prompt;
     if (videoBackend === "comfy") {
       if (!videoComfyWorkflow) throw new Error("ComfyUI 没选视频工作流，请到顶部「ComfyUI 工作流」下拉选一个。");
-      const result = await VID.generateVideoComfy({ prompt, images: blobs, workflowPath: videoComfyWorkflow, signal });
+      const result = await VID.generateVideoComfy({
+        prompt, images: blobs, workflowPath: videoComfyWorkflow,
+        paramEdits: wfParamsVideo[videoComfyWorkflow] || {},
+        signal,
+      });
       return await VID.resultToBlob(result, signal);
     }
+    const durFixed = Number(videoDurationFixed) || 0;
     const result = await VID.generateVideo({
-      prompt, images: dataUrls, duration: clampDuration(unit.meta?.["时长"]),
-      aspectRatio: "16:9", resolution: videoResolution,
+      prompt, images: dataUrls, duration: durFixed || clampDuration(unit.meta?.["时长"]),
+      aspectRatio: videoRatio || "16:9", resolution: videoResolution,
       profileId: videoApiTransit || undefined, model: videoApiModel || undefined, signal,
     });
     return await VID.resultToBlob(result, signal);
@@ -3535,12 +3687,35 @@
     apiRow.appendChild(el("span", "task-label", "模型"));
     apiRow.appendChild(modelCombo.el);
     apiRow.appendChild(el("span", "task-label", "分辨率"));
-    const res720 = el("button", "btn-ghost confirm-back" + (videoResolution === "720P" ? " is-active" : ""), "720P");
-    res720.type = "button";
-    const res1080 = el("button", "btn-ghost confirm-back" + (videoResolution === "1080P" ? " is-active" : ""), "1080P");
-    res1080.type = "button";
-    apiRow.append(res720, res1080);
+    const RES_OPTS = [["480P", "480P"], ["720P", "720P"], ["1080P", "1080P"], ["4K", "4K"]];
+    const resBtns = RES_OPTS.map(([value, text]) => {
+      const b = el("button", "btn-ghost confirm-back" + (videoResolution === value ? " is-active" : ""), text);
+      b.type = "button";
+      b.addEventListener("click", () => {
+        videoResolution = value; persistVideoResolution();
+        resBtns.forEach((x) => x.classList.remove("is-active"));
+        b.classList.add("is-active");
+      });
+      apiRow.appendChild(b);
+      return b;
+    });
     batch.appendChild(apiRow);
+
+    // 视频 API 参数：比例 / 时长（固定档会盖过分镜「时长」），仅 api 后端。
+    const vidParamRow = el("div", "confirm-apirow" + (videoBackend === "api" ? "" : " is-hidden"));
+    segmentInto(vidParamRow, "比例",
+      [["", "16:9"], ["9:16", "9:16"], ["1:1", "1:1"], ["3:2", "3:2"], ["2:3", "2:3"], ["4:3", "4:3"], ["3:4", "3:4"], ["21:9", "21:9"]],
+      () => videoRatio, (v) => { videoRatio = v; persistVideoParams(); });
+    segmentInto(vidParamRow, "时长",
+      [["", "跟分镜"], ["4", "4s"], ["5", "5s"], ["6", "6s"], ["8", "8s"], ["10", "10s"], ["12", "12s"], ["15", "15s"], ["30", "30s"]],
+      () => videoDurationFixed, (v) => { videoDurationFixed = v; persistVideoParams(); });
+    vidParamRow.appendChild(el("span", "task-hint", "固定时长会盖过分镜单元的「时长」"));
+    batch.appendChild(vidParamRow);
+
+    // ComfyUI 工作流参数覆写，仅 comfy 后端 + 选了工作流时显示。
+    const vidWfParams = comfyParamsRow(VID, wfParamsVideo, WF_VIDEO_PARAMS_KEY, () => videoComfyWorkflow);
+    if (videoBackend === "comfy") vidWfParams.classList.remove("is-hidden");
+    batch.appendChild(vidWfParams);
 
     const all = el("button", "btn-primary confirm-all", "生成已勾缺片");
     all.type = "button";
@@ -3585,28 +3760,30 @@
       try {
         const list = await VID.comfyVideoWorkflows(cfg.profile);
         wfCombo.setOptions(list.map((w) => ({ value: w.path, label: w.name })));
-        wfCombo.onChange((p) => persistVideoComfyWorkflow(p));
+        wfCombo.onChange((p) => { persistVideoComfyWorkflow(p); vidWfParams.reload(); });
         const picked = list.some((w) => w.path === videoComfyWorkflow) ? videoComfyWorkflow : (list[0]?.path || "");
         videoComfyWorkflow = picked;
         if (picked) wfCombo.value = picked;
         persistVideoComfyWorkflow(picked);
         wfNote.textContent = list.length ? `已勾选的里出视频 ${list.length} 个` : "勾选的里没识别出视频工作流（末端没接 SaveVideo/VHS_VideoCombine）";
+        vidWfParams.reload();
       } catch (error) { wfNote.textContent = "筛视频工作流失败：" + (error?.message || error); }
     }
     apiBtn.addEventListener("click", () => {
       videoBackend = "api"; persistVideoBackend();
       apiBtn.classList.add("is-active"); comfyBtn.classList.remove("is-active");
       wfRow.classList.add("is-hidden"); apiRow.classList.remove("is-hidden");
+      vidParamRow.classList.remove("is-hidden"); vidWfParams.classList.add("is-hidden");
       if (!apiRow._loaded) loadVideoTransits();
     });
     comfyBtn.addEventListener("click", () => {
       videoBackend = "comfy"; persistVideoBackend();
       comfyBtn.classList.add("is-active"); apiBtn.classList.remove("is-active");
       apiRow.classList.add("is-hidden"); wfRow.classList.remove("is-hidden");
+      vidParamRow.classList.add("is-hidden"); vidWfParams.classList.remove("is-hidden");
+      vidWfParams.reload();
       loadComfyWorkflows();
     });
-    res720.addEventListener("click", () => { videoResolution = "720P"; persistVideoResolution(); res720.classList.add("is-active"); res1080.classList.remove("is-active"); });
-    res1080.addEventListener("click", () => { videoResolution = "1080P"; persistVideoResolution(); res1080.classList.add("is-active"); res720.classList.remove("is-active"); });
     if (videoBackend === "comfy") { try { loadComfyWorkflows(); } catch (e) { wfNote.textContent = "读工作流失败：" + (e?.message || e); } }
     else { try { loadVideoTransits(); } catch (e) { toast("读视频 API 中转失败：" + (e?.message || e), true); } }
 
