@@ -734,9 +734,56 @@
     return map;
   }
 
-  // 出图：读工作流 → 注入提示词 → /__comfy/prompt 提交 → /__comfy/history 轮询 → 取第一张输出图。
+  /* ---- 工作流参数覆写（移植画布 comfy-node-patch：枚举标量字段 → UI 改值 → 提交时 applyEdits） ---- */
+  const WF_PARAM_LABELS = {
+    steps: "步数", cfg: "CFG", cfg_scale: "CFG", guidance_scale: "CFG", true_cfg_scale: "CFG",
+    seed: "种子", noise_seed: "种子", rand_seed: "种子", random_seed: "种子",
+    denoise: "降噪", scheduler: "调度器", sampler_name: "采样器",
+    width: "宽", height: "高", length: "长度/帧数", duration: "时长", fps: "帧率", frame_rate: "帧率",
+    num_frames: "帧数", frame_count: "帧数", batch_size: "批量", megapixels: "清晰度",
+    aspect_ratio: "画面比例", shift: "shift", multiple: "倍数",
+  };
+  // 危险参数硬上限（与画布 PARAM_CAPS 同口径，防误设把本机压垮）。
+  function capWfParam(key, value) {
+    if (typeof value !== "number" || !Number.isFinite(value)) return value;
+    const k = String(key).toLowerCase();
+    if (/batch/.test(k)) return Math.min(value, 16);
+    if (/steps/.test(k)) return Math.min(value, 50);
+    if (/cfg|guidance/.test(k)) return Math.min(value, 10);
+    if (k === "denoise") return Math.min(Math.max(value, 0), 1);
+    return value;
+  }
+  function capWfEdits(edits) {
+    const out = {};
+    for (const [nodeId, values] of Object.entries(edits || {})) {
+      out[nodeId] = {};
+      for (const [key, value] of Object.entries(values || {})) out[nodeId][key] = capWfParam(key, value);
+    }
+    return out;
+  }
+  const WF_SKIP_KEY_RE = /^(image|audio|video|mask|input_dir|subfolder|type|filename|filename_prefix|prefix|channel|control_after_generate)$/i;
+  const WF_TEXTISH_RE = /(^|[^a-z])(text|prompt|positive)|prompt$|negative|nagative|bad|unwant/i;
+
+  // 列某工作流可覆写的标量参数（排除连线/文件槽/提示词类字段，提示词走 injectPrompt 通道）。
+  async function comfyWorkflowFields(workflowPath) {
+    const helper = COMFY_HELPER();
+    if (!helper) throw new Error("ComfyUI 工作流转换器未加载。");
+    const cfg = comfyConfig();
+    if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。`);
+    if (!workflowPath) throw new Error("没选工作流。");
+    const prompt = await comfyReadWorkflow(cfg.base, cfg.key, workflowPath);
+    return helper.editableFields(prompt)
+      .filter((f) => !WF_SKIP_KEY_RE.test(f.key) && !(typeof f.value === "string" && WF_TEXTISH_RE.test(f.key)))
+      .map((f) => ({
+        nodeId: f.nodeId, key: f.key, classType: f.classType,
+        type: f.type, value: capWfParam(f.key, f.value),
+        label: WF_PARAM_LABELS[String(f.key).toLowerCase()] || f.key,
+      }));
+  }
+
+  // 出图：读工作流 → 注入提示词 → 覆写用户参数 → /__comfy/prompt 提交 → /__comfy/history 轮询 → 取第一张输出图。
   // 结果经 /__comfy/view? 下载成 Blob（dataUrl 或 url，交给 resultToBlob 落盘，沿用保留历史）。
-  async function generateImageComfy({ prompt, workflowPath, model, signal } = {}) {
+  async function generateImageComfy({ prompt, workflowPath, model, signal, paramEdits } = {}) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
     const cfg = comfyConfig();
@@ -746,7 +793,10 @@
     if (!workflowPath) throw new Error("没有选中 ComfyUI 工作流，请先在画布 ComfyUI 设置里勾选一个。");
 
     const basePrompt = await comfyReadWorkflow(base, cfg.key, workflowPath);
-    const finalPrompt = injectPrompt(basePrompt, String(prompt || ""));
+    let finalPrompt = injectPrompt(basePrompt, String(prompt || ""));
+    if (paramEdits && Object.keys(paramEdits).length) {
+      finalPrompt = helper.applyEdits(finalPrompt, capWfEdits(paramEdits));
+    }
 
     const submitResp = await fetch(`${COMFY_PROXY}prompt?base=${encodeURIComponent(base)}`, {
       method: "POST", headers, body: JSON.stringify({ prompt: finalPrompt }), signal, mode: "same-origin",
@@ -838,5 +888,6 @@
     priceLabel,
     // ComfyUI 后端
     comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, comfyImageWorkflows, generateImageComfy,
+    comfyWorkflowFields, capWfParam, capWfEdits,
   };
 })();

@@ -491,7 +491,14 @@
   }
 
   // 出片（ComfyUI）：读工作流 → 注入提示词（+ 上传参考图进 LoadImage 槽）→ 提交 → 轮询 → 取视频输出。
-  async function generateVideoComfy({ prompt, images = [], workflowPath, signal } = {}) {
+  // 工作流参数覆写：枚举/上限/注入与 story-img 同机制（LABELS/cap 从 IMG 借，避免两份漂移）。
+  async function comfyWorkflowFields(workflowPath) {
+    const img = window.__MS_STORY_IMG__;
+    if (!img?.comfyWorkflowFields) throw new Error("出图模块未加载（comfy 参数面板依赖它）。");
+    return img.comfyWorkflowFields(workflowPath);
+  }
+
+  async function generateVideoComfy({ prompt, images = [], workflowPath, signal, paramEdits } = {}) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
     const cfg = comfyConfig();
@@ -509,7 +516,14 @@
       }
       applyRefImages(basePrompt, uploaded);
     }
-    const finalPrompt = injectPrompt(basePrompt, String(prompt || ""));
+    const finalPrompt = (() => {
+      let fp = injectPrompt(basePrompt, String(prompt || ""));
+      const img = window.__MS_STORY_IMG__;
+      if (paramEdits && Object.keys(paramEdits).length && img?.capWfEdits) {
+        fp = helper.applyEdits(fp, img.capWfEdits(paramEdits));
+      }
+      return fp;
+    })();
 
     const submitResp = await fetch(`${COMFY_PROXY}prompt?base=${encodeURIComponent(base)}`, {
       method: "POST", headers, body: JSON.stringify({ prompt: finalPrompt }), signal, mode: "same-origin",
@@ -563,7 +577,7 @@
 
   window.__MS_STORY_VIDEO__ = {
     videoReady, resolveVideoConfig, videoTransits, transitDefaultModel, activeVideoProfile,
-    generateVideo, comfyVideoWorkflows, generateVideoComfy, comfyConfig, comfyReady,
+    generateVideo, comfyVideoWorkflows, generateVideoComfy, comfyWorkflowFields, comfyConfig, comfyReady,
     // 结果下载复用 story-img 的 resultToBlob（{blob}/{dataUrl}/{url} 三态已覆盖视频）。
     resultToBlob: (result, signal) => {
       const img = IMG();

@@ -595,6 +595,12 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .confirm-apirow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .confirm-apirow.is-hidden { display: none; }
 .confirm-apirow .task-label { font-size: 12px; color: var(--muted); font-weight: 700; }
+.wf-params-grid { display: flex; flex-wrap: wrap; gap: 8px 14px; width: 100%; }
+.wf-param { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.wf-param .wp-label { color: var(--muted); white-space: nowrap; }
+.wf-param .wp-input { width: 92px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12px; }
+.wf-param input[type="checkbox"].wp-input { width: 16px; height: 16px; accent-color: var(--primary); }
+.wf-params-clear { margin-left: auto; }
 .confirm-transit-combo { min-width: 220px; }
 .confirm-model-combo { min-width: 220px; flex: 1 1 auto; }
 .confirm-model-combo:disabled { opacity: 0.5; }
