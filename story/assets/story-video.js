@@ -456,15 +456,30 @@
     return { name: payload.name, subfolder: payload.subfolder || "", type: payload.type || "input" };
   }
 
-  // 自定义素材加载器（DTUNG 的 DT_MediaLoader 等，靠自带 media_bundle/素材目录喂图）：
-  // 它不吃上传的文件名，注入进去也没用——识别到就跳过按名注入，让它用自己的素材。
-  const MEDIA_BUNDLE_NODE_RE = /mediabundle|DT_MediaLoader|DT_LoadImagePlus|DT_BatchImageLoader|DT_Subfolder/i;
+  // 自定义素材加载器（DTUNG 的 DT_LoadImagePlus/DT_BatchImageLoader/DT_Subfolder 等，
+  // 从自带素材目录喂图、不接上传文件名）：识别到就放行，不拦、也不硬塞。
+  const MEDIA_BUNDLE_NODE_RE = /mediabundle|DT_LoadImagePlus|DT_BatchImageLoader|DT_Subfolder/i;
   function hasMediaBundleNode(promptObj) {
     return Object.values(promptObj || {}).some((n) => MEDIA_BUNDLE_NODE_RE.test(String(n?.class_type || "")));
   }
 
+  // DT_MediaLoader 的 media_state 是 JSON 串 {"images":[{"filename":...}],...}，
+  // filename 按 ComfyUI input 目录解析——而 /upload/image 正落该目录，故把上传文件名
+  // 写进 media_state.images 即可真喂参考图（保留原 audios/videos，只覆写 images，上限 9）。
+  function applyDtMediaState(promptObj, uploaded) {
+    const node = Object.values(promptObj || {}).find((n) => /^DT_MediaLoader$/i.test(String(n?.class_type || "")));
+    if (!node?.inputs) return false;
+    // media_state 若是连线来的（数组＝link），不覆写，免得拆线。
+    if (Array.isArray(node.inputs.media_state)) return false;
+    let state = {};
+    try { const p = JSON.parse(node.inputs.media_state || "{}"); if (p && typeof p === "object" && !Array.isArray(p)) state = p; } catch (_) { state = {}; }
+    state.images = uploaded.slice(0, 9).map((ref) => ({ filename: ref.subfolder ? `${ref.subfolder}/${ref.name}` : ref.name }));
+    node.inputs.media_state = JSON.stringify(state);
+    return true;
+  }
+
   // 把上传后的文件名写进工作流里的图片输入节点：LoadImage 类按顺序填多槽；
-  // 命中自带素材加载器的节点则跳过（它们从自己素材目录喂图，不接上传文件名）。
+  // DT_MediaLoader 写进 media_state.images；其余自带素材加载器放行不注入。
   function applyRefImages(promptObj, uploaded) {
     const loadNodes = Object.entries(promptObj || {}).filter(([, n]) => /loadimage/i.test(String(n?.class_type || "")));
     uploaded.forEach((ref, i) => {
@@ -475,7 +490,7 @@
       node.inputs[field] = ref.subfolder ? `${ref.subfolder}/${ref.name}` : ref.name;
     });
     if (loadNodes.length) return true;
-    // 没有 LoadImage 槽，但工作流自带素材加载器：图交给它按素材目录喂，不拦。
+    if (applyDtMediaState(promptObj, uploaded)) return true;
     if (hasMediaBundleNode(promptObj)) return true;
     return uploaded.length > 0;
   }
