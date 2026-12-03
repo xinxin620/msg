@@ -456,7 +456,15 @@
     return { name: payload.name, subfolder: payload.subfolder || "", type: payload.type || "input" };
   }
 
-  // 把上传后的文件名写进工作流里的 LoadImage 类节点（按顺序填多个槽）。
+  // 自定义素材加载器（DTUNG 的 DT_MediaLoader 等，靠自带 media_bundle/素材目录喂图）：
+  // 它不吃上传的文件名，注入进去也没用——识别到就跳过按名注入，让它用自己的素材。
+  const MEDIA_BUNDLE_NODE_RE = /mediabundle|DT_MediaLoader|DT_LoadImagePlus|DT_BatchImageLoader|DT_Subfolder/i;
+  function hasMediaBundleNode(promptObj) {
+    return Object.values(promptObj || {}).some((n) => MEDIA_BUNDLE_NODE_RE.test(String(n?.class_type || "")));
+  }
+
+  // 把上传后的文件名写进工作流里的图片输入节点：LoadImage 类按顺序填多槽；
+  // 命中自带素材加载器的节点则跳过（它们从自己素材目录喂图，不接上传文件名）。
   function applyRefImages(promptObj, uploaded) {
     const loadNodes = Object.entries(promptObj || {}).filter(([, n]) => /loadimage/i.test(String(n?.class_type || "")));
     uploaded.forEach((ref, i) => {
@@ -466,7 +474,10 @@
       const field = node.inputs && "image" in node.inputs ? "image" : Object.keys(node.inputs || {})[0] || "image";
       node.inputs[field] = ref.subfolder ? `${ref.subfolder}/${ref.name}` : ref.name;
     });
-    return uploaded.length > 0 && loadNodes.length > 0;
+    if (loadNodes.length) return true;
+    // 没有 LoadImage 槽，但工作流自带素材加载器：图交给它按素材目录喂，不拦。
+    if (hasMediaBundleNode(promptObj)) return true;
+    return uploaded.length > 0;
   }
 
   function comfyViewUrl(base, item) {
