@@ -339,8 +339,8 @@
     }
     const url = normalizeComfyUrl(profile.baseUrl);
     const list = Array.isArray(profile.selectedWorkflows) ? profile.selectedWorkflows : [];
+    // 不按条目 baseUrl 过滤（同 story-img）：改地址清勾的坑，勾选由 profile 本身隔离
     const paths = list
-      .filter((item) => !item || typeof item !== "object" || !item.baseUrl || normalizeComfyUrl(item.baseUrl) === url)
       .map((item) => (typeof item === "string" ? item : item && item.path))
       .filter(Boolean);
     const missing = [];
@@ -359,10 +359,8 @@
   }
 
   function comfyCheckedWorkflows(profile) {
-    const base = normalizeComfyUrl(profile?.baseUrl || "");
     const list = Array.isArray(profile?.selectedWorkflows) ? profile.selectedWorkflows : [];
     return list
-      .filter((item) => !item || typeof item !== "object" || !item.baseUrl || normalizeComfyUrl(item.baseUrl) === base)
       .map((item) => {
         const path = (typeof item === "string" ? item : item && item.path) || "";
         if (!path) return null;

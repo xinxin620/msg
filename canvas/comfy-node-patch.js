@@ -270,12 +270,10 @@
   // 启用配置的勾选集合（comfy-patch.js 多选契约 selectedWorkflows；兼容旧单选字段）
   function checkedPathsOf(profile) {
     if (!profile) return new Set();
-    // 与 comfy-patch selectedWorkflowsOf 对齐：条目带 baseUrl 时必须与当前配置同址才算勾选
-    // （换过服务地址后旧勾选不该继续出现在下拉；旧字符串条目无 baseUrl，视为当前址）
-    const url = normalizeComfyUrl(profile.baseUrl);
+    // 与 comfy-patch selectedWorkflowsOf 对齐：不按条目 baseUrl 过滤（改地址清勾的坑），
+    // 勾选本就挂在单个 profile 上，由 profile 隔离即可。
     const list = Array.isArray(profile.selectedWorkflows) ? profile.selectedWorkflows : [];
     const paths = list
-      .filter(item => !item || typeof item !== "object" || !item.baseUrl || normalizeComfyUrl(item.baseUrl) === url)
       .map(item => (typeof item === "string" ? item : item && item.path)).filter(Boolean);
     if (!paths.length && profile.selectedWorkflow && typeof profile.selectedWorkflow.path === "string") {
       paths.push(profile.selectedWorkflow.path);

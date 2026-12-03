@@ -101,9 +101,10 @@
 
   // 单选兼容：旧代码读 profile.selectedWorkflow 时取第一项
   function selectedWorkflowsOf(profile) {
-    const url = normalizeComfyUrl(profile?.baseUrl);
     const list = Array.isArray(profile?.selectedWorkflows) ? profile.selectedWorkflows : [];
-    return list.filter(item => item && item.path && normalizeComfyUrl(item.baseUrl) === url);
+    // 不按 baseUrl 过滤：勾选本就挂在单个 profile 上，改地址（补斜杠/127↔localhost/重填）
+    // 会让历史条目全部失配，「勾了变没勾」且落盘不可逆。跨服务串台由 profile 本身隔离。
+    return list.filter(item => item && item.path);
   }
 
   function isWorkflowSelected(profile, path) {
@@ -843,11 +844,8 @@
     if (!found) return;
     const { profile } = found;
     profile[input.dataset.msComfyField] = input.value;
-    if (input.dataset.msComfyField === "baseUrl") {
-      // 地址变更后旧的勾选记录不再属于这个服务
-      const url = normalizeComfyUrl(profile.baseUrl);
-      profile.selectedWorkflows = (profile.selectedWorkflows || []).filter(item => normalizeComfyUrl(item.baseUrl) === url);
-    }
+    // 改地址不清勾选：此前每敲一个字符就按新址过滤一遍 selectedWorkflows 并落盘，
+    // 历史条目 baseUrl 全失配＝「我勾的变成没勾了」且找不回。要清用面板「清空」按钮。
     saveComfyState();
     if (input.dataset.msComfyField === "baseUrl") {
       renderWorkflowPanel(profile);

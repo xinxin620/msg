@@ -579,7 +579,7 @@
     ] };
   }
 
-  // active ComfyUI profile + 它已勾选的工作流（与画布 checkedPathsOf 同口径：条目带 baseUrl 时必须同址）。
+  // active ComfyUI profile + 它已勾选的工作流（与画布 checkedPathsOf 同口径：不按条目地址过滤）。
   function comfyConfig() {
     const cs = readComfyState();
     const profile = cs.profiles.find((p) => p && p.id === cs.activeId) || cs.profiles[0] || null;
@@ -589,7 +589,6 @@
     const url = normalizeComfyUrl(profile.baseUrl);
     const list = Array.isArray(profile.selectedWorkflows) ? profile.selectedWorkflows : [];
     const paths = list
-      .filter((item) => !item || typeof item !== "object" || !item.baseUrl || normalizeComfyUrl(item.baseUrl) === url)
       .map((item) => (typeof item === "string" ? item : item && item.path))
       .filter(Boolean);
     if (!paths.length && profile.selectedWorkflow && typeof profile.selectedWorkflow.path === "string") {
@@ -607,12 +606,11 @@
   }
 
   // 某 ComfyUI 在「设置」里勾选的工作流清单（`selectedWorkflows`，条目带 name）；
-  // 只列勾选的、且与该服务同址的（换过地址的旧勾选项不算）。确认台 ComfyUI 下拉用它，不拉全量。
+  // 只列勾选的（勾选本就挂在单个 profile 上，改地址不清勾，不再按条目 baseUrl 过滤）。
+  // 确认台 ComfyUI 下拉用它，不拉全量。
   function comfyCheckedWorkflows(profile) {
-    const base = normalizeComfyUrl(profile?.baseUrl || "");
     const list = Array.isArray(profile?.selectedWorkflows) ? profile.selectedWorkflows : [];
     return list
-      .filter((item) => !item || typeof item !== "object" || !item.baseUrl || normalizeComfyUrl(item.baseUrl) === base)
       .map((item) => {
         const path = (typeof item === "string" ? item : item && item.path) || "";
         if (!path) return null;
