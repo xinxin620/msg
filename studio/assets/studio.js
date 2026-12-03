@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261202-13";
+  const VERSION = "20261202-14";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -312,6 +312,10 @@
       entry.wrapper.style.display = "";
       if (entry.ready) setBootReady();
       else window.setTimeout(setBootReady, 14000);
+      if (id === "settings") {
+        if (entry.ready) pushSettingsBackTarget();
+        else entry.iframe.addEventListener("load", () => window.setTimeout(pushSettingsBackTarget, 300), { once: true });
+      }
     } else {
       const host = soonHost();
       host.replaceChildren(showSoon(workspace));
@@ -577,7 +581,15 @@
       data.source === "manshiguang-canvas-settings" &&
       data.type === "settings-back"
     ) {
-      activate(settingsReturnId || "story");
+      if (settingsReturnId) activate(settingsReturnId);
+      return;
+    }
+    // 设置页顶栏刚建好：把当前返回目标推过去（无来源则隐藏按钮）。
+    if (
+      data.source === "manshiguang-canvas-settings" &&
+      data.type === "settings-hello"
+    ) {
+      pushSettingsBackTarget();
       return;
     }
     if (data.source !== "manshiguang-asset-embed") return;
@@ -592,7 +604,21 @@
     }
   });
 
-  // 剧情导演台点顶栏文本 API 徽标：切到「设置」工作区，再让设置页定位文本 API 分区。
+  // 把「返回」目标推给设置页：有来源显示「返回××」，无来源（直接开设置 tab）隐藏按钮。
+  // 设置 frame 冷启动时补丁未加载，消息会丢：settings-hello 上报时再推一次兜底。
+  function pushSettingsBackTarget() {
+    const entry = frames.get("settings");
+    const win = entry && entry.ready && entry.iframe.contentWindow;
+    if (!win) return;
+    const label = settingsReturnId ? (findWorkspace(settingsReturnId) || {}).label || "" : "";
+    try {
+      win.postMessage(
+        { source: "manshiguang-studio", type: "settings-back-target", label },
+        window.location.origin,
+      );
+    } catch (_) { /* iframe 已卸载 */ }
+  }
+
   // 设置 frame 可能还没建/没就绪：先 activate 建 frame，就绪后再转发，未就绪按 load 重试一次。
   function focusSettingsSection(section) {
     activate("settings");

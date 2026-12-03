@@ -327,11 +327,10 @@
     bar.querySelector(".ms-sp-apply").addEventListener("click", (event) => {
       applyToCanvas(event.currentTarget);
     });
-    // 嵌入工作台时才有「返回」：外壳记住进入设置前的工作区，settings-back 切回去。
+    // 「返回」显隐与文案由外壳推进来（settings-back-target）：有来源才显示「返回××」，
+    // 直接开在工作台设置 tab（无来源）时保持隐藏；独立标签页（非嵌入）永远隐藏。
     const backBtn = bar.querySelector(".ms-sp-back");
     if (window.self !== window.top) {
-      backBtn.hidden = false;
-      backBtn.title = "返回进入设置前的工作区";
       backBtn.addEventListener("click", () => {
         try {
           window.parent.postMessage(
@@ -340,7 +339,15 @@
           );
         } catch (_) { /* 外壳已卸载 */ }
       });
+      // 建栏即向外壳要当前来源（外壳随后变更也会主动推）。
+      try {
+        window.parent.postMessage(
+          { source: "manshiguang-canvas-settings", type: "settings-hello" },
+          window.location.origin,
+        );
+      } catch (_) { /* 外壳已卸载 */ }
     }
+    if (pendingBackTarget !== null) applyBackTarget(pendingBackTarget);
     document.body.appendChild(bar);
     return bar;
   }
@@ -404,11 +411,28 @@
     return false;
   }
 
+  // 外壳推进来的「返回」目标（label=来源工作区名，空=无来源直接开设置）：
+  // 顶栏还没建时记下，ensureBar 建好后由 pendingBackTarget 应用。
+  let pendingBackTarget = null;
+
+  function applyBackTarget(label) {
+    pendingBackTarget = label;
+    const bar = document.getElementById(BAR_ID);
+    const backBtn = bar && bar.querySelector(".ms-sp-back");
+    if (!backBtn) return;
+    backBtn.hidden = !label;
+    if (label) {
+      backBtn.textContent = "返回" + label;
+      backBtn.title = "返回「" + label + "」工作区";
+    }
+  }
+
   window.addEventListener("message", (event) => {
     if (event.origin !== window.location.origin) return;
     const data = event.data;
-    if (!data || data.source !== "manshiguang-studio" || data.type !== "focus-section") return;
-    focusSection(data.section);
+    if (!data || data.source !== "manshiguang-studio") return;
+    if (data.type === "focus-section") { focusSection(data.section); return; }
+    if (data.type === "settings-back-target") applyBackTarget(String(data.label || ""));
   });
 
   let observer = null;
