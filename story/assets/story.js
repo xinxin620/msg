@@ -2449,6 +2449,11 @@
   let wfParamsImage = readWfParams(WF_IMAGE_PARAMS_KEY);
   let wfParamsVideo = readWfParams(WF_VIDEO_PARAMS_KEY);
 
+  // 每分镜秒数覆写（出片卡上可改）：{ [unitId]: 秒 }，空/缺省＝回落分镜「时长」→再回落面板秒数。
+  const UNIT_DUR_KEY = "manshiguang:story:video-unit-duration";
+  let unitDurOverride = readWfParams(UNIT_DUR_KEY);
+  const persistUnitDur = () => persistWfParams(UNIT_DUR_KEY, unitDurOverride);
+
   /* ---- 参数面板共用件（照搬画布 video-inspector 的分段按钮 + comfy-node 的按节点覆写） ---- */
   function segmentInto(row, label, opts, getVal, setVal) {
     row.appendChild(el("span", "task-label", label));
@@ -3544,22 +3549,36 @@
     return Math.max(4, Math.min(15, n));
   }
 
+  // 本镜出片秒数（ComfyUI 联动用）：手动覆写 ?? 分镜「时长」原值 ?? null（null＝不注入，用面板秒数）。
+  function unitSeconds(unit) {
+    const ov = Number(unitDurOverride[unit.id]);
+    if (Number.isFinite(ov) && ov > 0) return ov;
+    const n = parseInt(String(unit.meta?.["时长"] || "").replace(/[^\d]/g, ""), 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+
   // 出一段视频 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
   async function generateOneVideo(unit, slots, signal) {
     const { dataUrls, blobs } = buildUnitImages(unit, slots);
     const prompt = unit.prompt;
     if (videoBackend === "comfy") {
       if (!videoComfyWorkflow) throw new Error("ComfyUI 没选视频工作流，请到顶部「ComfyUI 工作流」下拉选一个。");
+      let edits = wfParamsVideo[videoComfyWorkflow] || {};
+      const sec = unitSeconds(unit); // 分镜有秒数→覆写工作流秒数字段；没有→用面板值
+      if (sec != null && IMG.comfySecondsField) {
+        const f = await IMG.comfySecondsField(videoComfyWorkflow);
+        if (f) edits = { ...edits, [f.nodeId]: { ...(edits[f.nodeId] || {}), [f.key]: sec } };
+      }
       const result = await VID.generateVideoComfy({
         prompt, images: blobs, workflowPath: videoComfyWorkflow,
-        paramEdits: wfParamsVideo[videoComfyWorkflow] || {},
+        paramEdits: edits,
         signal,
       });
       return await VID.resultToBlob(result, signal);
     }
     const durFixed = Number(videoDurationFixed) || 0;
     const result = await VID.generateVideo({
-      prompt, images: dataUrls, duration: durFixed || clampDuration(unit.meta?.["时长"]),
+      prompt, images: dataUrls, duration: durFixed || clampDuration(unitDurOverride[unit.id] ?? unit.meta?.["时长"]),
       aspectRatio: videoRatio || "16:9", resolution: videoResolution,
       profileId: videoApiTransit || undefined, model: videoApiModel || undefined, signal,
     });
@@ -3816,7 +3835,7 @@
     segmentInto(vidParamRow, "时长",
       [["", "跟分镜"], ["4", "4s"], ["5", "5s"], ["6", "6s"], ["8", "8s"], ["10", "10s"], ["12", "12s"], ["15", "15s"], ["30", "30s"]],
       () => videoDurationFixed, (v) => { videoDurationFixed = v; persistVideoParams(); });
-    vidParamRow.appendChild(el("span", "task-hint", "固定时长会盖过分镜单元的「时长」"));
+    vidParamRow.appendChild(el("span", "task-hint", "固定时长会盖过分镜秒数；每镜可在出片卡上单独改秒数"));
     batch.appendChild(vidParamRow);
 
     // ComfyUI 工作流参数覆写，仅 comfy 后端 + 选了工作流时显示。
@@ -3992,8 +4011,23 @@
     head.appendChild(el("span", "ai-id", escapeHtml(unit.id)));
     if (unit.title) head.appendChild(el("span", "ai-name", escapeHtml(unit.title)));
     head.appendChild(el("span", "video-tag", escapeHtml(String(unit.meta?.["模式"] || "reference"))));
-    const dur = String(unit.meta?.["时长"] || "").trim();
-    if (dur) head.appendChild(el("span", "video-tag", escapeHtml(dur)));
+    // 本镜秒数可改：填了＝覆盖；留空＝跟分镜「时长」；分镜也没有＝ComfyUI 用面板常用参数秒数。
+    const durBox = el("label", "video-dur-box");
+    durBox.title = "本镜出片秒数：改这里只影响这一镜；清空＝用分镜「时长」，分镜没有则用上方工作流面板的秒数（API 后端「跟分镜」档同样优先读这里；顶部选「固定时长」会盖过本框）";
+    const durInp = el("input", "video-dur");
+    durInp.type = "number"; durInp.min = "1"; durInp.step = "1";
+    const durNum = parseInt(String(unit.meta?.["时长"] || "").replace(/[^\d]/g, ""), 10);
+    durInp.placeholder = Number.isFinite(durNum) ? String(durNum) : "面板";
+    const ov = Number(unitDurOverride[unit.id]);
+    durInp.value = Number.isFinite(ov) && ov > 0 ? String(ov) : "";
+    durInp.addEventListener("change", () => {
+      const v = Number(durInp.value);
+      if (durInp.value === "" || !Number.isFinite(v) || v <= 0) delete unitDurOverride[unit.id];
+      else unitDurOverride[unit.id] = v;
+      persistUnitDur();
+    });
+    durBox.append(durInp, el("span", "video-dur-unit", "秒"));
+    head.appendChild(durBox);
     head.appendChild(el("span", "confirm-status", adoptedVideo[unit.id] ? "已出片" : unit.prompt ? "待出片" : "缺正文"));
     card.appendChild(head);
     let skippable = !!unit.prompt && !adoptedVideo[unit.id];

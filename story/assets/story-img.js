@@ -744,6 +744,8 @@
     value: "value（秒）",
   };
   const WF_SEED_RE = /^(noise_)?(rand|random)?_?seed$/i;
+  const WF_SECONDS_LABEL_RE = /秒/;
+  const WF_SECONDS_DUR_RE = /^(duration|seconds|total_seconds)$/i;
   const WF_POSITIVE_RE = /(^|[^a-z])(text|prompt|positive)|prompt$/i;
   const WF_NEGATIVE_RE = /negative|nagative|bad|unwant/i;
   const WF_TEXT_NODE_RE = /^(PrimitiveStringMultiline|PrimitiveString|StringLiteralEvalPrimitive|Comfy__StringPrimitive|TextMultiline|StringFunction)$/i;
@@ -844,6 +846,22 @@
           options: opts || undefined,
         };
       });
+  }
+
+  // 定位工作流的「秒数」字段（分镜时长注入用）：数值型且 key 命中 duration/seconds，或标签含「秒」。
+  // 按工作流缓存，找不到返回 null（则该工作流不支持分镜时长联动，仍用面板值）。
+  const wfSecondsCache = new Map(); // workflowPath -> {field|null}
+  async function comfySecondsField(workflowPath) {
+    const hit = wfSecondsCache.get(workflowPath);
+    if (hit) return hit.field;
+    let field = null;
+    try {
+      const fields = await comfyWorkflowFields(workflowPath);
+      field = fields.find((f) => (f.kind === "number" || f.kind === "range")
+        && (WF_SECONDS_DUR_RE.test(f.key) || WF_SECONDS_LABEL_RE.test(f.label))) || null;
+    } catch (_) { field = null; }
+    wfSecondsCache.set(workflowPath, { field });
+    return field;
   }
 
   // 出图：读工作流 → 注入提示词 → 覆写用户参数 → /__comfy/prompt 提交 → /__comfy/history 轮询 → 取第一张输出图。
@@ -953,6 +971,6 @@
     priceLabel,
     // ComfyUI 后端
     comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, comfyImageWorkflows, generateImageComfy,
-    comfyWorkflowFields, capWfParam, capWfEdits,
+    comfyWorkflowFields, capWfParam, capWfEdits, comfySecondsField,
   };
 })();
