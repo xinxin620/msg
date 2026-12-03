@@ -1,3 +1,5 @@
+- 2026-12-03 · **修「第二次预览看不了」**（`story/assets/story.js`+五页 guard →`20261202-24`）：用户反馈出片后第一次能预览、关掉再看就黑屏。根因：`openVideoPreview` 借用卡片缩略 `<video>` 的 blob URL 作 src，但 `closeVideoPreview` 里对该 src 调了 `URL.revokeObjectURL`——URL 被释放，卡片 video 的 src 字符串虽还在但已失效，第二次预览拿到死 URL。改：预览浮层只借用、不负责回收（删掉 close 里的 revoke 与 openVideoPreview 里 `_objUrl=src` 赋值）；卡片 blob URL 仍由 `adoptIntoVideoCard` 替换前、删除按钮各自回收，无泄漏。
+
 - 2026-12-03 · **出片进度改成缩略框内百分比浮层**（`story/assets/story.js`+`story.css`+五页 guard →`20261202-23`）：用户看截图说想要「1%…100% 直接展示在这个界面、到 100% 就出成片」。原进度条是卡片下方细条+文案，改成`.video-thumb-wrap` 里覆盖缩略框的半透明浮层：大号百分比数字 + 进度条，出片结束浮层消失、框内直接换成成片视频。预估兜底 `WF_ELAPSED_DEFAULT=45s`（首次无历史也走 0→99% 爬升，跑完 EMA 校正），去掉不定进度分支。
 
 - 2026-12-03 · **出片卡加进度条（时间预估）**（`story/assets/story.js`+`story.css`+五页 guard →`20261202-22`）：用户要「点了出片能在卡里展示进度条」。ComfyUI 走 HTTP 轮询 history、代理层不转 WS，拿不到真实 step 进度，故做时间预估条：`videoProgress(card)` 每 0.5s 刷新，宽度＝elapsed/预估（封顶 95%），文案「出片中 Xs / 约 Ys」；预估存 `manshiguang:story:video-wf-elapsed`（key=comfy 工作流路径或 "api"，成功耗时 EMA 0.6/0.4 写回），首次无预估走不定进度动画+纯计时。批量与单卡出片两处接 start/stop（失败/停止也停表，仅成功更新预估）。

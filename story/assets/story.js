@@ -4261,7 +4261,8 @@
     const overlay = videoPreviewOverlay;
     videoPreviewOverlay = null;
     overlay._onKey && document.removeEventListener("keydown", overlay._onKey);
-    if (overlay._objUrl) { URL.revokeObjectURL(overlay._objUrl); overlay._objUrl = ""; }
+    // 预览只是借用卡片缩略 video 的 blob URL，不在此 revoke（否则第二次预览失效）；
+    // 卡片 URL 由 adoptIntoVideoCard 替换前、删除按钮各自回收。
     overlay.remove();
   }
   function openVideoPreview(src, title) {
@@ -4278,7 +4279,6 @@
     document.addEventListener("keydown", onKey);
     overlay.addEventListener("click", (e) => { if (e.target === overlay) closeVideoPreview(); });
     close.addEventListener("click", closeVideoPreview);
-    if (/^blob:/.test(src)) overlay._objUrl = src;
     videoPreviewOverlay = overlay;
     document.body.appendChild(overlay);
   }
