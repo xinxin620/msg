@@ -1994,6 +1994,7 @@
       `<span class="sp-stat"><b>${stats.shots}</b>镜</span>`,
       `<span class="sp-stat${stats.over ? " is-warn" : ""}"><b>${stats.over}</b>时长越界</span>`,
       `<span class="sp-stat${stats.missingPrompt ? " is-warn" : ""}"><b>${stats.missingPrompt}</b>缺正文块</span>`,
+      `<span class="sp-stat${stats.truncated.length ? " is-warn" : ""}"><b>${stats.truncated.length}</b>截断</span>`,
     ].join("");
     content.appendChild(statBar);
     content.appendChild(el("p", "gen-hint", "越界=单元时长不在 4–15 秒。结构校验权威在 skills 的 validate_h3_storyboard.py，这里只做即时反馈。"));
@@ -2004,10 +2005,100 @@
       return;
     }
 
-    units.forEach((unit) => content.appendChild(renderH3Unit(unit)));
+    if (stats.truncated.length) {
+      const bar = el("div", "h3-alert");
+      bar.innerHTML = `<strong>${stats.truncated.length} 个单元输出被截断</strong>代码块未闭合、正文停在半句（多半撞了模型输出上限）——点卡片头上的「补全截断」直接续写并写回文件。`;
+      content.appendChild(bar);
+    }
+
+    units.forEach((unit) => content.appendChild(renderH3Unit(unit, text)));
   }
 
-  function renderH3Unit(unit) {
+  // 对已存盘 H3 里的截断单元直接补全：文件前文 → 模型续写 → 截断单元替换写回。
+  async function repairH3Unit(unitId, btn) {
+    if (!GEN) { toast("生成层未加载", true); return; }
+    const rel = `剧集/${state.activeEp}/H3分镜.md`;
+    let oldText;
+    try { oldText = (await FS.readText(state.token, rel)).text; } catch (error) { toast("读取失败：" + (error?.message || error), true); return; }
+    const esc = unitId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const idx = oldText.search(new RegExp("^##\\s+" + esc + "\\b", "m"));
+    if (idx < 0) { toast("文件里找不到该单元", true); return; }
+    // 只切该单元自己的块（到下一个 ## H3-UNIT 或文件尾），后续单元原样保留。
+    const nextIdx = oldText.slice(idx + 1).search(/^##\s+H3-UNIT-/m);
+    const blockEnd = nextIdx < 0 ? oldText.length : idx + 1 + nextIdx;
+    const block = oldText.slice(idx, blockEnd).replace(/\s+$/, "");
+    const before = oldText.slice(0, idx).replace(/\s+$/, "");
+    const after = oldText.slice(blockEnd);
+    const tpl = GEN.templateById("builtin-h3-continue");
+    if (!tpl) { toast("续写骨架模板缺失", true); return; }
+    const maxTokens = Math.max(1024, Number(document.querySelector(".task-maxtok")?.value) || GEN_MAX_TOKENS_BOARD);
+    btn.disabled = true;
+    btn.textContent = "补全中…";
+    const controller = new AbortController();
+    const stop = el("button", "h3-fix-btn", "停止");
+    stop.type = "button";
+    stop.addEventListener("click", () => controller.abort(), { once: true });
+    btn.closest(".h3-head")?.appendChild(stop);
+    try {
+      const result = await GEN.generate({
+        signal: controller.signal,
+        system: tpl.content,
+        user: (before ? "【前文（勿重复输出）】\n" + h3TailPublic(before) + "\n\n" : "")
+          + "【待补全单元（正文在末尾撞输出上限被截断）】\n" + block + "\n\n"
+          + "从上面最后一个字符被截断处直接继续，只补全本单元的剩余内容：补完未闭合的 ``` 代码块（写完后闭合），"
+          + "缺「### 中文对照」就接着补上。禁止输出新的 ## H3-UNIT、禁止重复已有行、不要收尾客套话。从断点的下一个字符直接开始。",
+        maxTokens,
+      });
+      let cont = String(result.content || "").replace(/^\n+/, "");
+      if (!cont.trim()) throw new Error("模型没有返回内容");
+      // 模型若把断句最后一行重复了一遍，去重一次。
+      const lastLine = block.split("\n").pop().trim();
+      const firstLine = cont.split("\n")[0].trim();
+      if (lastLine && firstLine && lastLine === firstLine) cont = cont.split("\n").slice(1).join("\n");
+      const join = (extra) => before + "\n\n" + block + "\n" + cont.trimEnd() + extra + "\n\n" + after.replace(/^\s*\n/, "");
+      const base = RENDER.parseH3(oldText).units.length;
+      let finalText = join("");
+      let parsed = RENDER.parseH3(finalText);
+      // 模型没触上限却仍标截断=大概率漏写了收尾 ```；试补一个，仅当能让该单元干净且单元数不减才采纳。
+      if (parsed.stats.truncated.includes(unitId) && result.finishReason !== "length") {
+        const tryClosed = join("\n```");
+        const tp = RENDER.parseH3(tryClosed);
+        if (tp.units.length >= base && !tp.stats.truncated.includes(unitId)) { finalText = tryClosed; parsed = tp; }
+      }
+      if (parsed.units.length < base) throw new Error("补全后单元数变少，未写回");
+      await FS.writeText(state.token, rel, finalText);
+      await rescanEpisodeFiles(state.activeEp);
+      toast(parsed.stats.truncated.includes(unitId)
+        ? `已续写写回 ${unitId}，仍未闭合——再点一次接着补`
+        : `已补全写回 ${unitId}`);
+      const host = document.querySelector(".view-host");
+      if (host) loadView(host);
+    } catch (error) {
+      if (error?.name === "AbortError") toast("已停止，未写入");
+      else toast("补全失败：" + (error?.message || error), true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "补全截断";
+      stop.remove();
+    }
+  }
+
+  // h3Tail 在 genCard 内是私有的；此处用同逻辑的浅封装（复用尾部 ~12K 控制 prompt 体积）。
+  function h3TailPublic(text) {
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const idx = [];
+    lines.forEach((ln, i) => { if (/^##\s+H3-UNIT-/.test(ln.trim())) idx.push(i); });
+    if (!idx.length) return text;
+    const blocks = idx.map((start, k) => {
+      const end = k + 1 < idx.length ? idx[k + 1] : lines.length;
+      return lines.slice(start, end).join("\n");
+    });
+    let tail = blocks[blocks.length - 1];
+    for (let k = blocks.length - 2; k >= 0 && tail.length < 12000; k--) tail = blocks[k] + "\n" + tail;
+    return tail;
+  }
+
+  function renderH3Unit(unit, fileText) {
     const card = el("div", "h3-unit");
     const head = el("div", "h3-head");
     head.appendChild(el("span", "h3-id", escapeHtml(unit.id)));
@@ -2050,6 +2141,17 @@
       bodyEl.appendChild(copyBlock("中文对照", unit.contrast, "zh"));
     }
     card.appendChild(bodyEl);
+    if (unit.truncated) {
+      head.appendChild(el("span", "h3-dur is-bad", "已截断 ⚠"));
+      const fix = el("button", "h3-fix-btn", "补全截断");
+      fix.type = "button";
+      fix.title = "接着被截断的半句续写本单元，补完直接写回 H3分镜.md（不动其他单元）";
+      fix.addEventListener("click", (event) => {
+        event.stopPropagation();
+        repairH3Unit(unit.id, fix);
+      });
+      head.appendChild(fix);
+    }
     return card;
   }
 
