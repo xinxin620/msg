@@ -2467,70 +2467,172 @@
     });
   }
 
-  // ComfyUI 工作流参数行：选中工作流后枚举其可改标量字段（步数/CFG/种子/宽高…），
-  // 改动按 nodeId:key 记进该工作流的覆写表，提交时经 applyEdits 注入（危险参数上限在 story-img 钉）。
+  // ComfyUI 工作流参数面板（照画布 comfy-node 参数区）：常用参数（☆置顶、◀▶排序）
+  // +「全部参数」折叠区；改动按 nodeId:key 记进该工作流覆写表，提交时经 applyEdits 注入。
+  // 置顶清单另存 { [wfPath]: [fieldId...] }（paramsKey+":pins"），与覆写值分开。
   function comfyParamsRow(api, store, paramsKey, getPath) {
     const wrap = el("div", "confirm-wfrow is-hidden");
     const label = el("span", "task-label", "工作流参数");
     const note = el("span", "task-hint", "");
-    const grid = el("div", "wf-params-grid");
     const clearBtn = el("button", "btn-ghost confirm-back wf-params-clear", "清除覆写");
     clearBtn.type = "button";
-    wrap.append(label, note, clearBtn, grid);
+    const sheet = el("div", "wf-sheet");
+    wrap.append(label, note, clearBtn, sheet);
     let loadedPath = "";
+    let fields = [];
+    const PINS = () => paramsKey + ":pins";
+    const readPins = () => {
+      try { const o = JSON.parse(localStorage.getItem(PINS()) || "{}"); return o && typeof o === "object" ? o : {}; } catch (_) { return {}; }
+    };
+    const writePins = (map) => { try { localStorage.setItem(PINS(), JSON.stringify(map)); } catch (_) {} };
+    const pins = () => {
+      const list = readPins()[getPath()] || [];
+      return Array.isArray(list) ? list.filter((id) => fields.some((f) => f.id === id)) : [];
+    };
+    const setPins = (ids) => { const map = readPins(); map[getPath()] = ids; writePins(map); paint(); };
     const cur = () => (store[getPath()] = store[getPath()] || {});
+    const setVal = (f, v) => {
+      cur()[f.nodeId] = cur()[f.nodeId] || {};
+      if (v === "" || v == null) delete cur()[f.nodeId][f.key];
+      else cur()[f.nodeId][f.key] = v;
+      persistWfParams(paramsKey, store);
+      paint();
+    };
+    const savedVal = (f) => (cur()[f.nodeId] && f.key in cur()[f.nodeId] ? cur()[f.nodeId][f.key] : f.value);
     clearBtn.addEventListener("click", () => {
       delete store[getPath()];
       persistWfParams(paramsKey, store);
-      loadedPath = "";
-      render();
+      paint();
     });
-    function fieldControl(f) {
+
+    function control(f) {
       const box = el("div", "wf-param");
-      box.appendChild(el("span", "wp-label", [escapeHtml(f.label), escapeHtml(f.classType)].join(" ")));
-      const saved = cur()[f.nodeId] && f.key in cur()[f.nodeId] ? cur()[f.nodeId][f.key] : f.value;
-      const set = (v) => { cur()[f.nodeId] = cur()[f.nodeId] || {}; cur()[f.nodeId][f.key] = v; persistWfParams(paramsKey, store); };
-      let input;
-      if (f.type === "boolean") {
-        input = el("input", "wp-input"); input.type = "checkbox"; input.checked = !!saved;
-        input.addEventListener("change", () => set(input.checked));
-      } else if (f.type === "number") {
-        input = el("input", "wp-input"); input.type = "number"; input.step = "any"; input.value = String(saved);
-        input.addEventListener("change", () => {
-          const n = Number(input.value);
-          if (Number.isFinite(n)) set(Math.round(n * 1000) / 1000);
-        });
+      const cap = el("span", "wp-cap");
+      cap.appendChild(el("span", "wp-label", escapeHtml(f.label)));
+      if (f.kind === "combo" && f.options) {
+        const sel = el("select", "wp-input");
+        f.options.forEach((o) => { const op = el("option"); op.value = String(o); op.textContent = String(o); sel.appendChild(op); });
+        sel.value = String(savedVal(f));
+        sel.addEventListener("change", () => setVal(f, sel.value));
+        box.appendChild(cap); box.appendChild(sel);
+      } else if (f.kind === "range") {
+        const rng = el("input", "wp-rng"); rng.type = "range";
+        if (f.min != null) rng.min = String(f.min);
+        if (f.max != null) rng.max = String(f.max);
+        if (f.step != null) rng.step = String(f.step);
+        const num = el("input", "wp-input wp-num"); num.type = "number"; num.step = "any";
+        if (f.min != null) num.min = String(f.min);
+        if (f.max != null) num.max = String(f.max);
+        rng.value = String(savedVal(f)); num.value = String(savedVal(f));
+        rng.addEventListener("input", () => { num.value = rng.value; });
+        rng.addEventListener("change", () => setVal(f, Number(rng.value)));
+        num.addEventListener("change", () => setVal(f, num.value === "" ? "" : Number(num.value)));
+        box.append(cap, rng, num);
+      } else if (f.kind === "bool") {
+        const chk = el("input", "wp-check"); chk.type = "checkbox"; chk.checked = !!savedVal(f);
+        chk.addEventListener("change", () => setVal(f, chk.checked));
+        box.append(cap, chk);
+      } else if (f.kind === "text") {
+        const inp = el("input", "wp-input"); inp.type = "text"; inp.value = String(savedVal(f) ?? "");
+        inp.addEventListener("change", () => setVal(f, inp.value === "" ? "" : inp.value));
+        box.append(cap, inp);
       } else {
-        input = el("input", "wp-input"); input.type = "text"; input.value = String(saved);
-        input.addEventListener("change", () => set(input.value));
-      }
-      box.appendChild(input);
-      if (f.type === "number" && /seed/i.test(f.key)) {
-        const rnd = el("button", "btn-ghost confirm-back wp-rand", "随机");
-        rnd.type = "button";
-        rnd.addEventListener("click", () => { const n = Math.floor(Math.random() * 2 ** 31); input.value = String(n); set(n); });
-        box.appendChild(rnd);
+        const num = el("input", "wp-input wp-num"); num.type = "number"; num.step = "any";
+        num.value = String(savedVal(f));
+        num.addEventListener("change", () => setVal(f, num.value === "" ? "" : Number(num.value)));
+        box.append(cap, num);
+        if (f.seed) {
+          const rnd = el("button", "btn-ghost confirm-back wp-rand", "随机");
+          rnd.type = "button";
+          rnd.addEventListener("click", () => setVal(f, Math.floor(Math.random() * 2 ** 31)));
+          box.appendChild(rnd);
+        }
       }
       return box;
     }
+
+    function pinBtn(f, isPinned) {
+      const b = el("button", "wp-pin" + (isPinned ? " is-on" : ""),
+        '<span aria-hidden="true">' + (isPinned ? "★" : "☆") + "</span><span>" + (isPinned ? "已常用" : "设为常用") + "</span>");
+      b.type = "button";
+      b.title = isPinned ? "从常用参数移除" : "置顶到常用参数";
+      b.addEventListener("click", () => {
+        const ids = pins();
+        const i = ids.indexOf(f.id);
+        if (i >= 0) ids.splice(i, 1); else ids.push(f.id);
+        setPins(ids);
+      });
+      return b;
+    }
+
+    function moveBtns(f, index, count) {
+      const mk = (text, delta, dis) => {
+        const b = el("button", "wp-move", text);
+        b.type = "button"; b.disabled = dis; b.title = delta < 0 ? "前移" : "后移";
+        b.addEventListener("click", () => {
+          const ids = pins();
+          const i = ids.indexOf(f.id), j = i + delta;
+          if (i < 0 || j < 0 || j >= ids.length) return;
+          ids.splice(j, 0, ids.splice(i, 1)[0]);
+          setPins(ids);
+        });
+        return b;
+      };
+      return [mk("◀", -1, index <= 0), mk("▶", 1, index >= count - 1)];
+    }
+
+    function paint() {
+      sheet.replaceChildren();
+      if (!getPath() || !fields.length) { note.textContent = ""; return; }
+      note.textContent = `共 ${fields.length} 项（清空即工作流原值）`;
+      const ids = pins();
+      const pinned = ids.map((id) => fields.find((f) => f.id === id)).filter(Boolean);
+      if (pinned.length) {
+        const grp = el("div", "wp-group");
+        grp.appendChild(el("div", "wp-group-label", "常用参数"));
+        const row = el("div", "wp-row wp-row--pins");
+        pinned.forEach((f, i) => {
+          const cell = el("div", "wp-cell");
+          moveBtns(f, i, pinned.length).forEach((b) => cell.appendChild(b));
+          cell.appendChild(pinBtn(f, true));
+          cell.appendChild(control(f));
+          row.appendChild(cell);
+        });
+        grp.appendChild(row);
+        sheet.appendChild(grp);
+      } else {
+        sheet.appendChild(el("div", "task-hint", "在「全部参数」点 ☆，把常用参数置顶到这里。"));
+      }
+      const det = el("details", "wp-all");
+      det.appendChild(el("summary", null, `全部参数（${fields.length}）`));
+      const body = el("div", "wp-row");
+      fields.forEach((f) => {
+        const cell = el("div", "wp-cell");
+        cell.appendChild(pinBtn(f, ids.includes(f.id)));
+        cell.appendChild(control(f));
+        body.appendChild(cell);
+      });
+      det.appendChild(body);
+      sheet.appendChild(det);
+    }
+
     async function render() {
       const path = getPath();
-      if (!path) { note.textContent = ""; grid.replaceChildren(); return; }
+      if (!path) { fields = []; note.textContent = ""; sheet.replaceChildren(); return; }
       if (loadedPath !== path) {
         note.textContent = "读取参数…";
         try {
-          render._fields = await api.comfyWorkflowFields(path);
+          fields = await api.comfyWorkflowFields(path);
           loadedPath = path;
         } catch (error) {
+          fields = [];
           note.textContent = "读参数失败：" + (error?.message || error);
-          grid.replaceChildren();
+          sheet.replaceChildren();
           return;
         }
+        note.textContent = fields.length ? `共 ${fields.length} 项（清空即工作流原值）` : "该工作流没有可改参数";
       }
-      const fields = render._fields || [];
-      if (!fields.length) { note.textContent = "该工作流没有可改参数"; grid.replaceChildren(); return; }
-      note.textContent = `共 ${fields.length} 项（留空即工作流原值）`;
-      grid.replaceChildren(...fields.map(fieldControl));
+      paint();
     }
     wrap.reload = render;
     return wrap;

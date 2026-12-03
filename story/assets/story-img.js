@@ -732,24 +732,35 @@
     return map;
   }
 
-  /* ---- 工作流参数覆写（移植画布 comfy-node-patch：枚举标量字段 → UI 改值 → 提交时 applyEdits） ---- */
+  /* ---- 工作流参数覆写（照画布 comfy-node-patch：object_info 归类控件 + 常用/全部 + ☆置顶） ---- */
   const WF_PARAM_LABELS = {
     steps: "步数", cfg: "CFG", cfg_scale: "CFG", guidance_scale: "CFG", true_cfg_scale: "CFG",
     seed: "种子", noise_seed: "种子", rand_seed: "种子", random_seed: "种子",
     denoise: "降噪", scheduler: "调度器", sampler_name: "采样器",
-    width: "宽", height: "高", length: "长度/帧数", duration: "时长", fps: "帧率", frame_rate: "帧率",
-    num_frames: "帧数", frame_count: "帧数", batch_size: "批量", megapixels: "清晰度",
-    aspect_ratio: "画面比例", shift: "shift", multiple: "倍数",
+    width: "宽", height: "高", length: "时长/帧数", duration: "时长",
+    fps: "帧率", frame_rate: "帧率", num_frames: "帧数", frame_count: "帧数",
+    batch_size: "批量", shift: "shift",
+    megapixels: "清晰度（百万像素）", multiple: "倍数", aspect_ratio: "画面比例",
+    value: "value（秒）",
   };
+  const WF_SEED_RE = /^(noise_)?(rand|random)?_?seed$/i;
+  const WF_POSITIVE_RE = /(^|[^a-z])(text|prompt|positive)|prompt$/i;
+  const WF_NEGATIVE_RE = /negative|nagative|bad|unwant/i;
+  const WF_TEXT_NODE_RE = /^(PrimitiveStringMultiline|PrimitiveString|StringLiteralEvalPrimitive|Comfy__StringPrimitive|TextMultiline|StringFunction)$/i;
+
   // 危险参数硬上限（与画布 PARAM_CAPS 同口径，防误设把本机压垮）。
+  function wfHardMax(key) {
+    const k = String(key).toLowerCase();
+    if (/batch/.test(k)) return 16;
+    if (/steps/.test(k)) return 50;
+    if (/cfg|guidance/.test(k)) return 10;
+    if (k === "denoise") return 1;
+    return null;
+  }
   function capWfParam(key, value) {
     if (typeof value !== "number" || !Number.isFinite(value)) return value;
-    const k = String(key).toLowerCase();
-    if (/batch/.test(k)) return Math.min(value, 16);
-    if (/steps/.test(k)) return Math.min(value, 50);
-    if (/cfg|guidance/.test(k)) return Math.min(value, 10);
-    if (k === "denoise") return Math.min(Math.max(value, 0), 1);
-    return value;
+    const max = wfHardMax(key);
+    return max == null ? value : Math.min(value, max);
   }
   function capWfEdits(edits) {
     const out = {};
@@ -760,9 +771,42 @@
     return out;
   }
   const WF_SKIP_KEY_RE = /^(image|audio|video|mask|input_dir|subfolder|type|filename|filename_prefix|prefix|channel|control_after_generate)$/i;
-  const WF_TEXTISH_RE = /(^|[^a-z])(text|prompt|positive)|prompt$|negative|nagative|bad|unwant/i;
+
+  // object_info（控件归类用）：按地址缓存 5 分钟，取不到退回启发式（全按裸值渲染）
+  const wfObjInfoCache = new Map(); // base -> {types, at}
+  async function comfyObjectInfo(base, key) {
+    const hit = wfObjInfoCache.get(base);
+    if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.types;
+    let types = null;
+    try {
+      const resp = await fetch(`${COMFY_PROXY}object_info?base=${encodeURIComponent(base)}`, {
+        method: "GET", cache: "no-store", headers: comfyHeaders({ apiKey: key }),
+      });
+      if (resp.ok) {
+        const payload = JSON.parse(await resp.text());
+        if (payload && typeof payload === "object") types = payload;
+      }
+    } catch (_) { /* 退回启发式 */ }
+    wfObjInfoCache.set(base, { types, at: Date.now() });
+    return types;
+  }
+
+  // object_info 的 required/optional 两种写法统一取 [类型, 选项]
+  function wfFieldSpec(def, key) {
+    for (const bag of [def?.input?.required, def?.input?.optional]) {
+      if (!bag) continue;
+      if (Array.isArray(bag)) {
+        const pair = bag.find((item) => Array.isArray(item) && item[0] === key);
+        if (pair) return pair[1];
+      } else if (Array.isArray(bag[key])) {
+        return bag[key];
+      }
+    }
+    return null;
+  }
 
   // 列某工作流可覆写的标量参数（排除连线/文件槽/提示词类字段，提示词走 injectPrompt 通道）。
+  // 返回带控件元数据（kind/min/max/step/options），与画布参数面板同口径。
   async function comfyWorkflowFields(workflowPath) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载。");
@@ -770,13 +814,36 @@
     if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。`);
     if (!workflowPath) throw new Error("没选工作流。");
     const prompt = await comfyReadWorkflow(cfg.base, cfg.key, workflowPath);
+    const types = await comfyObjectInfo(cfg.base, cfg.key);
     return helper.editableFields(prompt)
-      .filter((f) => !WF_SKIP_KEY_RE.test(f.key) && !(typeof f.value === "string" && WF_TEXTISH_RE.test(f.key)))
-      .map((f) => ({
-        nodeId: f.nodeId, key: f.key, classType: f.classType,
-        type: f.type, value: capWfParam(f.key, f.value),
-        label: WF_PARAM_LABELS[String(f.key).toLowerCase()] || f.key,
-      }));
+      .filter((f) => !WF_SKIP_KEY_RE.test(f.key))
+      // 正向提示词/文本节点类字段不进参数面板（画布同款：提示词走注入通道，露出来会误导）
+      .filter((f) => !(typeof f.value === "string" && !WF_NEGATIVE_RE.test(f.key)
+        && (WF_POSITIVE_RE.test(f.key) || WF_TEXT_NODE_RE.test(f.classType))))
+      .map((f) => {
+        const spec = wfFieldSpec(types && types[f.classType] || null, f.key);
+        const opts = Array.isArray(spec?.[0]) ? spec[0]
+          : Array.isArray(spec?.[1]?.options) ? spec[1].options : null;
+        const hasRange = spec && typeof spec[1] === "object" && spec[1] && (spec[1].min != null || spec[1].max != null);
+        let kind = "number";
+        if (opts) kind = "combo";
+        else if (f.type === "number" && hasRange) kind = "range";
+        else if (f.type === "boolean") kind = "bool";
+        else if (f.type === "string") kind = "text";
+        const hard = wfHardMax(f.key);
+        const specMax = spec && spec[1] ? spec[1].max : undefined;
+        return {
+          id: f.nodeId + ":" + f.key,
+          nodeId: f.nodeId, key: f.key, classType: f.classType,
+          type: f.type, value: capWfParam(f.key, f.value),
+          label: WF_PARAM_LABELS[String(f.key).toLowerCase()] || f.key,
+          kind, seed: WF_SEED_RE.test(f.key),
+          min: spec && spec[1] ? spec[1].min : undefined,
+          max: hard == null ? specMax : (specMax == null ? hard : Math.min(specMax, hard)),
+          step: spec && spec[1] ? spec[1].step : undefined,
+          options: opts || undefined,
+        };
+      });
   }
 
   // 出图：读工作流 → 注入提示词 → 覆写用户参数 → /__comfy/prompt 提交 → /__comfy/history 轮询 → 取第一张输出图。
