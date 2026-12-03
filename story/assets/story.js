@@ -3998,6 +3998,8 @@
       else refsRecord[unitId] = slotsToRefs(refsByUnit[unitId]);
       await writeUnitRefs(ep.name, refsRecord);
     };
+    // 本单元是否有手动记录（决定「重新自动匹配」要不要先确认）。
+    const hasRefsRecord = (unitId) => Array.isArray(refsRecord[unitId]);
 
     host.replaceChildren();
     const doneCount = units.filter((u) => adoptedVideo[u.id]).length;
@@ -4148,7 +4150,7 @@
     else { try { loadVideoTransits(); } catch (e) { toast("读视频 API 中转失败：" + (e?.message || e), true); } }
 
     const grid = el("div", "confirm-grid");
-    units.forEach((u) => grid.appendChild(videoCard(u, { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive, persistRefs })));
+    units.forEach((u) => grid.appendChild(videoCard(u, { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive, persistRefs, hasRefsRecord })));
     host.appendChild(grid);
 
     // 回显已出片视频。
@@ -4333,8 +4335,11 @@
       refsZone.append(addBtn, pickCombo.el, fileInput);
       const rematch = el("button", "btn-ghost video-ref-rematch", "重新自动匹配");
       rematch.type = "button";
-      rematch.title = "按分镜「主体映射/参考图」重算，并清掉本单元在 出片参考图.md 里的手动记录";
+      rematch.title = "按分镜「主体映射/参考图」重算；本单元在 出片参考图.md 里的手动记录会被清掉（会先确认）";
       rematch.addEventListener("click", async () => {
+        // 有手动记录才确认：清掉后删过的槽会回来、手选/手传的图会被分镜结果替换，且不可撤销。
+        if (ctx.hasRefsRecord(unit.id) &&
+          !window.confirm(`重新自动匹配 ${unit.id}？\n\n这会清掉本单元的手动参考图记录（出片参考图.md 里那一行），\n槽位改回按分镜「主体映射/参考图」重算：\n· 你删掉的槽会回来\n· 你手选/手传的图会被替换\n\n只影响这一镜，不可撤销；已落盘的图片文件不删。`)) return;
         (refsByUnit[unit.id] || []).forEach((s) => s.thumbUrl && String(s.thumbUrl).startsWith("blob:") && URL.revokeObjectURL(s.thumbUrl));
         refsByUnit[unit.id] = await resolveUnitReferences(unit, assetItems, ep);
         renderRefs();
