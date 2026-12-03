@@ -3560,6 +3560,7 @@
   // 出片进度条：按该后端历史耗时做时间预估（ComfyUI 无 WS step 进度，只能估时；无预估走不定进度）。
   // 成功出片把本次耗时并入 EMA 存 { [estKey]: 秒 }，下次同后端就有预估。
   const WF_ELAPSED_KEY = "manshiguang:story:video-wf-elapsed";
+  const WF_ELAPSED_DEFAULT = 45; // 首次无历史耗时的兜底预估（秒），让百分比从第一次就动起来，跑完 EMA 校正
   let wfElapsed = readWfParams(WF_ELAPSED_KEY);
   const elapsedKey = () => (videoBackend === "comfy" ? (videoComfyWorkflow || "comfy") : "api");
   function bumpElapsed(k, sec) {
@@ -3577,20 +3578,21 @@
       start() {
         if (!bar) return;
         k = elapsedKey(); t0 = Date.now();
-        const est = Number(wfElapsed[k]) || 0;
+        const est = Number(wfElapsed[k]) || WF_ELAPSED_DEFAULT;
         bar.classList.add("is-on");
-        if (fill) fill.classList.toggle("is-indet", !est);
         timer = setInterval(() => {
           const el = (Date.now() - t0) / 1000;
-          if (fill && est) fill.style.width = Math.min(el / est, 0.95) * 100 + "%";
-          if (txt) txt.textContent = est ? `出片中 ${Math.round(el)}s / 约 ${est}s` : `出片中 ${Math.round(el)}s…`;
-        }, 500);
+          const pct = Math.min(Math.round((el / est) * 100), 99);
+          if (fill) fill.style.width = pct + "%";
+          if (txt) txt.textContent = pct + "%";
+        }, 400);
       },
       stop(ok) {
         if (timer) clearInterval(timer); timer = null;
         if (ok) bumpElapsed(k, (Date.now() - t0) / 1000);
         if (bar) bar.classList.remove("is-on");
         if (fill) { fill.style.width = "0"; fill.classList.remove("is-indet"); }
+        if (txt) txt.textContent = "0%";
       },
     };
   }
@@ -4072,9 +4074,6 @@
     head.appendChild(durBox);
     head.appendChild(el("span", "confirm-status", adoptedVideo[unit.id] ? "已出片" : unit.prompt ? "待出片" : "缺正文"));
     card.appendChild(head);
-    const vprog = el("div", "video-progress");
-    vprog.append(el("div", "vp-track", '<div class="vp-fill"></div>'), el("span", "vp-txt", ""));
-    card.appendChild(vprog);
     let skippable = !!unit.prompt && !adoptedVideo[unit.id];
     check.addEventListener("change", () => { if (skippable) card.classList.toggle("is-unchecked", !check.checked); });
     if (skippable && !check.checked) card.classList.add("is-unchecked");
@@ -4142,7 +4141,11 @@
 
     const thumb = el("div", "video-thumb");
     thumb.appendChild(el("span", "confirm-plus", "+"));
-    card.appendChild(thumb);
+    const thumbWrap = el("div", "video-thumb-wrap");
+    const vprog = el("div", "video-progress");
+    vprog.append(el("div", "vp-track", '<div class="vp-fill"></div>'), el("span", "vp-txt", "0%"));
+    thumbWrap.append(thumb, vprog); // 进度条浮层独立于 thumb，重出片替换视频时不被清掉
+    card.appendChild(thumbWrap);
 
     const acts = el("div", "confirm-actions");
     const genBtn = el("button", "btn-primary video-gen", "出片");

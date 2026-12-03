@@ -709,14 +709,15 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .video-dur-box { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; color: var(--muted-deep); }
 .video-dur { width: 52px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-raised); color: var(--text); font-size: 11px; font-weight: 700; }
 .video-dur::placeholder { color: var(--muted); font-weight: 600; }
-/* 出片进度条：按历史耗时预估的时间进度（无预估走不定进度动画） */
-.video-progress { display: none; align-items: center; gap: 8px; }
+/* 出片进度：缩略框浮层，时间预估百分比（无预估走不定进度+计时） */
+.video-thumb-wrap { position: relative; }
+.video-progress { position: absolute; inset: 0; z-index: 2; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: rgba(20, 18, 28, 0.55); border-radius: 10px; }
 .video-progress.is-on { display: flex; }
-.video-progress .vp-track { flex: 1 1 auto; height: 6px; border-radius: 999px; background: var(--surface-raised); overflow: hidden; }
+.video-progress .vp-track { width: 70%; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
 .video-progress .vp-fill { width: 0; height: 100%; border-radius: 999px; background: var(--primary); transition: width 0.4s linear; }
 .video-progress .vp-fill.is-indet { width: 40%; animation: vp-indet 1.2s ease-in-out infinite; }
 @keyframes vp-indet { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
-.video-progress .vp-txt { flex: 0 0 auto; font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.video-progress .vp-txt { font-size: 13px; font-weight: 700; color: #fff; white-space: nowrap; }
 /* 参考图槽区 */
 .video-refs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .video-refs-hint { font-size: 12px; color: var(--muted); }
