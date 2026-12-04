@@ -2253,6 +2253,86 @@
     }
   }
 
+  /* ===== 条目改名（ID 不动，只改中文名） ===== */
+  // 关联（提示词↔视觉、确认台出图、03 参考框）全部按 ID，改名只动两份 .md 的标题名与
+  // 总表中文名格；提示词文件里同条目标题是 IMG-<baseId>，有则同改、没有（还没生成）跳过。
+  async function renameAssetNames(ep, baseId, newName, from) {
+    const targets = [
+      { rel: `剧集/${ep.name}/视觉设定.md`, id: baseId, must: from === "visual" },
+      { rel: `剧集/${ep.name}/资产生图提示词.md`, id: "IMG-" + baseId, must: from === "prompts" },
+    ];
+    let touched = 0;
+    for (const t of targets) {
+      let text;
+      try {
+        text = (await FS.readText(state.token, t.rel)).text;
+      } catch (_) {
+        if (t.must) throw new Error("读不到 " + t.rel.split("/").pop());
+        continue;
+      }
+      try {
+        await FS.writeText(state.token, t.rel, RENDER.renameItemName(text, t.id, newName));
+        touched++;
+      } catch (error) {
+        if (t.must) throw error; // 另一侧没这条（没生成过）不算失败
+      }
+    }
+    return touched;
+  }
+
+  // 行内改名控件：点「改名」→ 名字变输入框 + 保存/取消。保存后调 after() 重渲视图。
+  function nameEditorCell(baseId, current, ep, from, after) {
+    const wrap = el("span", "ai-name-edit");
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "ai-name-input";
+    input.value = current || "";
+    input.placeholder = "条目中文名";
+    input.maxLength = 40;
+    const saveBtn = el("button", "btn-primary ai-name-save", "保存");
+    saveBtn.type = "button";
+    const cancelBtn = el("button", "btn-ghost ai-name-cancel", "取消");
+    cancelBtn.type = "button";
+    wrap.append(input, saveBtn, cancelBtn);
+    wrap.addEventListener("click", (e) => e.stopPropagation()); // 别触发整行展开/收起
+    const close = () => wrap.replaceWith(nameCell(baseId, current, ep, from, after));
+    cancelBtn.addEventListener("click", close);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") saveBtn.click();
+      else if (e.key === "Escape") close();
+    });
+    saveBtn.addEventListener("click", async () => {
+      const next = input.value.trim();
+      if (!next) { toast("名字不能为空", true); return; }
+      if (next === (current || "")) { close(); return; }
+      saveBtn.disabled = true;
+      try {
+        const n = await renameAssetNames(ep, baseId, next, from);
+        toast(n > 1 ? `已改名 ${baseId}（视觉设定 + 生图提示词）` : `已改名 ${baseId}`);
+        after();
+      } catch (error) {
+        toast("改名失败：" + (error?.message || error), true);
+        saveBtn.disabled = false;
+      }
+    });
+    window.setTimeout(() => input.focus(), 0);
+    return wrap;
+  }
+
+  function nameCell(baseId, current, ep, from, after) {
+    const cell = el("span", "ai-name-cell");
+    cell.appendChild(el("span", "ai-name", escapeHtml(current || "")));
+    const btn = el("button", "ai-rename", "改名");
+    btn.type = "button";
+    btn.title = "只改中文名，ID 不动（出图与跨文件关联都按 ID）；两份 .md 同步改";
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cell.replaceWith(nameEditorCell(baseId, current, ep, from, after));
+    });
+    cell.appendChild(btn);
+    return cell;
+  }
+
   /* ===== 资产列表：视觉设定 ===== */
   function renderVisual(content, text) {
     content.replaceChildren();
@@ -2279,12 +2359,13 @@
         const hasBody = !!(item.bodyLines && item.bodyLines.length);
         const row = el("div", "asset-item" + (hasBody ? " is-expandable" : ""));
         const head = el("div", "ai-head");
-        head.innerHTML =
-          `<span class="ai-id">${escapeHtml(item.id)}</span>` +
-          `<span class="ai-name">${escapeHtml(item.name || "")}</span>` +
-          (item.looks.length
-            ? `<span class="ai-looks">${item.looks.map((l) => `<i>${escapeHtml(l.name || l.id)}</i>`).join("")}</span>`
-            : "");
+        head.appendChild(el("span", "ai-id", escapeHtml(item.id)));
+        head.appendChild(nameCell(item.id, item.name, currentEpisode(), () => loadView(content)));
+        if (item.looks.length) {
+          const looks = el("span", "ai-looks");
+          item.looks.forEach((l) => looks.appendChild(el("i", "", escapeHtml(l.name || l.id))));
+          head.appendChild(looks);
+        }
         if (hasBody) head.appendChild(el("span", "scene-caret", '<svg class="icon"><use href="#s-icon-script"></use></svg>'));
         row.appendChild(head);
         if (hasBody) {
@@ -2325,7 +2406,7 @@
       const card = el("div", "prompt-item" + (has ? "" : " is-missing"));
       const head = el("div", "pi-head" + (has ? " is-clickable" : ""));
       head.appendChild(el("span", "ai-id", escapeHtml(item.id)));
-      head.appendChild(el("span", "ai-name", escapeHtml(item.name || "")));
+      head.appendChild(nameCell(item.id.replace(/^IMG-/, ""), item.name, currentEpisode(), "prompts", () => loadView(content)));
       head.appendChild(el("span", "pi-count", has ? item.copyLines + " 行正文" : "缺正文 ⚠"));
       if (has) head.appendChild(el("span", "scene-caret", '<svg class="icon"><use href="#s-icon-script"></use></svg>'));
       const editBtn = el("button", "pi-act pi-edit", "编辑");

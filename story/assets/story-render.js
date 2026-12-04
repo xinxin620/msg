@@ -453,6 +453,30 @@
     return lines.join("\n");
   }
 
+  // 改条目的中文名（ID 不动，两份资产文件同用）：`##/###/#### ID · 名` 标题行只换 · 后段
+  // （无 · 则补），「资产出项总表」同 ID 行的中文名格一并改。正文/引用块里的旧名措辞不碰
+  // （改名以标题为准，正文是 AI 生成文）。找不到该 ID 抛中文；调用方传最新读到的全文。
+  function renameItemName(text, id, newName) {
+    const name = String(newName || "").replace(/\s+/g, " ").trim();
+    if (!name) throw new Error("名字不能为空");
+    if (/[#|]/.test(name)) throw new Error("名字不能含 # 或 |");
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const headRe = new RegExp("^(#{2,4}\\s+" + id + "\\s*)(?:·\\s*(.*))?$");
+    const rowRe = new RegExp("^\\|\\s*" + id + "\\s*\\|");
+    let hit = 0;
+    lines.forEach((line, i) => {
+      const t = line.trim();
+      const m = headRe.exec(t);
+      if (m) { lines[i] = m[1].trimEnd() + " · " + name; hit++; return; }
+      if (rowRe.test(t)) {
+        const cells = line.split("|");
+        if (cells.length > 3) { cells[3] = " " + name + " "; lines[i] = cells.join("|"); hit++; }
+      }
+    });
+    if (!hit) throw new Error("没找到条目 " + id);
+    return lines.join("\n");
+  }
+
   // 把某类型新生成的成稿合进文件：以 `# <heading>` 一级标题分段，删掉该类型旧段（可能多处），
   // 新段插回首段位置；原本没有该段 → 追加到末尾。其余行原样保留（段间恰好一个空行）。
   // content 防御性剥掉 `# ` 一级标题行（模型若自己写了分节标题，避免嵌套重复段）。
@@ -485,5 +509,5 @@
     return lines.join("\n") + "\n";
   }
 
-  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, parseAssetPrompts, replacePromptCopyBody, mergePromptSections, splitBilingualBody, TAGS };
+  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, TAGS };
 })();

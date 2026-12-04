@@ -580,6 +580,21 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .prompt-item .pi-act:hover { border-color: var(--primary); color: var(--primary); }
 .prompt-item .pi-act:disabled { opacity: 0.5; cursor: default; }
 .prompt-item .pi-del:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+/* 条目改名：名字旁小按钮 → 行内输入框（两个资产 tab 共用） */
+.ai-name-cell { display: inline-flex; align-items: baseline; gap: 6px; }
+.ai-name-cell .ai-rename {
+  padding: 1px 8px; font-size: 11px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--muted);
+}
+.ai-name-cell .ai-rename:hover { border-color: var(--primary); color: var(--primary); }
+.ai-name-edit { display: inline-flex; align-items: center; gap: 6px; }
+.ai-name-edit .ai-name-input {
+  width: 13em; padding: 3px 9px; font-size: 12px; border: 1px solid var(--border-strong);
+  border-radius: 8px; background: var(--surface); color: var(--text);
+}
+.ai-name-edit .ai-name-input:focus { outline: none; border-color: var(--secondary); }
+.ai-name-edit .btn-primary, .ai-name-edit .btn-ghost { padding: 3px 11px; font-size: 11px; border-radius: 8px; }
+.ai-name-edit .btn-primary:disabled { opacity: 0.5; cursor: default; }
 /* 行内编辑：textarea + 保存/取消 */
 .pi-editor { display: flex; flex-direction: column; gap: 8px; }
 .pi-editor .pi-textarea {
