@@ -3579,7 +3579,7 @@
       if (genBtn) genBtn.disabled = true;
       setStatus("生成中…", "is-generating");
       const prog = imageProgress(card);
-      prog.start();
+      prog.start(await imgComfySteps());
       try {
         const blob = await generateOne(item, { ep, ratioOf }, confirmAbort.signal);
         const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
@@ -3936,7 +3936,7 @@
       setStatus("生成中…", "is-generating");
       setGenActive(true);
       const prog = imageProgress(card);
-      prog.start();
+      prog.start(await imgComfySteps());
       try {
         const blob = await generateOne(item, { ep, ratioOf }, ctrl.signal);
         const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
@@ -4111,27 +4111,62 @@
   const IMG_ELAPSED_KEY = "manshiguang:story:image-wf-elapsed";
   const WF_ELAPSED_DEFAULT = 45; // 首次无历史耗时的兜底预估（秒），让百分比从第一次就动起来，跑完 EMA 校正
   const IMG_ELAPSED_DEFAULT = 20;
+  const IMG_SEC_PER_STEP = 2.5; // 出图冷启动按步数折算（无同工作流历史时）；跑过就以实测 EMA 为准
   let wfElapsed = readWfParams(WF_ELAPSED_KEY);
   let imgElapsed = readWfParams(IMG_ELAPSED_KEY);
   const elapsedKey = () => (videoBackend === "comfy" ? (videoComfyWorkflow || "comfy") : "api");
-  const imgElapsedKey = () => (confirmBackend === "comfy" ? (confirmComfyWorkflow || "comfy") : "api:" + (confirmApiModel || "auto"));
+  // 出图耗时主要由步数（ComfyUI）/画质档（API）决定，故 key 带这两者：4 步加速流与 50 步流各记各的。
+  const imgElapsedKey = (steps) => (confirmBackend === "comfy"
+    ? (confirmComfyWorkflow || "comfy") + "@" + (steps == null ? "?" : steps)
+    : "api:" + (confirmApiModel || "auto") + "@" + (confirmImageSize || "2K"));
+  function imgEstSec(key, steps) {
+    const direct = Number(imgElapsed[key]);
+    if (direct > 0) return direct;
+    // 同工作流不同步数的历史 → 按步数线性折算（耗时≈正比于步数），换档不至于从零重学。
+    if (steps != null && confirmBackend === "comfy") {
+      const wf = key.slice(0, key.lastIndexOf("@"));
+      for (const kk of Object.keys(imgElapsed)) {
+        if (!kk.startsWith(wf + "@")) continue;
+        const s = Number(kk.slice(kk.lastIndexOf("@") + 1));
+        const v = Number(imgElapsed[kk]);
+        if (s > 0 && v > 0) return Math.max(2, Math.round((v * steps) / s));
+      }
+      return Math.min(180, Math.max(2, Math.round(steps * IMG_SEC_PER_STEP)));
+    }
+    return IMG_ELAPSED_DEFAULT;
+  }
+  // 当前出图工作流的有效步数（参数覆写 > 工作流原值）；拿不到返回 null（退「?」档）。
+  async function imgComfySteps() {
+    if (confirmBackend !== "comfy" || !confirmComfyWorkflow) return null;
+    try {
+      const offGroups = await resolveOffGroups(confirmComfyWorkflow, wfOffImage, WF_IMAGE_OFF_KEY);
+      const fields = await IMG.comfyWorkflowFields(confirmComfyWorkflow, offGroups);
+      const f = fields.find((x) => /^steps$/i.test(String(x.key))) || fields.find((x) => /steps/i.test(String(x.key)));
+      if (!f) return null;
+      const ov = (wfParamsImage[confirmComfyWorkflow] || {})[f.nodeId]?.[f.key];
+      const n = Number(ov != null && ov !== "" ? ov : f.value);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    } catch (_) { return null; }
+  }
   function bumpElapsed(store, storeKey, k, sec) {
     if (!k || !(sec > 0)) return;
     const prev = Number(store[k]);
     store[k] = Number.isFinite(prev) && prev > 0 ? Math.round(prev * 0.6 + sec * 0.4) : Math.round(sec);
     persistWfParams(storeKey, store);
   }
-  function timeProgress(card, keyFn, store, storeKey, fallback) {
+  // start(hint)：出图传步数（决定 key 与折算），出片不传。t0 在 await 前定，估时查表不占进度时间。
+  function timeProgress(card, keyFn, store, storeKey, estFn) {
     const bar = card?.querySelector(".video-progress");
     const fill = bar?.querySelector(".vp-fill");
     const txt = bar?.querySelector(".vp-txt");
     let timer = null, t0 = 0, k = "";
     return {
-      start() {
+      start(hint) {
         if (!bar) return;
-        k = keyFn(); t0 = Date.now();
-        const est = Number(store[k]) || fallback;
+        t0 = Date.now();
+        k = keyFn(hint);
         bar.classList.add("is-on");
+        const est = estFn(k, hint);
         timer = setInterval(() => {
           const el = (Date.now() - t0) / 1000;
           const pct = Math.min(Math.round((el / est) * 100), 99);
@@ -4148,8 +4183,9 @@
       },
     };
   }
-  const videoProgress = (card) => timeProgress(card, elapsedKey, wfElapsed, WF_ELAPSED_KEY, WF_ELAPSED_DEFAULT);
-  const imageProgress = (card) => timeProgress(card, imgElapsedKey, imgElapsed, IMG_ELAPSED_KEY, IMG_ELAPSED_DEFAULT);
+  const videoProgress = (card) => timeProgress(card, elapsedKey, wfElapsed, WF_ELAPSED_KEY,
+    (k) => Number(wfElapsed[k]) || WF_ELAPSED_DEFAULT);
+  const imageProgress = (card) => timeProgress(card, imgElapsedKey, imgElapsed, IMG_ELAPSED_KEY, imgEstSec);
 
   // 出一段视频 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
   // voices＝renderVideoConfirm 算好的本镜音色（{voices:[{audioFile,…}], overflow}）；没传＝该镜不带音色。
