@@ -207,6 +207,10 @@ button { color: inherit; font: inherit; cursor: pointer; }
   background: var(--bg-soft); color: var(--muted); border: 1px dashed var(--border-strong);
 }
 .task-info { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+/* 状态行挪到按钮下方后：上留 8px 贴按钮，预览自带 margin-top:12 撑下方间距。 */
+.task-actions + .task-info { margin: 8px 0 0; }
+.task-info.is-ok { color: var(--success); }
+.task-info.is-bad { color: var(--danger); }
 /* 输出上限数字框：与卡内 combo 同尺寸 */
 .task-maxtok {
   width: 110px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border-strong);

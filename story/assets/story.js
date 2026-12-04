@@ -1339,9 +1339,6 @@
       pane.appendChild(specPicker.el);
     }
 
-    const note = el("p", "task-info", "");
-    pane.appendChild(note);
-
     // 单一输入框：continueMode 卡随模式换占位（整篇＝补充要求 / 追加＝本段输入），不再两个框。
     const extra = el("textarea", "task-extra");
     const EXTRA_PH = type
@@ -1491,6 +1488,16 @@
     actions.append(runBtn, contBtn, stopBtn, saveBtn);
     pane.appendChild(actions);
 
+    // 状态行：挪到按钮行下方（点「生成」视线就在这一带），带截断标记。
+    const note = el("p", "task-info", "");
+    pane.appendChild(note);
+    // 所有状态写入走这里：tone 控色（ok=绿/bad=红），不传则回中性灰，避免残留上次颜色。
+    const showNote = (text, tone) => {
+      note.textContent = text;
+      note.classList.toggle("is-ok", tone === "ok");
+      note.classList.toggle("is-bad", tone === "bad");
+    };
+
     const preview = el("textarea", "task-preview");
     const PREVIEW_PH_DEFAULT = "生成结果先在这里预览——确认（可直接编辑）后点「保存到本集」才写盘。"
       + (task.skillGate
@@ -1552,17 +1559,17 @@
     function updateModeNote() {
       const ep = currentEpisode();
       if (cardMode === "free") {
-        note.textContent = ep?.files.has(task.output)
+        showNote(ep?.files.has(task.output)
           ? `追加·灵感：不读剧本，纯按「本段输入」/图片写全新单元接到 ${task.output} 尾部（编号顺延、保存＝追加）`
-          : `本集还没有 ${task.output}——先切「整篇（覆盖）」出首篇，再回来用追加·灵感加单元。`;
+          : `本集还没有 ${task.output}——先切「整篇（覆盖）」出首篇，再回来用追加·灵感加单元。`);
       } else if (cardMode === "append") {
-        note.textContent = ep?.files.has(task.output)
+        showNote(ep?.files.has(task.output)
           ? `追加·剧本：前文取 ${task.output} 尾部，按输入 ${shared.inputSel.value || "（未选）"} 从已分镜场次之后逐场往后推，保存＝追加（旧单元不动）`
-          : `本集还没有 ${task.output}——先切「整篇（覆盖）」出首篇，再回来用追加·剧本。`;
+          : `本集还没有 ${task.output}——先切「整篇（覆盖）」出首篇，再回来用追加·剧本。`);
       } else {
-        note.textContent = ep?.files.has(shared.inputSel.value)
+        showNote(ep?.files.has(shared.inputSel.value)
           ? `整篇（覆盖）：按输入 ${shared.inputSel.value} 从零写整篇，保存覆盖 ${task.output}`
-          : `缺 ${task.input}——先完成上游环节（导入/转剧本）。`;
+          : `缺 ${task.input}——先完成上游环节（导入/转剧本）。`);
       }
     }
     if (task.continueMode) applyMode("fresh");
@@ -1706,7 +1713,7 @@
       runBtn.disabled = true;
       contBtn.disabled = true;
       stopBtn.hidden = false;
-      note.textContent = `正在${mode === "resume" ? "续写" : "生成"}${type ? "「" + type.label + "」" : ""}（${ctx.model || ""}，上限 ${ctx.maxTokens.toLocaleString()} token）…`;
+      showNote(`正在${mode === "resume" ? "续写" : "生成"}${type ? "「" + type.label + "」" : ""}（${ctx.model || ""}，上限 ${ctx.maxTokens.toLocaleString()} token）…`);
       try {
         const result = await GEN.generate({ system: ctx.system, user, maxTokens: ctx.maxTokens, signal: controller.signal, images: ctx.images || [] });
         if (mode === "resume") preview.value = preview.value.trimEnd() + "\n" + result.content;
@@ -1714,15 +1721,18 @@
         saveBtn.disabled = false;
         contBtn.hidden = false;
         if (result.finishReason === "length") {
-          note.textContent = `输出已达 ${ctx.maxTokens.toLocaleString()} token 上限被截断——点「补全截断」接着写，或调大上限后重新生成。`;
+          showNote(`✂ 已截断：输出撞到 ${ctx.maxTokens.toLocaleString()} token 上限——点「补全截断」接着写，或调大上限后重新生成。`, "bad");
           toast("输出被截断（到 token 上限），点「补全截断」接着生成", true);
+        } else if (result.finishReason === "stop") {
+          // 上游明说写完了才打 ✓；finish_reason 缺失/异常只报中性，不假装判定过。
+          showNote(`✓ 未截断：生成完成（${result.model}）——检查/编辑后点「${saveBtn.textContent}」`, "ok");
         } else {
-          note.textContent = `生成完成（${result.model}）——检查/编辑后点「${saveBtn.textContent}」`;
+          showNote(`生成完成（${result.model}），上游未报 finish_reason${result.finishReason ? "（实为 " + result.finishReason + "）" : ""}——只保证没撞 token 上限，结尾是否完整请自查。`);
         }
       } catch (error) {
-        if (error?.name === "AbortError") note.textContent = "已停止，未写入任何内容。";
+        if (error?.name === "AbortError") showNote("已停止，未写入任何内容。", "bad");
         else {
-          note.textContent = "生成失败：" + (error?.message || error);
+          showNote("生成失败：" + (error?.message || error), "bad");
           toast("生成失败：" + (error?.message || error), true);
         }
       } finally {
@@ -1762,7 +1772,7 @@
           await FS.writeText(state.token, rel, next);
           await rescanEpisodeFiles(state.activeEp);
           toast(`已追加 ${newUnits.length} 个新单元 → ${rel}`);
-          note.textContent = `已追加 ${newUnits.length} 个 H3-UNIT（${newUnits.map((u) => u.id).join("、")}）；切下方「H3 分镜工作台」可见。`;
+          showNote(`已追加 ${newUnits.length} 个 H3-UNIT（${newUnits.map((u) => u.id).join("、")}）；切下方「H3 分镜工作台」可见。`, "ok");
           refreshViewMissing();
         } catch (error) {
           toast("保存失败：" + (error?.message || error), true);
@@ -1797,7 +1807,7 @@
         await FS.writeText(state.token, rel, next);
         await rescanEpisodeFiles(state.activeEp);
         toast(`已保存「${type.label}」段 → ${rel}`);
-        note.textContent = `已写入「${type.heading}」段（${RENDER.parseAssetPrompts(content).items.length} 个 IMG 条目）；切下方「生图提示词 / 资产确认台」页签可见。`;
+        showNote(`已写入「${type.heading}」段（${RENDER.parseAssetPrompts(content).items.length} 个 IMG 条目）；切下方「生图提示词 / 资产确认台」页签可见。`, "ok");
         refreshViewMissing();
       } catch (error) {
         toast("保存失败：" + (error?.message || error), true);
@@ -1807,7 +1817,7 @@
     return {
       el: pane,
       type,
-      setNote: (text) => { note.textContent = text; },
+      setNote: (text) => showNote(text),
       specPicks: specPicker ? specPicker.picks : {},
     };
   }
