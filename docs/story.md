@@ -73,6 +73,7 @@
 
 **数据层＝文件系统派生 + sidecar 双轨**（镜像参考图那两套，item 结构 `story-render.js:366-402` 零改动）：
 - 音频文件落本集**新目录 `剧集/<EP>/voices/`**，不复用 `assets/`——`latestAdopted/nextAssetName/listAssetImages/removeAssetImages` 扩展名正则写死 `png|jpe?g|webp|gif`，音频混进去会把「已采用/删图」语义搅浑。命名 `<IMG-ID>[-N].<ext>` 补空位留历史（同图），helper 五件套 `listEpisodeVoices/latestVoice/nextVoiceName/removeVoices/saveVoiceBlob` + `voiceExtOf`（扩展名白名单 `VOICE_EXT_ALT`，去 webm 免与视频混）。
+- **禁用集 sidecar `剧集/<EP>/禁用资产.md`（`20261204-44`）**：一行一个被禁资产 ID（原样存，视觉条目 ID 或 IMG 条目 ID 混存一张表），`parseDisabledAssets/serializeDisabledAssets/readDisabledAssets/toggleDisabledAsset`。02「视觉设定」「生图提示词」两个 tab 每条目一枚「启用/禁用」切换按钮（`assetToggleBtn`，`.pi-act.pi-toggle` 胶囊，禁用态红字 `.is-off`、整行 `.is-disabled` 置灰），点它写这张表 + `loadView` 原地刷新；`renderConfirm` 读它过滤——被禁条目不进确认台、不参与批量出图（已生成的图不删）。**联动**：`assetNorm` 把 ID 归一成 `{family,core}`（剥 `IMG-`、`SCENE→loc`、`LOOK→char`），`imgDisabledBy`＝同族且 `core` 相等或以 `core-` 段前缀开头。故禁视觉条目 `CHAR-陈诚` 会连带去掉他派生的 `IMG-LOOK-陈诚-造型`，但**绝不误伤** `IMG-PROP-陈诚-手机`（族不同）；禁 `IMG-` 条目只去掉那一条。被源头联动禁用的 IMG 条目按钮置灰不可点、title 指路去视觉设定启用源头（`disabledSourceFor`）。只影响 02 确认台，**不动 03 出片参考图**。
 - sidecar `剧集/<EP>/角色音色.md`：一行 `- IMG-ID | voice:<id> | 音频:<文件名>`，两段皆可空、顺序不敏感、全空视同无行（`parseVoiceBinds/serializeVoiceBinds/readVoiceBinds/setVoiceBind`）。**音频优先级＝行内钉名 > `voices/` 现扫最新**（手放一个 `<id>.mp3` 进目录也能被发现，文件系统派生兜底）。
 - `buildVoiceByItem(epName, items)` 是 02/03 共用取表入口——**03 可能不经 02 直接打开，故自己建表、不依赖 02 缓存**；`voiceBindsCache` 只为弹层保存时合并旧值，别拿它当渲染数据源。弹层初值走参数 `bind`（已含现扫兜底），只读 sidecar 缓存会让「手放文件没写行」的绑定在弹层显示成「未绑定」而徽章却有。
 

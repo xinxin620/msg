@@ -112,6 +112,72 @@
     return sec ? ASSET_TYPES.find((t) => t.headRe.test(sec)) || null : null;
   }
 
+  /* ---- 资产启用/禁用：禁用集（sidecar 存原样 ID）→ 确认台过滤 ---- */
+  // 归一资产 ID → {family, core}：先剥 IMG- 前缀，SCENE→loc、LOOK→char 并入同族
+  // （视觉条目 SCENE-公寓 派生出图 IMG-LOC-公寓-…，前缀不同但同族，靠族吸收）。
+  const ASSET_FAMILY_PREFIX = { CHAR: "char", LOOK: "char", CREA: "crea", LOC: "loc", SCENE: "loc", PROP: "prop" };
+  function assetNorm(id) {
+    const s = String(id || "").replace(/^IMG-/, "").trim();
+    const dash = s.indexOf("-");
+    if (dash < 0) return null;
+    const family = ASSET_FAMILY_PREFIX[s.slice(0, dash).toUpperCase()];
+    return family ? { family, core: s.slice(dash + 1) } : null;
+  }
+  // 禁用集里任一条目 D 命中资产 item：同族 且 item.core 等于 D.core 或以「D.core-」开头（段边界前缀）。
+  // 故禁 CHAR-陈诚 连带 IMG-LOOK-陈诚-造型，但禁不到 PROP-陈诚-手机（族不同）。
+  function imgDisabledBy(item, disabled) {
+    const n = assetNorm(item.id);
+    if (!n) return false;
+    for (const d of disabled) {
+      const dn = assetNorm(d);
+      if (dn && dn.family === n.family && (n.core === dn.core || n.core.startsWith(dn.core + "-"))) return true;
+    }
+    return false;
+  }
+  // 找到「联动禁用」本 item 的那个源头 ID（非自身），供按钮 title 指路去视觉设定启用。
+  function disabledSourceFor(item, disabled) {
+    const n = assetNorm(item.id);
+    if (!n) return "";
+    for (const d of disabled) {
+      if (d === item.id) continue;
+      const dn = assetNorm(d);
+      if (dn && dn.family === n.family && (n.core === dn.core || n.core.startsWith(dn.core + "-"))) return d;
+    }
+    return "";
+  }
+
+  // 启用/禁用切换按钮（视觉设定 linkable=false 只切自身；生图提示词 linkable=true 会被源头联动禁用）。
+  // 被源头联动禁用的 IMG 条目：按钮置灰不可点，title 指路去视觉设定启用源头（否则切自身 ID 无效、易困惑）。
+  function assetToggleBtn(epName, item, disabled, reload, linkable) {
+    const id = item.id;
+    const bySelf = disabled.has(id);
+    const src = linkable ? disabledSourceFor(item, disabled) : "";
+    const bySource = linkable && !bySelf && !!src;
+    const off = bySelf || bySource;
+    const btn = el("button", "pi-act pi-toggle" + (off ? " is-off" : ""), off ? "启用" : "禁用");
+    btn.type = "button";
+    if (bySource) {
+      btn.disabled = true;
+      btn.title = `已由视觉设定「${src}」联动禁用（源头禁用会去掉它派生的出图）。要恢复本条，请到「视觉设定」启用 ${src}。`;
+    } else {
+      btn.title = off
+        ? "重新启用：这条资产回到「资产确认台」参与出图"
+        : "禁用：这条资产不进「资产确认台」、不参与批量出图（已生成的图不删）";
+      btn.addEventListener("click", async (event) => {
+        event.stopPropagation(); // 别触发 head 的展开/收起
+        btn.disabled = true;
+        try {
+          await toggleDisabledAsset(epName, id, disabled);
+          reload();
+        } catch (error) {
+          toast("切换失败：" + (error?.message || error), true);
+          btn.disabled = false;
+        }
+      });
+    }
+    return btn;
+  }
+
   const GEN_TASKS = {
     script: [
       { label: "小说转剧本", input: "原文.md", inputs: ["原文.md"], output: "剧本.md", template: "builtin-screenplay" },
@@ -1946,8 +2012,8 @@
     }
     if (def.render === "screenplay") renderScreenplay(host, data.text);
     else if (def.render === "h3") renderH3(host, data.text);
-    else if (def.render === "visual") renderVisual(host, data.text);
-    else if (def.render === "prompts") renderPrompts(host, data.text);
+    else if (def.render === "visual") renderVisual(host, data.text, await readDisabledAssets(ep.name));
+    else if (def.render === "prompts") renderPrompts(host, data.text, await readDisabledAssets(ep.name));
     else renderRaw(host, data.text, data.lastModified);
   }
 
@@ -2334,13 +2400,16 @@
   }
 
   /* ===== 资产列表：视觉设定 ===== */
-  function renderVisual(content, text) {
+  function renderVisual(content, text, disabled = new Set()) {
     content.replaceChildren();
+    const ep = currentEpisode();
     const parsed = RENDER.parseVisualAssets(text);
     const statBar = el("div", "sp-stats");
+    const disabledCount = parsed.groups.reduce((n, g) => n + g.items.filter((i) => disabled.has(i.id)).length, 0);
     statBar.innerHTML =
       `<span class="sp-stat"><b>${parsed.total}</b>条目</span>` +
-      `<span class="sp-stat"><b>${parsed.lookTotal}</b>造型变体</span>`;
+      `<span class="sp-stat"><b>${parsed.lookTotal}</b>造型变体</span>` +
+      (disabledCount ? `<span class="sp-stat is-warn"><b>${disabledCount}</b>已禁用</span>` : "");
     content.appendChild(statBar);
 
     if (!parsed.total) {
@@ -2348,6 +2417,7 @@
       content.appendChild(el("div", "file-raw", escapeHtml(text)));
       return;
     }
+    const reload = () => loadView(content);
     parsed.groups.forEach((group) => {
       const card = el("div", "asset-group");
       card.appendChild(el("h3", "ag-title", escapeHtml(group.category) + `<span class="ag-count">${group.items.length}</span>`));
@@ -2357,7 +2427,8 @@
       group.items.forEach((item) => {
         // 条目可点开展设定正文（同「生图提示词」tab 的展开交互）。无正文不显 caret、不可点。
         const hasBody = !!(item.bodyLines && item.bodyLines.length);
-        const row = el("div", "asset-item" + (hasBody ? " is-expandable" : ""));
+        const off = disabled.has(item.id);
+        const row = el("div", "asset-item" + (hasBody ? " is-expandable" : "") + (off ? " is-disabled" : ""));
         const head = el("div", "ai-head");
         head.appendChild(el("span", "ai-id", escapeHtml(item.id)));
         head.appendChild(nameCell(item.id, item.name, currentEpisode(), () => loadView(content)));
@@ -2366,6 +2437,7 @@
           item.looks.forEach((l) => looks.appendChild(el("i", "", escapeHtml(l.name || l.id))));
           head.appendChild(looks);
         }
+        head.appendChild(assetToggleBtn(ep.name, item, disabled, reload, false));
         if (hasBody) head.appendChild(el("span", "scene-caret", '<svg class="icon"><use href="#s-icon-script"></use></svg>'));
         row.appendChild(head);
         if (hasBody) {
@@ -2379,8 +2451,9 @@
   }
 
   /* ===== 资产列表：生图提示词（按 人物/生物/场景/道具 分组，对应四页签的分段） ===== */
-  function renderPrompts(content, text) {
+  function renderPrompts(content, text, disabled = new Set()) {
     content.replaceChildren();
+    const ep = currentEpisode();
     const parsed = RENDER.parseAssetPrompts(text);
     const buckets = new Map(ASSET_TYPES.map((t) => [t.id, []]));
     const others = [];
@@ -2389,10 +2462,12 @@
       (t ? buckets.get(t.id) : others).push(item);
     });
     const statBar = el("div", "sp-stats");
+    const disabledCount = parsed.items.filter((i) => imgDisabledBy(i, disabled)).length;
     statBar.innerHTML =
       `<span class="sp-stat"><b>${parsed.items.length}</b>IMG 项</span>` +
       ASSET_TYPES.map((t) => `<span class="sp-stat"><b>${buckets.get(t.id).length}</b>${t.label}</span>`).join("") +
-      `<span class="sp-stat${parsed.missingCopy ? " is-warn" : ""}"><b>${parsed.missingCopy}</b>缺可复制正文</span>`;
+      `<span class="sp-stat${parsed.missingCopy ? " is-warn" : ""}"><b>${parsed.missingCopy}</b>缺可复制正文</span>` +
+      (disabledCount ? `<span class="sp-stat is-warn"><b>${disabledCount}</b>已禁用</span>` : "");
     content.appendChild(statBar);
 
     if (!parsed.items.length) {
@@ -2403,12 +2478,14 @@
 
     const renderOne = (item, groupHost) => {
       const has = !!item.body;
-      const card = el("div", "prompt-item" + (has ? "" : " is-missing"));
+      const off = imgDisabledBy(item, disabled);
+      const card = el("div", "prompt-item" + (has ? "" : " is-missing") + (off ? " is-disabled" : ""));
       const head = el("div", "pi-head" + (has ? " is-clickable" : ""));
       head.appendChild(el("span", "ai-id", escapeHtml(item.id)));
       head.appendChild(nameCell(item.id.replace(/^IMG-/, ""), item.name, currentEpisode(), "prompts", () => loadView(content)));
       head.appendChild(el("span", "pi-count", has ? item.copyLines + " 行正文" : "缺正文 ⚠"));
       if (has) head.appendChild(el("span", "scene-caret", '<svg class="icon"><use href="#s-icon-script"></use></svg>'));
+      head.appendChild(assetToggleBtn(ep.name, item, disabled, () => loadView(content), true));
       const editBtn = el("button", "pi-act pi-edit", "编辑");
       editBtn.type = "button";
       editBtn.title = "改这条的可复制提示词正文（保存写回 资产生图提示词.md，确认台出图即用新正文）";
@@ -2934,6 +3011,45 @@
     await FS.writeText(state.token, `剧集/${epName}/${MANUAL_ASSETS_FILE}`, serializeManualAssets(arr));
   }
 
+  /* ---- 资产启用/禁用：禁用集落盘 剧集/<EP>/禁用资产.md（一行一个被禁 ID，原样存）---- */
+  // 视觉设定与生图提示词共用这一张表；确认台读它过滤。禁用源头可以是视觉条目 ID（联动去图）或 IMG 条目 ID（只去那条）。
+  const DISABLED_ASSETS_FILE = "禁用资产.md";
+  function parseDisabledAssets(text) {
+    const seen = new Set();
+    String(text || "").split("\n").forEach((line) => {
+      if (!line.startsWith("- ")) return;
+      const id = line.slice(2).split("|")[0].trim();
+      if (id) seen.add(id);
+    });
+    return [...seen];
+  }
+  function serializeDisabledAssets(ids) {
+    const head = [
+      "# 禁用资产",
+      "",
+      "> 由「02 视觉设定 / 生图提示词」卡上的「启用/禁用」按钮维护：一行一个被禁的资产 ID。",
+      "> 禁视觉条目（如 CHAR-陈诚）会连带去掉它派生的出图条目（含造型，按同族段前缀匹配）；",
+      "> 禁 IMG 条目只去掉那一条。被禁的条目不进「资产确认台」，也不参与批量出图。删掉整行＝重新启用。",
+      "",
+    ];
+    const uniq = [...new Set(ids.map((s) => String(s).trim()).filter(Boolean))];
+    return head.join("\n") + (uniq.length ? "\n" : "") + uniq.map((id) => `- ${id}`).join("\n") + "\n";
+  }
+  async function readDisabledAssets(epName) {
+    // 读失败退空集＝全部启用，绝不因禁用文件损坏拦掉整个查看区渲染（同 readVoiceBinds）。
+    try {
+      const data = await FS.readText(state.token, `剧集/${epName}/${DISABLED_ASSETS_FILE}`);
+      return new Set(parseDisabledAssets(data.text));
+    } catch (_) { return new Set(); }
+  }
+  // 切换某 ID 的禁用态：在集合里就删、不在就加，写回文件并返回新集合。
+  async function toggleDisabledAsset(epName, id, disabledSet) {
+    const next = new Set(disabledSet);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    await FS.writeText(state.token, `剧集/${epName}/${DISABLED_ASSETS_FILE}`, serializeDisabledAssets([...next]));
+    return next;
+  }
+
   /* ---- 03 出片参考图槽位：卡上的手动改动落盘，刷新不丢 ---- */
   // 一行一单元：`- <单元ID> | <picture>:<资产ID|LOCAL 文件名>,…`。资产ID＝跟随 02 该资产最新采用图；
   // `LOCAL-` 开头＝卡上本地上传的图（同集 assets/ 里的精确文件）。没记录＝按分镜自动匹配；记录为空＝该单元不喂参考图。
@@ -3259,12 +3375,14 @@
       return;
     }
     const parsed = RENDER.parseAssetPrompts(text);
+    const disabled = await readDisabledAssets(ep.name);
     const seen = new Set();
-    const items = parsed.items.filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)));
+    // 禁用集过滤：被禁的 IMG 条目（含视觉源头联动禁的）不进确认台、不参与批量出图。
+    const items = parsed.items.filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)) && !imgDisabledBy(i, disabled));
     // Merge in user-created manual cards（数据源=本集 手动资产.md）。
     const manu = await readManualAssets(ep.name);
     manu.forEach((m) => {
-      if (!items.some((i) => i.id === m.id)) {
+      if (!items.some((i) => i.id === m.id) && !imgDisabledBy(m, disabled)) {
         items.push({ id: m.id, name: m.name || "", tag: m.tag || "", isManual: true, body: "" });
       }
     });
