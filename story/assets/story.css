@@ -645,6 +645,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 }
 .confirm-card.is-adopted { border-color: rgba(22, 138, 91, 0.5); }
 .confirm-card.is-failed { border-color: #f0c4c0; background: #fdf6f5; }
+.confirm-img-wrap { position: relative; }
 .confirm-img { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #f4f2ee; display: grid; place-items: center; }
 .confirm-img img { width: 100%; height: 100%; object-fit: contain; }
 .confirm-plus { font: 300 28px/1 var(--font-latin); color: var(--muted-deep); }

@@ -3578,6 +3578,8 @@
       };
       if (genBtn) genBtn.disabled = true;
       setStatus("生成中…", "is-generating");
+      const prog = imageProgress(card);
+      prog.start();
       try {
         const blob = await generateOne(item, { ep, ratioOf }, confirmAbort.signal);
         const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
@@ -3587,8 +3589,10 @@
         setStatus("已采用", "is-adopted");
         adoptIntoCard(card, item.id, name);
         ok += 1;
+        prog.stop(true);
       } catch (error) {
         card?.classList.remove("is-generating");
+        prog.stop(false);
         const stopped = String(error?.message || "").startsWith("已停止");
         if (!stopped) {
           card?.classList.add("is-failed");
@@ -3745,13 +3749,18 @@
     const card = el("div", "confirm-card" + (item.isManual ? " is-manual" : "") + (adopted[item.id] ? " is-adopted" : ""));
     card.dataset.imgId = item.id;
 
+    const imgWrapOuter = el("div", "confirm-img-wrap");
     const imgWrap = el("div", "confirm-img");
     // 缩略框比例跟该条目确认过的视图档走（查不到退 16:9，不裁边）。
     const ratio = String((ratioOf ? ratioOf(item) : "") || "16:9").replace(":", " / ");
     imgWrap.style.aspectRatio = ratio;
     if (adopted[item.id]) imgWrap.appendChild(el("img", "confirm-thumb"));
     else imgWrap.appendChild(el("span", "confirm-plus", "+"));
-    card.appendChild(imgWrap);
+    // 进度浮层挂外层（adoptIntoCard 清 .confirm-img 重填图时不被抹掉），复用出片同款样式。
+    const iprog = el("div", "video-progress");
+    iprog.append(el("div", "vp-track", '<div class="vp-fill"></div>'), el("span", "vp-txt", "0%"));
+    imgWrapOuter.append(imgWrap, iprog);
+    card.appendChild(imgWrapOuter);
 
     const meta = el("div", "confirm-meta");
     // 批量勾选：勾上=参与「生成已勾缺图」，不勾=批量跳过这张。默认给「有正文且没采用」打勾。
@@ -3926,6 +3935,8 @@
       genBtn.disabled = true;
       setStatus("生成中…", "is-generating");
       setGenActive(true);
+      const prog = imageProgress(card);
+      prog.start();
       try {
         const blob = await generateOne(item, { ep, ratioOf }, ctrl.signal);
         const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
@@ -3933,9 +3944,11 @@
         card.classList.add("is-adopted");
         setStatus("已采用", "is-adopted");
         adoptIntoCard(card, item.id, name);
+        prog.stop(true);
         toast(`已生成并采用 ${item.id}`);
       } catch (error) {
         card.classList.remove("is-generating");
+        prog.stop(false);
         const stopped = String(error?.message || "").startsWith("已停止");
         card.classList.add(stopped ? "" : "is-failed");
         setStatus(stopped ? "已停止" : "生成失败", stopped ? "is-adopted" : "is-failed");
@@ -4091,19 +4104,24 @@
     return Number.isFinite(n) && n > 0 ? n : null;
   }
 
-  // 出片进度条：按该后端历史耗时做时间预估（ComfyUI 无 WS step 进度，只能估时；无预估走不定进度）。
-  // 成功出片把本次耗时并入 EMA 存 { [estKey]: 秒 }，下次同后端就有预估。
+  // 生成进度浮层：两个后端（API 轮询 / ComfyUI history 轮询）都拿不到真实 step 进度，
+  // 只能按该后端历史耗时做时间预估；成功一次把耗时并入 EMA，下次同后端就有准头。
+  // 出片与出图共用本工厂，各存各的 EMA（视频几十秒、图片几秒，混一起会互相带偏）。
   const WF_ELAPSED_KEY = "manshiguang:story:video-wf-elapsed";
+  const IMG_ELAPSED_KEY = "manshiguang:story:image-wf-elapsed";
   const WF_ELAPSED_DEFAULT = 45; // 首次无历史耗时的兜底预估（秒），让百分比从第一次就动起来，跑完 EMA 校正
+  const IMG_ELAPSED_DEFAULT = 20;
   let wfElapsed = readWfParams(WF_ELAPSED_KEY);
+  let imgElapsed = readWfParams(IMG_ELAPSED_KEY);
   const elapsedKey = () => (videoBackend === "comfy" ? (videoComfyWorkflow || "comfy") : "api");
-  function bumpElapsed(k, sec) {
+  const imgElapsedKey = () => (confirmBackend === "comfy" ? (confirmComfyWorkflow || "comfy") : "api:" + (confirmApiModel || "auto"));
+  function bumpElapsed(store, storeKey, k, sec) {
     if (!k || !(sec > 0)) return;
-    const prev = Number(wfElapsed[k]);
-    wfElapsed[k] = Number.isFinite(prev) && prev > 0 ? Math.round(prev * 0.6 + sec * 0.4) : Math.round(sec);
-    persistWfParams(WF_ELAPSED_KEY, wfElapsed);
+    const prev = Number(store[k]);
+    store[k] = Number.isFinite(prev) && prev > 0 ? Math.round(prev * 0.6 + sec * 0.4) : Math.round(sec);
+    persistWfParams(storeKey, store);
   }
-  function videoProgress(card) {
+  function timeProgress(card, keyFn, store, storeKey, fallback) {
     const bar = card?.querySelector(".video-progress");
     const fill = bar?.querySelector(".vp-fill");
     const txt = bar?.querySelector(".vp-txt");
@@ -4111,8 +4129,8 @@
     return {
       start() {
         if (!bar) return;
-        k = elapsedKey(); t0 = Date.now();
-        const est = Number(wfElapsed[k]) || WF_ELAPSED_DEFAULT;
+        k = keyFn(); t0 = Date.now();
+        const est = Number(store[k]) || fallback;
         bar.classList.add("is-on");
         timer = setInterval(() => {
           const el = (Date.now() - t0) / 1000;
@@ -4123,13 +4141,15 @@
       },
       stop(ok) {
         if (timer) clearInterval(timer); timer = null;
-        if (ok) bumpElapsed(k, (Date.now() - t0) / 1000);
+        if (ok) bumpElapsed(store, storeKey, k, (Date.now() - t0) / 1000);
         if (bar) bar.classList.remove("is-on");
         if (fill) { fill.style.width = "0"; fill.classList.remove("is-indet"); }
         if (txt) txt.textContent = "0%";
       },
     };
   }
+  const videoProgress = (card) => timeProgress(card, elapsedKey, wfElapsed, WF_ELAPSED_KEY, WF_ELAPSED_DEFAULT);
+  const imageProgress = (card) => timeProgress(card, imgElapsedKey, imgElapsed, IMG_ELAPSED_KEY, IMG_ELAPSED_DEFAULT);
 
   // 出一段视频 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
   // voices＝renderVideoConfirm 算好的本镜音色（{voices:[{audioFile,…}], overflow}）；没传＝该镜不带音色。
