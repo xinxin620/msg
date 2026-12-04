@@ -352,6 +352,32 @@
     };
   }
 
+  // 生成「资产生图提示词」文本时过滤 视觉设定.md：切除被禁条目块 + 总表里同 ID 行，
+  // 其余行（文件头/分组标题/排版/未禁条目）逐字保留——纯重建会丢 preamble 与总表，故按行切。
+  // disabledSet 只含视觉 ID（CHAR-/LOOK-/SCENE-/LOC-/PROP-/CREA-）；IMG- 前缀由调用方挡在外面。
+  // 块结束认 `^#{1,3}\s`（#/##/###），故 `#### LOOK` 变体不算结束——禁父 ### CHAR 会连带吞掉它下面的 #### LOOK。
+  function filterVisualDisabled(text, disabledSet) {
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const isBlockEnd = (t) => /^#{1,3}\s/.test(t);
+    const out = [];
+    let removed = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      const m = ASSET_ITEM_RE.exec(t); // ### <ID> · 名
+      if (m && disabledSet.has(m[1])) {
+        let j = i + 1;
+        while (j < lines.length && !isBlockEnd(lines[j].trim())) j++;
+        removed += 1;
+        i = j - 1;
+        continue;
+      }
+      const row = /^\|\s*([A-Z0-9-]+)\s*\|/.exec(t); // 资产出项总表：ID 在首格
+      if (row && disabledSet.has(row[1])) continue;
+      out.push(lines[i]);
+    }
+    return { text: out.join("\n"), removed };
+  }
+
   // 资产生图提示词.md：## IMG-xxx · 名 条目；### 可复制提示词 下引用块行（> 开头）算有正文。
   const PROMPT_ITEM_RE = /^##\s+(IMG-[A-Z0-9-]+)\s*(?:·\s*(.*))?$/;
   const HAS_CJK_RE = /[㐀-鿿　-〿＀-￯]/;
@@ -509,5 +535,5 @@
     return lines.join("\n") + "\n";
   }
 
-  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, TAGS };
+  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, TAGS };
 })();
