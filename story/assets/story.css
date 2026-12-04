@@ -614,9 +614,9 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .wf-sheet .wp-move:disabled { opacity: 0.35; cursor: default; }
 .wf-sheet .wp-all > summary, .wf-sheet .wp-pins > summary { display: inline-block; width: fit-content; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); }
 .wf-sheet .wp-all[open] > summary, .wf-sheet .wp-pins[open] > summary { margin-bottom: 8px; }
-/* 分组开关 + 以连线为准（面板顶部两行） */
-.wf-sheet .wp-groups { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.wf-sheet .wp-groups .task-label { margin-right: 2px; }
+/* 分组开关 + 以连线为准（面板顶部两行）：标题独占一行，按钮在下面 flex-wrap（画布同款），长组名不顶歪标题 */
+.wf-sheet .wp-groups { display: flex; flex-direction: column; gap: 6px; }
+.wf-sheet .wp-group-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .wf-sheet .wp-group-reset { padding: 4px 10px; font-size: 11px; opacity: 0.75; }
 .wf-sheet .wp-auth { display: inline-flex; align-items: center; gap: 6px; width: fit-content; cursor: pointer; }
 @media (max-width: 1100px) { .wf-sheet .wp-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

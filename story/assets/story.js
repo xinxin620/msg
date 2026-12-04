@@ -2634,6 +2634,7 @@
     function groupRow() {
       const row = el("div", "wp-groups");
       row.appendChild(el("span", "task-label", "分组开关（关掉的组不参与生成）"));
+      const pills = el("div", "wp-group-pills"); // 按钮另起一行（画布同款），长组名换行不顶歪标题
       groups.forEach((name) => {
         const on = !curOff.includes(name);
         const b = el("button", "btn-ghost confirm-back wp-group" + (on ? " is-active" : ""));
@@ -2648,7 +2649,7 @@
           persistWfParams(cfg.offKey, cfg.offStore);
           render(); // 字段集随开关变化，重取（带新 offGroups）
         });
-        row.appendChild(b);
+        pills.appendChild(b);
       });
       // 「重置」＝删本流开关记录、回到文件原生旁路态（重播种）。
       const rst = el("button", "btn-ghost confirm-back wp-group-reset", "重置");
@@ -2659,7 +2660,8 @@
         persistWfParams(cfg.offKey, cfg.offStore);
         render();
       });
-      row.appendChild(rst);
+      pills.appendChild(rst); // 重置跟分组按钮同一行
+      row.appendChild(pills);
       return row;
     }
 
