@@ -1491,9 +1491,10 @@
     // 状态行：挪到按钮行下方（点「生成」视线就在这一带），带截断标记。
     const note = el("p", "task-info", "");
     pane.appendChild(note);
-    // 所有状态写入走这里：tone 控色（ok=绿/bad=红），不传则回中性灰，避免残留上次颜色。
+    // 所有状态写入走这里：tone 控色（run=蓝呼吸/ok=绿/bad=红），不传则回中性灰，避免残留上次颜色。
     const showNote = (text, tone) => {
       note.textContent = text;
+      note.classList.toggle("is-run", tone === "run");
       note.classList.toggle("is-ok", tone === "ok");
       note.classList.toggle("is-bad", tone === "bad");
     };
@@ -1713,7 +1714,7 @@
       runBtn.disabled = true;
       contBtn.disabled = true;
       stopBtn.hidden = false;
-      showNote(`正在${mode === "resume" ? "续写" : "生成"}${type ? "「" + type.label + "」" : ""}（${ctx.model || ""}，上限 ${ctx.maxTokens.toLocaleString()} token）…`);
+      showNote(`正在${mode === "resume" ? "续写" : "生成"}${type ? "「" + type.label + "」" : ""}（${ctx.model || ""}，上限 ${ctx.maxTokens.toLocaleString()} token）…`, "run");
       try {
         const result = await GEN.generate({ system: ctx.system, user, maxTokens: ctx.maxTokens, signal: controller.signal, images: ctx.images || [] });
         if (mode === "resume") preview.value = preview.value.trimEnd() + "\n" + result.content;

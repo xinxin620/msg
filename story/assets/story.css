@@ -211,6 +211,10 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .task-actions + .task-info { margin: 8px 0 0; }
 .task-info.is-ok { color: var(--success); }
 .task-info.is-bad { color: var(--danger); }
+/* 运行中：蓝（同生成中卡片 .is-generating 口径）+ 呼吸，reduced-motion 下只留色不动。 */
+.task-info.is-run { color: var(--secondary); animation: noteBreath 1.4s ease-in-out infinite; }
+@keyframes noteBreath { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .task-info.is-run { animation: none; } }
 /* 输出上限数字框：与卡内 combo 同尺寸 */
 .task-maxtok {
   width: 110px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border-strong);
