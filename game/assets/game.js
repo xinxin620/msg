@@ -26,7 +26,7 @@
       rounds: 8, options: 6, limit: 9000, similar: 0.4, crop: 1, gain: 1.2,
     },
     {
-      id: "hard", name: "困难", stars: 4, color: "#7c5cff", flag: "老粉",
+      id: "hard", name: "困难", stars: 4, color: "#2171cc", flag: "老粉",
       desc: "多数干扰项来自同一风格标签，只给侧后视角，节奏更快。",
       rounds: 10, options: 8, limit: 7000, similar: 0.75, crop: 0.86, gain: 1.5,
     },
@@ -555,7 +555,7 @@
     const W = canvas.width;
     const H = canvas.height;
     const g = ctx.createLinearGradient(0, 0, W, H);
-    g.addColorStop(0, "#7c5cff");
+    g.addColorStop(0, "#2171cc");
     g.addColorStop(0.45, "#131c35");
     g.addColorStop(1, "#040712");
     ctx.fillStyle = g;

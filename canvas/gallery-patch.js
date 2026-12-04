@@ -621,7 +621,7 @@
         font-size: 13px;
         font-weight: 600;
       }
-      .ms-asset-panel__title svg { color: #7c5cff; }
+      .ms-asset-panel__title svg { color: #2171cc; }
       .ms-asset-panel__actions { display: flex; gap: 6px; }
       .ms-asset-panel__btn {
         display: grid;
@@ -636,7 +636,7 @@
         font-size: 14px;
         transition: 0.15s ease;
       }
-      .ms-asset-panel__btn:hover { border-color: rgba(124, 92, 255, 0.5); color: #5a3fd4; background: rgba(124,92,255,0.08); }
+      .ms-asset-panel__btn:hover { border-color: rgba(33, 113, 204, 0.5); color: #2063b0; background: rgba(33,113,204,0.08); }
 
       .ms-asset-panel__list {
         flex: 1;
@@ -647,7 +647,7 @@
         padding: 8px;
       }
       .ms-asset-panel__list::-webkit-scrollbar { width: 5px; }
-      .ms-asset-panel__list::-webkit-scrollbar-thumb { background: rgba(124,92,255,0.25); border-radius: 99px; }
+      .ms-asset-panel__list::-webkit-scrollbar-thumb { background: rgba(33,113,204,0.25); border-radius: 99px; }
 
       .ms-asset-item {
         display: flex;
@@ -658,7 +658,7 @@
         background: rgba(255,255,255,0.7);
         transition: background 0.15s ease;
       }
-      .ms-asset-item:hover { background: rgba(124, 92, 255, 0.15); }
+      .ms-asset-item:hover { background: rgba(33, 113, 204, 0.15); }
       .ms-asset-item__thumb {
         width: 44px;
         height: 44px;
@@ -721,7 +721,7 @@
         cursor: pointer;
         transition: 0.15s ease;
       }
-      .ms-asset-item__btn:hover { border-color: rgba(124, 92, 255, 0.5); color: #5a3fd4; background: rgba(124,92,255,0.08); }
+      .ms-asset-item__btn:hover { border-color: rgba(33, 113, 204, 0.5); color: #2063b0; background: rgba(33,113,204,0.08); }
 
       .ms-asset-item__btn--remove {
         opacity: 0.45;
@@ -764,9 +764,9 @@
         background: rgba(255, 255, 255, 0.72);
       }
       .ms-asset-drawer__title {
-        color: #5a3fd4;
+        color: #2063b0;
         font-size: 13px;
-        font-weight: 700;
+        font-weight: 600;
       }
       .ms-asset-drawer__hint {
         flex: 1;
@@ -780,7 +780,7 @@
       .ms-asset-drawer__actions { display: flex; gap: 6px; }
       .ms-asset-drawer__btn {
         padding: 5px 10px;
-        border: 1px solid rgba(107, 76, 217, 0.28);
+        border: 1px solid rgba(33, 113, 204, 0.28);
         border-radius: 8px;
         background: rgba(255, 255, 255, 0.7);
         color: #6b6b8a;
@@ -789,9 +789,9 @@
         transition: 0.16s;
       }
       .ms-asset-drawer__btn:hover {
-        border-color: rgba(124, 92, 255, 0.55);
-        background: rgba(124, 92, 255, 0.1);
-        color: #5a3fd4;
+        border-color: rgba(33, 113, 204, 0.55);
+        background: rgba(33, 113, 204, 0.1);
+        color: #2063b0;
       }
 
       .ms-asset-drawer__body { position: relative; flex: 1; min-height: 0; }
@@ -824,7 +824,7 @@
         background: #ff6fb5;
         color: #fff;
         font-size: 9px;
-        font-weight: 700;
+        font-weight: 600;
         line-height: 1;
         box-shadow: 0 0 8px rgba(255,111,181,0.5);
         cursor: pointer;
@@ -840,7 +840,7 @@
         padding: 10px 20px;
         border-radius: 12px;
         background: rgba(255, 255, 255, 0.95);
-        border: 1px solid rgba(124, 92, 255, 0.3);
+        border: 1px solid rgba(33, 113, 204, 0.3);
         color: #333;
         font-size: 12px;
         font-weight: 500;
@@ -916,9 +916,9 @@
       .ms-asset-overlay__btn-copy,
       .ms-asset-overlay__btn-use {
         padding: 9px 18px;
-        border: 1px solid rgba(124, 92, 255, 0.4);
+        border: 1px solid rgba(33, 113, 204, 0.4);
         border-radius: 10px;
-        background: rgba(124, 92, 255, 0.15);
+        background: rgba(33, 113, 204, 0.15);
         color: #a28dff;
         font-size: 12px;
         font-weight: 600;
@@ -927,8 +927,8 @@
       }
       .ms-asset-overlay__btn-copy:hover,
       .ms-asset-overlay__btn-use:hover {
-        border-color: rgba(124, 92, 255, 0.7);
-        background: rgba(124, 92, 255, 0.28);
+        border-color: rgba(33, 113, 204, 0.7);
+        background: rgba(33, 113, 204, 0.28);
         color: #fff;
       }
     `;
