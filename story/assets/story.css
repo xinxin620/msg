@@ -547,7 +547,8 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .asset-item { padding: 7px 0; border-top: 1px dashed var(--border); }
 .asset-item .ai-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .asset-item.is-expandable .ai-head { cursor: pointer; }
-.asset-item .ai-head .scene-caret { margin-left: auto; color: var(--muted-deep); transition: transform 160ms ease; }
+.asset-item .ai-head .pi-toggle { margin-left: auto; }
+.asset-item .ai-head .scene-caret { color: var(--muted-deep); transition: transform 160ms ease; }
 .asset-item.is-expanded .ai-head .scene-caret { transform: rotate(-90deg); }
 .asset-item .ai-body { display: none; margin: 8px 0 2px; padding: 10px 12px; border-radius: 8px; background: var(--surface-raised); }
 .asset-item.is-expanded .ai-body { display: block; }
