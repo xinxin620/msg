@@ -202,6 +202,7 @@
       + (type.viewNote || "") + " 保存只替换 资产生图提示词.md 的「" + type.heading + "」段，其它类型不受影响。";
   }
   const SPEC_KEY = "manshiguang:story:spec-image";
+  const ASSETS_MODE_KEY = "manshiguang:story:assets-mode"; // 02 合并卡档位："visual" | "prompts"
   let specSaved = {};
   try { specSaved = JSON.parse(localStorage.getItem(SPEC_KEY) || "{}") || {}; } catch (_) { specSaved = {}; }
   // 记住的档位若不在当前选项里（如语言旧值 "mix"＝已取消的「中英结合中文为主」），
@@ -898,7 +899,8 @@
   function renderPhasePanel(panel) {
     panel.replaceChildren();
     if (state.phase === "script") panel.appendChild(importCard());
-    GEN_TASKS[state.phase].forEach((task) => panel.appendChild(genCard(task)));
+    if (state.phase === "assets") panel.appendChild(assetsMergedCard());
+    else GEN_TASKS[state.phase].forEach((task) => panel.appendChild(genCard(task)));
     panel.appendChild(viewSection());
   }
 
@@ -1174,9 +1176,10 @@
   /* ---- 生成卡（预览→保存门禁）。带 task.types 的卡（生图提示词）拆成四个类型页签：
      输入/骨架共享在上（genCard），每页签一套 规格/上限/预览/动作（buildGenPane），
      保存只合并自己那一类段落。其余卡 types 缺失 → 单页签，DOM 与旧版一致。 ---- */
-  function genCard(task) {
-    const card = el("div", "task-card");
-    card.appendChild(el("div", "task-head", '<svg class="icon"><use href="#s-icon-script"></use></svg><strong>' + escapeHtml(task.label) + "</strong>"));
+  function genCard(task, opts = {}) {
+    // embedded：02 合并卡内的卡体——无卡头、根节点 .task-card-body，由合并卡控制显隐。
+    const card = el("div", opts.embedded ? "task-card-body" : "task-card");
+    if (!opts.embedded) card.appendChild(el("div", "task-head", '<svg class="icon"><use href="#s-icon-script"></use></svg><strong>' + escapeHtml(task.label) + "</strong>"));
 
     const row = el("div", "task-row");
     row.appendChild(el("label", "task-label", "输入"));
@@ -1253,12 +1256,51 @@
       const usedFallback = task.inputFallback && !entry?.files.has(task.input) && entry?.files.has(task.inputFallback);
       const noteText = entry && entry.files.has(inputSel.value)
         ? (usedFallback
-          ? `缺 ${task.input}，按 ${task.inputFallback} 生成（先跑「资产提取」再生成能锁定身份锚点）`
+          ? `缺 ${task.input}，按 ${task.inputFallback} 生成（先切「视觉设定」模式跑一次再生成能锁定身份锚点）`
           : `输入 ${inputSel.value} 就绪`)
         : `缺 ${task.input}——先完成上游环节（导入/转剧本/资产提取）。`;
       panes.forEach((p) => p.setNote(noteText));
     }
 
+    return card;
+  }
+
+  // 02 合并卡：一张「资产生成」卡，模式胶囊切「视觉设定 / 生图提示词」两档，
+  // 档内各是原 genCard 全套（输入/规格/页签/保存互不干涉），功能与旧两张卡逐字一致。
+  function assetsMergedCard() {
+    const card = el("div", "task-card");
+    card.appendChild(el("div", "task-head", '<svg class="icon"><use href="#s-icon-script"></use></svg><strong>资产生成</strong>'));
+
+    const modeRow = el("div", "task-row task-mode-row");
+    modeRow.appendChild(el("span", "task-hint", "模式"));
+    const bodies = {};
+    const chips = [];
+    const applyMode = (mode) => {
+      chips.forEach((c) => c.classList.toggle("is-active", c.dataset.value === mode));
+      Object.keys(bodies).forEach((k) => { bodies[k].hidden = k !== mode; });
+      try { localStorage.setItem(ASSETS_MODE_KEY, mode); } catch (_) { /* 隐私模式等写入失败不影响本次切换 */ }
+    };
+    const modeChip = (value, label, title) => {
+      const chip = el("button", "task-mode-chip", label);
+      chip.type = "button";
+      chip.dataset.value = value;
+      chip.title = title;
+      chip.addEventListener("click", () => applyMode(value));
+      chips.push(chip);
+      modeRow.appendChild(chip);
+    };
+    modeChip("visual", "视觉设定", "剧本.md → 视觉设定.md：拆人物/生物/地点/道具的设定层，不出图条目。");
+    modeChip("prompts", "生图提示词", "视觉设定.md（缺则退剧本.md）→ 资产生图提示词.md：出 IMG 条目与可复制正文，供确认台出图。");
+    card.appendChild(modeRow);
+
+    bodies.visual = genCard(GEN_TASKS.assets[0], { embedded: true });
+    bodies.prompts = genCard(GEN_TASKS.assets[1], { embedded: true });
+    card.appendChild(bodies.visual);
+    card.appendChild(bodies.prompts);
+
+    let saved = "prompts";
+    try { saved = localStorage.getItem(ASSETS_MODE_KEY) || "prompts"; } catch (_) { /* 读不到用默认 */ }
+    applyMode(bodies[saved] ? saved : "prompts");
     return card;
   }
 
@@ -1840,7 +1882,7 @@
         return;
       }
       if (!ep.files.has("资产生图提示词.md")) {
-        host.replaceChildren(el("div", "file-note", `<strong>本集还没有 资产生图提示词.md</strong>「生图提示词」卡跑一次生成 IMG 条目后，这里就能出图与采用。`));
+        host.replaceChildren(el("div", "file-note", `<strong>本集还没有 资产生图提示词.md</strong>资产生成卡切到「生图提示词」模式跑一次生成 IMG 条目后，这里就能出图与采用。`));
         return;
       }
       host.replaceChildren(el("div", "file-note", "正在读取 资产生图提示词.md …"));
@@ -1914,8 +1956,8 @@
   function missingHint(kind) {
     if (kind === "screenplay") return "在上方「小说转剧本」生成，确认后可保存到本集。";
     if (kind === "h3") return "在「分镜制作与出片」跑「剧本转分镜」，产出后自动按 H3-UNIT 渲染。";
-    if (kind === "visual") return "在「资产提炼与出图」跑「资产提取」，产出后按人物/场景/道具分组显示。";
-    if (kind === "prompts") return "「资产提炼与出图」用「资产生图提示词」卡跑一次（输入选 视觉设定.md，规格下拉选完直接生成），产出 IMG 项与可复制正文。";
+    if (kind === "visual") return "在「资产提炼与出图」把资产生成卡切到「视觉设定」模式跑一次，产出后按人物/场景/道具分组显示。";
+    if (kind === "prompts") return "「资产提炼与出图」把资产生成卡切到「生图提示词」模式跑一次（输入选 视觉设定.md，规格下拉选完直接生成），产出 IMG 项与可复制正文。";
     return "把文件放进本集目录后点上方刷新。";
   }
 
@@ -2253,7 +2295,7 @@
     content.appendChild(statBar);
 
     if (!parsed.items.length) {
-      content.appendChild(el("div", "file-note", "<strong>没解析出 IMG- 条目</strong>用上方「资产生图提示词」卡的人物/生物/场景/道具页签分别生成。原文预览："));
+      content.appendChild(el("div", "file-note", "<strong>没解析出 IMG- 条目</strong>用上方资产生成卡的「生图提示词」模式，按人物/生物/场景/道具页签分别生成。原文预览："));
       content.appendChild(el("div", "file-raw", escapeHtml(text)));
       return;
     }
@@ -2380,7 +2422,7 @@
       const groupHost = el("div", "prompt-group-body");
       if (!group.list.length) {
         groupHost.appendChild(el("p", "ag-empty", group.heading
-          ? `本类还没有条目——用「资产生图提示词」卡的「${group.label}」页签生成后保存。`
+          ? `本类还没有条目——用资产生成卡「生图提示词」模式的「${group.label}」页签生成后保存。`
           : "ID 前缀认不出类型的条目（建议 IMG-CHAR/LOOK/CREA/LOC/PROP-…），仍会正常出图。"));
       }
       group.list.forEach((item) => renderOne(item, groupHost));
@@ -3130,7 +3172,7 @@
       const empty = el("div", "confirm-empty-manual");
       empty.appendChild(el("div", "file-note",
         "<strong>还没有 IMG- 条目</strong>" +
-        "先用「生图提示词」卡生成 <b>资产生图提示词.md</b>，或点下方按钮手动新增卡片。"
+        "先用资产生成卡「生图提示词」模式生成 <b>资产生图提示词.md</b>，或点下方按钮手动新增卡片。"
       ));
       const emptyAdd = el("button", "btn-primary confirm-add-manu", "＋ 新增卡片");
       emptyAdd.type = "button";
@@ -3745,7 +3787,7 @@
     const actions = el("div", "confirm-actions");
     const genBtn = el("button", "btn-primary confirm-gen", "生成");
     genBtn.type = "button";
-    if (!isManu && !item.body) { genBtn.disabled = true; genBtn.textContent = "缺正文"; genBtn.title = "该条没有可复制提示词正文，去「生图提示词」卡补一条"; }
+    if (!isManu && !item.body) { genBtn.disabled = true; genBtn.textContent = "缺正文"; genBtn.title = "该条没有可复制提示词正文，去资产生成卡「生图提示词」模式补一条"; }
     else if (isManu) { genBtn.style.display = "none"; } // 手动卡：已有图直接采用，不需要再生成
     const upBtn = el("button", "btn-ghost confirm-upload", "上传并采用");
     upBtn.type = "button";

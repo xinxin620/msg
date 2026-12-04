@@ -244,6 +244,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .task-type-chip:hover { color: var(--primary); }
 .task-type-chip.is-active { background: var(--primary); color: #fff; }
 .task-pane[hidden] { display: none; }
+.task-card-body[hidden] { display: none; }
 
 /* 导入小说：选择文件 / 粘贴文本 双模式胶囊 */
 .import-tabs { display: inline-flex; gap: 4px; margin-left: 6px; padding: 3px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-raised); vertical-align: middle; }
