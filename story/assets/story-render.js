@@ -309,28 +309,36 @@
   }
 
   /* ===== 视觉设定 / 资产生图提示词 条目解析（对齐 liang-visual-assets-prompts 文档骨架） ===== */
-  // 视觉设定.md：## 人物与造型|生物|地点与视图|道具与状态 分组；
-  // ### CHAR-xxx · 名 / ### LOC-... / ### PROP-... 条目；#### LOOK-... 造型变体挂当前条目。
-  const ASSET_GROUP_RE = /^##\s+(人物与造型|生物|地点与视图|道具与状态)\s*$/;
-  const ASSET_ITEM_RE = /^###\s+((?:CHAR|LOC|PROP)-[A-Z0-9-]+)\s*(?:·\s*(.*))?$/;
+  // 视觉设定.md：骨架是 ## 人物与造型|生物|地点与视图|道具与状态 分组 + ### CHAR-/LOC-/PROP- 条目 + #### LOOK- 变体；
+  // 但小模型常写成 ## 人物/造型/场景/道具、### LOOK- 顶格、SCENE- 代 LOC-——分组标题只当开关，
+  // 条目一律按 ID 前缀归四类，标题写法不再决定能不能显示。
+  const ASSET_GROUP_RE = /^##\s+(人物与造型|人物|造型|生物|地点与视图|地点|场景|道具与状态|道具)\s*$/;
+  const ASSET_ITEM_RE = /^###\s+((?:CHAR|LOOK|CREA|LOC|SCENE|PROP)-[A-Z0-9-]+)\s*(?:·\s*(.*))?$/;
   const ASSET_LOOK_RE = /^####\s+(LOOK-[A-Z0-9-]+)\s*(?:·\s*(.*))?$/;
+  const VISUAL_CATS = ["人物与造型", "生物", "地点与视图", "道具与状态"];
+  const VISUAL_PREFIX_CAT = { CHAR: "人物与造型", LOOK: "人物与造型", CREA: "生物", LOC: "地点与视图", SCENE: "地点与视图", PROP: "道具与状态" };
 
   function parseVisualAssets(text) {
     const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
-    const groups = [];
-    let group = null;
+    const buckets = {};
+    VISUAL_CATS.forEach((c) => { buckets[c] = []; });
+    let inGroup = false;
     let item = null;
     lines.forEach((line) => {
       const trimmed = line.trim();
-      const g = ASSET_GROUP_RE.exec(trimmed);
-      if (g) { group = { category: g[1], items: [] }; groups.push(group); item = null; return; }
-      if (/^##\s/.test(trimmed)) { group = null; item = null; return; }
-      if (!group) return;
+      if (ASSET_GROUP_RE.test(trimmed)) { inGroup = true; item = null; return; }
+      if (/^##\s/.test(trimmed)) { inGroup = false; item = null; return; }
+      if (!inGroup) return;
       const m = ASSET_ITEM_RE.exec(trimmed);
-      if (m) { item = { id: m[1], name: (m[2] || "").trim(), looks: [] }; group.items.push(item); return; }
+      if (m) {
+        item = { id: m[1], name: (m[2] || "").trim(), looks: [] };
+        buckets[VISUAL_PREFIX_CAT[m[1].split("-")[0]]].push(item);
+        return;
+      }
       const lk = ASSET_LOOK_RE.exec(trimmed);
       if (lk && item) { item.looks.push({ id: lk[1], name: (lk[2] || "").trim() }); }
     });
+    const groups = VISUAL_CATS.map((category) => ({ category, items: buckets[category] }));
     return {
       groups,
       total: groups.reduce((sum, g) => sum + g.items.length, 0),

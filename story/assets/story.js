@@ -2263,8 +2263,8 @@
       `<span class="sp-stat"><b>${parsed.lookTotal}</b>造型变体</span>`;
     content.appendChild(statBar);
 
-    if (!parsed.groups.length) {
-      content.appendChild(el("div", "file-note", "<strong>没解析出资产分组</strong>确认文件用「## 人物与造型 / 生物 / 地点与视图 / 道具与状态」分组标题。原文预览："));
+    if (!parsed.total) {
+      content.appendChild(el("div", "file-note", "<strong>没解析出资产条目</strong>条目标题要带 ID 前缀（<code>### CHAR-/LOOK-/CREA-/LOC- 或 SCENE-/PROP-</code>），分组标题写法不限。原文预览："));
       content.appendChild(el("div", "file-raw", escapeHtml(text)));
       return;
     }
