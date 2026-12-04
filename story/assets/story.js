@@ -2275,13 +2275,22 @@
         card.appendChild(el("p", "ag-empty", "本组暂无条目"));
       }
       group.items.forEach((item) => {
-        const row = el("div", "asset-item");
-        row.innerHTML =
+        // 条目可点开展设定正文（同「生图提示词」tab 的展开交互）。无正文不显 caret、不可点。
+        const hasBody = !!(item.bodyLines && item.bodyLines.length);
+        const row = el("div", "asset-item" + (hasBody ? " is-expandable" : ""));
+        const head = el("div", "ai-head");
+        head.innerHTML =
           `<span class="ai-id">${escapeHtml(item.id)}</span>` +
           `<span class="ai-name">${escapeHtml(item.name || "")}</span>` +
           (item.looks.length
             ? `<span class="ai-looks">${item.looks.map((l) => `<i>${escapeHtml(l.name || l.id)}</i>`).join("")}</span>`
             : "");
+        if (hasBody) head.appendChild(el("span", "scene-caret", '<svg class="icon"><use href="#s-icon-script"></use></svg>'));
+        row.appendChild(head);
+        if (hasBody) {
+          row.appendChild(el("div", "ai-body file-raw", escapeHtml(item.bodyLines.join("\n"))));
+          head.addEventListener("click", () => row.classList.toggle("is-expanded"));
+        }
         card.appendChild(row);
       });
       content.appendChild(card);

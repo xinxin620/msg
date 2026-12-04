@@ -544,7 +544,13 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .asset-group .ag-title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 15px; font-weight: 600; }
 .asset-group .ag-count { font: 600 11px/1 var(--font-latin); color: var(--secondary); background: rgba(33, 113, 204, 0.1); padding: 3px 9px; border-radius: 999px; }
 .asset-group .ag-empty { color: var(--muted-deep); font-size: 12px; margin: 0; }
-.asset-item { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-top: 1px dashed var(--border); flex-wrap: wrap; }
+.asset-item { padding: 7px 0; border-top: 1px dashed var(--border); }
+.asset-item .ai-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.asset-item.is-expandable .ai-head { cursor: pointer; }
+.asset-item .ai-head .scene-caret { margin-left: auto; color: var(--muted-deep); transition: transform 160ms ease; }
+.asset-item.is-expanded .ai-head .scene-caret { transform: rotate(-90deg); }
+.asset-item .ai-body { display: none; margin: 8px 0 2px; padding: 10px 12px; border-radius: 8px; background: var(--surface-raised); }
+.asset-item.is-expanded .ai-body { display: block; }
 .asset-item .ai-id { font: 600 11px/1.6 var(--font-latin); color: var(--muted); letter-spacing: 0.02em; }
 .asset-item .ai-name { font-size: 13px; font-weight: 600; color: var(--primary); }
 .asset-item .ai-looks { display: flex; gap: 6px; flex-wrap: wrap; }

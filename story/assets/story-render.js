@@ -331,12 +331,18 @@
       if (!inGroup) return;
       const m = ASSET_ITEM_RE.exec(trimmed);
       if (m) {
-        item = { id: m[1], name: (m[2] || "").trim(), looks: [] };
+        item = { id: m[1], name: (m[2] || "").trim(), looks: [], bodyLines: [] };
         buckets[VISUAL_PREFIX_CAT[m[1].split("-")[0]]].push(item);
         return;
       }
       const lk = ASSET_LOOK_RE.exec(trimmed);
-      if (lk && item) { item.looks.push({ id: lk[1], name: (lk[2] || "").trim() }); }
+      if (lk) {
+        // #### LOOK 挂父条目＝变体（名字进徽章）；父条目正文里也留这行标题，展开能看到变体锚点。
+        if (item) item.looks.push({ id: lk[1], name: (lk[2] || "").trim() });
+        if (item) item.bodyLines.push(line);
+        return;
+      }
+      if (item && trimmed) item.bodyLines.push(line);
     });
     const groups = VISUAL_CATS.map((category) => ({ category, items: buckets[category] }));
     return {
