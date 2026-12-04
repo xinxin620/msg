@@ -755,12 +755,13 @@
     return Object.prototype.hasOwnProperty.call(req, slotKey);
   }
 
-  // 删超出 keepCount 的图片加载节点（保留前 keepCount 个；喂必填槽的保留；types 取不到则整体不删，比画布安全）。
-  // 删后清掉指向被删节点的悬空 [id,slot] 引用。story 不移植画布 autogrow 配平（不会凭空造多于上传数的槽）。
-  function dropExtraImageLoaders(promptObj, keepCount, types) {
+  // 删超出 keepCount 的某 kind 加载节点（保留前 keepCount 个；喂必填槽的保留；types 取不到则整体不删，比画布安全）。
+  // 删后清掉指向被删节点的悬空 [id,slot] 引用（ref_image_N / ref_audio_N 都靠这步一起收干净）。
+  // story 不移植画布 autogrow 配平（不会凭空造多于上传数的槽）。
+  function dropExtraLoaders(promptObj, kind, keepCount, types) {
     if (!types) return; // object_info 不可用：宁可保留脏加载节点，也不盲删（可能删掉必填首帧）
     const ids = Object.entries(promptObj || {})
-      .filter(([, node]) => node && WF_MEDIA_LOADERS[node.class_type] && WF_MEDIA_LOADERS[node.class_type].kind === "image")
+      .filter(([, node]) => node && WF_MEDIA_LOADERS[node.class_type] && WF_MEDIA_LOADERS[node.class_type].kind === kind)
       .map(([id]) => id);
     const feedsRequired = (id) => {
       for (const [cid, node] of Object.entries(promptObj)) {
@@ -803,19 +804,21 @@
     if (Object.keys(edits).length) helper.applyEdits(promptObj, edits);
   }
 
-  // DT_MediaLoader 的 media_state 注入：replace=true 整组覆写为上传图（连线为准）、false 追加去重封顶 9（按原样）。
-  // media_state 若是连线来的（数组＝link）不覆写，免得拆线。
-  function applyDtMediaState(promptObj, uploaded, replace) {
+  // DT_MediaLoader 的 media_state 注入：replace=true 整组覆写为该 kind 上传件（连线为准）、
+  // false 追加去重封顶（按原样）。media_state 若是连线来的（数组＝link）不覆写，免得拆线。
+  // kind 默认 image（零回归）；音频上限走 WF_DT_MAX.audio=3，其余 kind 原样保留（writeMediaState 保证）。
+  function applyDtMediaState(promptObj, uploaded, replace, kind = "image") {
     const node = Object.values(promptObj || {}).find((n) => String(n?.class_type || "") === WF_DT_BUNDLE_CLASS);
     if (!node?.inputs) return false;
     if (Array.isArray(node.inputs.media_state)) return false;
     const names = uploaded.map(refName);
+    const cap = WF_DT_MAX[kind];
     if (replace) {
-      writeMediaState(node, "image", names.slice(0, WF_DT_MAX.image));
+      writeMediaState(node, kind, names.slice(0, cap));
     } else {
-      const merged = [...parseMediaState(node.inputs.media_state).image];
-      for (const nm of names) if (!merged.includes(nm) && merged.length < WF_DT_MAX.image) merged.push(nm);
-      writeMediaState(node, "image", merged);
+      const merged = [...parseMediaState(node.inputs.media_state)[kind]];
+      for (const nm of names) if (!merged.includes(nm) && merged.length < cap) merged.push(nm);
+      writeMediaState(node, kind, merged);
     }
     return true;
   }
@@ -835,12 +838,38 @@
       else node.inputs = { [field]: refName(ref) };
     });
     if (authoritative && loadNodes.length && uploaded.length < loadNodes.length) {
-      dropExtraImageLoaders(promptObj, uploaded.length, types);
+      dropExtraLoaders(promptObj, "image", uploaded.length, types);
     }
     if (loadNodes.length) return true;
     if (applyDtMediaState(promptObj, uploaded, authoritative)) return true;
     if (Object.values(promptObj || {}).some((n) => WF_MEDIA_BUNDLE_RE.test(String(n?.class_type || "")))) return true;
     return uploaded.length > 0;
+  }
+
+  // 参考音色注入（02 人物绑的音频 → 工作流音频槽），与 applyRefImages 同形但两处刻意不同：
+  // ① 音频数 > 槽数时**不轮转复用**（把 A 的嗓子喂进 B 的嘴是语义错误，图片复用同一底图无害）——
+  //    只填前 N 槽，返回未注入数供上层告警；② 没有 LoadAudio 节点时走 DT_MediaLoader 的 audios 段。
+  // 返回 {ok, dropped}：ok=false＝工作流没有任何音频输入节点（上层该报错，别静默吞掉音色）。
+  function applyRefAudios(promptObj, uploaded, opts = {}) {
+    const { authoritative = true, types = null } = opts;
+    const loadNodes = Object.entries(promptObj || {}).filter(([, n]) => WF_MEDIA_LOADERS[n?.class_type]?.kind === "audio");
+    if (loadNodes.length) {
+      const keep = Math.min(uploaded.length, loadNodes.length);
+      uploaded.slice(0, keep).forEach((ref, i) => {
+        const [, node] = loadNodes[i];
+        const field = WF_MEDIA_LOADERS[node.class_type].field;
+        if (node.inputs && typeof node.inputs === "object") node.inputs[field] = refName(ref);
+        else node.inputs = { [field]: refName(ref) };
+      });
+      if (authoritative && uploaded.length < loadNodes.length) {
+        dropExtraLoaders(promptObj, "audio", uploaded.length, types);
+      }
+      return { ok: true, dropped: Math.max(0, uploaded.length - keep) };
+    }
+    if (applyDtMediaState(promptObj, uploaded, authoritative, "audio")) {
+      return { ok: true, dropped: Math.max(0, uploaded.length - WF_DT_MAX.audio) };
+    }
+    return { ok: false, dropped: 0 };
   }
 
   // 提示词注入：把文本写进工作流正确的正向提示词字段（照搬画布 POSITIVE_RE / 系统槽判定 / combo 判）。
@@ -1141,6 +1170,6 @@
     comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, comfyImageWorkflows, generateImageComfy,
     comfyWorkflowFields, capWfParam, capWfEdits, comfySecondsField,
     comfyReadWorkflow, comfyWorkflowGroups, comfyObjectInfo,
-    applyRefImages, applyDtMediaState, clearBakedTemplates,
+    applyRefImages, applyRefAudios, applyDtMediaState, clearBakedTemplates,
   };
 })();

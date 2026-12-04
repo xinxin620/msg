@@ -2952,6 +2952,161 @@
     return owned.length ? `${imgId}-${n}.png` : `${imgId}.png`;
   }
 
+  /* ---- 人物音色绑定（02 绑 → 03 出片喂工作流音频槽）----
+     两条边界（详见 docs/story.md「人物音色绑定」）：
+     ① voice_id 只存不喂——03 没有 TTS 环节，绑了没有消费方，纯作人物配音备注；
+     ② 参考音频只在 ComfyUI 后端注入，视频 API 请求体（story-video buildVideoBody）没有音频字段。
+     音频落本集新目录 voices/，不复用 assets/：上面四个图 helper 扩展名写死 png|jpe?g|webp|gif，
+     混进去会把「已采用/删图」语义搅浑。 */
+  const VOICES_DIR = "voices";
+  const VOICE_BIND_FILE = "角色音色.md";
+  // 按集缓存 sidecar 全表（弹层保存后要拿旧值合并，不能只靠自己读到的片段）。
+  const voiceBindsCache = {};
+  const VOICE_EXT_ALT = "mp3|wav|ogg|m4a|aac|flac|opus"; // 对齐画布 MEDIA_EXT_RE.audio，去 webm 免与视频混
+  const VOICE_EXT_RE = new RegExp(`\\.(${VOICE_EXT_ALT})$`, "i");
+  const voiceNameRe = (imgId) => new RegExp(`^${escapeRegExp(imgId)}(-\\d+)?\\.(${VOICE_EXT_ALT})$`, "i");
+
+  // 本集 voices/ 全部音频文件名（缺目录＝空表，不硬拦渲染）。
+  async function listEpisodeVoices(epName) {
+    try {
+      return (await FS.listDir(state.token, `剧集/${epName}/${VOICES_DIR}`)).files.map((f) => f.name);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  // 该 IMG-ID 最新音频版本（mtime 优先、序号兜底，镜像 latestAdopted）。files 可传入省一次 listDir。
+  async function latestVoice(epName, imgId, files) {
+    const list = files || (await listEpisodeVoices(epName));
+    const re = voiceNameRe(imgId);
+    const candidates = list.filter((n) => re.test(n));
+    if (!candidates.length) return "";
+    if (candidates.length === 1) return candidates[0];
+    const num = (n) => { const m = /-(\d+)\./.exec(n); return m ? Number(m[1]) : 1; };
+    const times = {};
+    try {
+      for (const f of (await FS.listDirDetail(state.token, `剧集/${epName}/${VOICES_DIR}`, candidates)).files) times[f.name] = f.lastModified || 0;
+    } catch (_) { /* 拿不到时间戳退化成按序号 */ }
+    candidates.sort((a, b) => ((times[a] || 0) - (times[b] || 0)) || (num(a) - num(b)) || a.localeCompare(b));
+    return candidates[candidates.length - 1];
+  }
+
+  // 上传文件名/mime → 受支持的音频扩展名，认不出退 mp3。
+  function voiceExtOf(file) {
+    const byName = /\.([a-z0-9]+)$/i.exec(String(file?.name || ""));
+    if (byName && VOICE_EXT_RE.test(byName[0])) return byName[1].toLowerCase();
+    const type = String(file?.type || "").toLowerCase();
+    if (type.includes("wav")) return "wav";
+    if (type.includes("ogg")) return "ogg";
+    if (type.includes("flac")) return "flac";
+    if (type.includes("aac")) return "aac";
+    if (type.includes("mp4") || type.includes("m4a")) return "m4a";
+    return "mp3";
+  }
+
+  // 下一空位音频名：`<id>.mp3` → `<id>-2.mp3` → …（同扩展名查重，不覆盖历史）。
+  async function nextVoiceName(epName, imgId, ext) {
+    const suffix = ext || "mp3";
+    const files = await listEpisodeVoices(epName);
+    const first = `${imgId}.${suffix}`;
+    if (!files.includes(first)) return first;
+    let n = 2;
+    while (files.includes(`${imgId}-${n}.${suffix}`)) n++;
+    return `${imgId}-${n}.${suffix}`;
+  }
+
+  // 删该 IMG-ID 的全部音频版本，返回删除数（真删、不可恢复，同 removeAssetImages 语义）。
+  async function removeVoices(epName, imgId) {
+    const files = await listEpisodeVoices(epName);
+    const re = voiceNameRe(imgId);
+    const names = files.filter((n) => re.test(n));
+    for (const n of names) await FS.removeFile(state.token, `剧集/${epName}/${VOICES_DIR}/${n}`);
+    return names.length;
+  }
+
+  // 落盘一段参考音频，返回最终文件名。
+  async function saveVoiceBlob(epName, imgId, file) {
+    const name = await nextVoiceName(epName, imgId, voiceExtOf(file));
+    await FS.writeBinary(state.token, `剧集/${epName}/${VOICES_DIR}/${name}`, file, file.type || "audio/mpeg");
+    return name;
+  }
+
+  /* sidecar：`剧集/<EP>/角色音色.md`，一行一条
+     `- IMG-CHAR-CHEN-01 | voice:male-qn-qingse | 音频:IMG-CHAR-CHEN-01-2.mp3`
+     两段都可空、顺序不敏感；两段全空视同无行。 */
+  function parseVoiceBinds(text) {
+    const out = {};
+    String(text || "").split("\n").forEach((line) => {
+      if (!line.startsWith("- ")) return;
+      const parts = line.slice(2).split("|").map((s) => s.trim());
+      const id = parts[0];
+      if (!id || out[id]) return;
+      const rec = { voiceId: "", audioFile: "" };
+      parts.slice(1).forEach((tok) => {
+        const m = /^(voice|音频)\s*[:：]\s*(.*)$/i.exec(tok);
+        if (!m) return;
+        const val = m[2].trim();
+        if (/^voice$/i.test(m[1])) rec.voiceId = val; else rec.audioFile = val;
+      });
+      if (rec.voiceId || rec.audioFile) out[id] = rec;
+    });
+    return out;
+  }
+  function serializeVoiceBinds(map) {
+    const head = [
+      "# 人物音色绑定",
+      "",
+      "> 由「02 资产确认台 · 音色」维护：一行一条 `- IMG-ID | voice:TTS音色ID | 音频:voices 目录里的文件名`。",
+      "> 音频段＝03 ComfyUI 出片时喂进工作流音频槽的参考音色；voice 段只是配音备注，暂不参与生成。",
+      "> 两段都可留空；删整行＝该人物不绑音色。直接改本文件刷新即生效。",
+      "",
+    ];
+    const lines = Object.keys(map)
+      .filter((k) => map[k] && (map[k].voiceId || map[k].audioFile))
+      .map((k) => `- ${k} | voice:${map[k].voiceId || ""} | 音频:${map[k].audioFile || ""}`);
+    return head.concat(lines).join("\n") + "\n";
+  }
+  // 读失败（含缺文件）一律退空表＝全人物都没绑，不硬拦确认台/出片渲染。
+  async function readVoiceBinds(epName) {
+    try {
+      return parseVoiceBinds((await FS.readText(state.token, `剧集/${epName}/${VOICE_BIND_FILE}`)).text);
+    } catch (_) {
+      return {};
+    }
+  }
+  async function writeVoiceBinds(epName, map) {
+    await FS.writeText(state.token, `剧集/${epName}/${VOICE_BIND_FILE}`, serializeVoiceBinds(map));
+  }
+  // 单条 upsert：两段都空＝删行。返回改后的全表，调用方可直接拿去刷新。
+  async function setVoiceBind(epName, imgId, rec) {
+    const map = await readVoiceBinds(epName);
+    const clean = { voiceId: String(rec?.voiceId || "").trim(), audioFile: String(rec?.audioFile || "").trim() };
+    if (clean.voiceId || clean.audioFile) map[imgId] = clean; else delete map[imgId];
+    await writeVoiceBinds(epName, map);
+    voiceBindsCache[epName] = map;
+    return map;
+  }
+
+  // 由资产 items 建「该人物绑了什么音色」表：sidecar 钉名优先，人物卡没钉名退 voices/ 现扫
+  // （手放一个 <id>.mp3 进目录也能发现，文件系统派生兜底，同图 latestAdopted 习惯）。
+  // 人物判定与卡面同一口径 classifyAssetItem（含段落标题兜底）。
+  // 02 确认台与 03 出片都调它——03 可能不经 02 直接打开，故自己建表、不依赖 02 的缓存。
+  async function buildVoiceByItem(epName, items) {
+    const binds = await readVoiceBinds(epName);
+    voiceBindsCache[epName] = binds;
+    const files = await listEpisodeVoices(epName);
+    const out = {};
+    const seen = new Set();
+    await Promise.all((items || []).filter((i) => i && i.id && !seen.has(i.id) && seen.add(i.id)).map(async (item) => {
+      const b = binds[item.id] || {};
+      const isChar = classifyAssetItem(item)?.id === "char";
+      const audioFile = b.audioFile || (isChar ? await latestVoice(epName, item.id, files) : "");
+      const voiceId = b.voiceId || "";
+      if (audioFile || voiceId) out[item.id] = { audioFile, voiceId };
+    }));
+    return out;
+  }
+
   async function renderConfirm(host, text) {
     // 轻量加载态：一行居中小字，不用 .file-note 那种 40px 虚线大框（读已采用图期间一闪，大框很突兀）。
     host.replaceChildren(el("div", "confirm-loading", "正在整理资产…"));
@@ -3001,6 +3156,9 @@
     // 各卡已采用图（文件系统为准，重渲染即最新）。
     const adopted = {};
     await Promise.all(items.map(async (i) => { adopted[i.id] = await latestAdopted(ep.name, i.id); }));
+
+    // 人物音色绑定（旁表，不塞进 item 结构）。
+    const voiceByItem = await buildVoiceByItem(ep.name, items);
 
     const adoptedCount = items.filter((i) => adopted[i.id]).length;
     // 加载占位「正在整理资产…」只在该期间显示；下面开始铺真实内容前先清掉它，
@@ -3290,7 +3448,7 @@
     else { try { loadApiTransits(); } catch (e) { toast("读图片 API 中转失败：" + (e?.message || e), true); } }
 
     const grid = el("div", "confirm-grid");
-    items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, ratioOf, setGenActive })));
+    items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, ratioOf, setGenActive, voiceByItem })));
     host.appendChild(grid);
 
     // 全勾 / 全不勾：grid 建好后再绑，作用到**每张**带勾选框的卡（含已采用——之前跳过
@@ -3394,9 +3552,143 @@
     toast(`已采用 ${ok} 张${fail ? `，${fail} 失败` : ""}`);
   }
 
+  // 画布语音配置里「启用中」那张卡的 voiceName（只读 localStorage，不加载 voice-api-patch.js——
+  // 它整份是画布 DOM 劫持；story 的既有模式就是直接读画布键，见 story-video.js 头注释）。
+  function canvasActiveVoiceName() {
+    let store = null;
+    try { store = JSON.parse(localStorage.getItem("manshiguang:canvas-voice-api-profiles") || "null"); } catch (_) { store = null; }
+    const profiles = Array.isArray(store?.profiles) ? store.profiles : [];
+    const p = profiles.find((x) => x && x.id === store.activeId) || profiles[0];
+    return String(p?.voiceName || "").trim();
+  }
+
+  // 人物音色绑定弹层（样式整套复用 .confirm-manu-*）。音频与 voice_id 都可留空＝不绑。
+  // 选中的音频文件先只记在内存，点「保存」才落盘——取消不该在 voices/ 留垃圾文件。
+  // bind＝confirmCard 已解析的 voiceByItem[id]（含 voices/ 现扫兜底），初值要跟徽章一致，
+  // 不能只读 sidecar 缓存（手放文件没写 sidecar 行时，缓存里是空、徽章却有）。
+  function openVoiceDialog(epName, item, badgeEl, bind) {
+    document.querySelectorAll(".confirm-voice-modal").forEach((m) => m.remove());
+    const overlay = el("div", "confirm-voice-modal confirm-manu-modal");
+    const box = el("div", "confirm-manu-box");
+    const title = el("strong", null);
+    title.style.cssText = "display:block;margin:0 0 14px;font-size:15px;";
+    title.textContent = `人物音色绑定 · ${item.id}${item.name ? `（${item.name}）` : ""}`;
+    box.appendChild(title);
+
+    const row = (label) => {
+      const r = el("div", "confirm-manu-row");
+      r.appendChild(el("label", "confirm-manu-label", label));
+      return r;
+    };
+
+    // ① 参考音频
+    const audioRow = row("参考音频（03 ComfyUI 出片喂进工作流音频槽）");
+    const audioState = el("span", "confirm-manu-chosen");
+    let audioFile = (bind && bind.audioFile) || "";
+    let pendingAudio = null; // {file, ext}
+    const renderAudioState = () => {
+      audioState.textContent = pendingAudio
+        ? `待保存：${pendingAudio.file.name}`
+        : audioFile ? `当前：${audioFile}` : "未绑定";
+    };
+    renderAudioState();
+    const audioInp = document.createElement("input");
+    audioInp.type = "file"; audioInp.accept = "audio/*"; audioInp.style.display = "none";
+    const pickBtn = el("button", "btn-ghost confirm-manu-choose", "选择音频文件");
+    pickBtn.type = "button";
+    pickBtn.addEventListener("click", () => audioInp.click());
+    audioInp.addEventListener("change", () => {
+      const f = audioInp.files && audioInp.files[0];
+      if (!f) { pendingAudio = null; renderAudioState(); return; }
+      const ext = voiceExtOf(f);
+      if (!VOICE_EXT_RE.test(`x.${ext}`)) { toast(`音频格式不支持：${ext || "未知"}（支持 mp3/wav/ogg/m4a/aac/flac/opus）`, true); audioInp.value = ""; return; }
+      pendingAudio = { file: f, ext };
+      renderAudioState();
+      audioInp.value = ""; // 用完即清，同图那条坑（选同名文件二次不触发 change）
+    });
+    const delAudioBtn = el("button", "btn-ghost btn-danger confirm-voice-del-audio", "删除全部音频");
+    delAudioBtn.type = "button";
+    delAudioBtn.title = "删掉本集 voices/ 里该人物的全部音频版本（真删、不可恢复），并清掉绑定里的文件名。";
+    delAudioBtn.addEventListener("click", async () => {
+      if (!window.confirm(`删除 ${item.id} 在本集 voices/ 的全部音频文件？该操作不可恢复。`)) return;
+      try {
+        const n = await removeVoices(epName, item.id);
+        audioFile = ""; pendingAudio = null; renderAudioState();
+        toast(n ? `已删除 ${n} 个音频文件` : "该人物在 voices/ 里没有音频文件");
+      } catch (error) { toast("删除失败：" + (error?.message || error), true); }
+    });
+    const audioWrap = el("div", "confirm-manu-file-row");
+    audioWrap.append(pickBtn, audioState, delAudioBtn);
+    audioRow.appendChild(audioWrap);
+    box.appendChild(audioRow);
+
+    // ② voice_id
+    const vidRow = row("TTS voice_id（配音备注，暂不参与生成）");
+    const vidInp = el("input", "confirm-manu-input confirm-voice-id");
+    vidInp.type = "text"; vidInp.autocomplete = "off";
+    vidInp.placeholder = "例如 male-qn-qingse";
+    vidInp.value = (bind && bind.voiceId) || "";
+    const fillBtn = el("button", "btn-ghost confirm-voice-fill", "取画布语音配置");
+    fillBtn.type = "button";
+    fillBtn.title = "读画布「语音API来源设置」里启用中那张卡的音色名（只读配置，不改画布设置）。";
+    fillBtn.addEventListener("click", () => {
+      const v = canvasActiveVoiceName();
+      if (!v) { toast("画布语音配置里没填音色名（先到 设置 · 语音API来源设置 配一张卡）", true); return; }
+      vidInp.value = v;
+    });
+    const vidWrap = el("div", "confirm-manu-file-row");
+    vidWrap.append(vidInp, fillBtn);
+    vidRow.appendChild(vidWrap);
+    box.appendChild(vidRow);
+
+    const hint = el("div", "task-hint", "音频与 voice_id 可只填一个，都不填＝该人物不绑音色。视频 API 后端没有音频入参位，音色只在 ComfyUI 出片时生效。");
+    hint.style.marginTop = "2px";
+    box.appendChild(hint);
+
+    const actionsRow = el("div", "confirm-manu-actions");
+    const saveBtn = el("button", "btn-primary confirm-voice-save", "保存");
+    saveBtn.type = "button";
+    const cancelBtn = el("button", "btn-ghost confirm-manu-cancel", "取消");
+    cancelBtn.type = "button";
+    actionsRow.append(saveBtn, cancelBtn);
+    box.appendChild(actionsRow);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    vidInp.focus();
+
+    const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+    document.addEventListener("keydown", onKey);
+    cancelBtn.addEventListener("click", close);
+
+    saveBtn.addEventListener("click", async () => {
+      saveBtn.disabled = true;
+      try {
+        let nextAudio = audioFile;
+        if (pendingAudio) nextAudio = await saveVoiceBlob(epName, item.id, pendingAudio.file);
+        const map = await setVoiceBind(epName, item.id, { voiceId: vidInp.value, audioFile: nextAudio });
+        voiceBindsCache[epName] = map;
+        if (badgeEl) {
+          const rec = map[item.id] || {};
+          badgeEl.textContent = rec.audioFile ? `🎵 ${rec.audioFile}` : rec.voiceId ? `🎙 ${rec.voiceId}` : "";
+          badgeEl.hidden = !badgeEl.textContent;
+          badgeEl.title = rec.audioFile ? `已绑参考音色：${rec.audioFile}（03 ComfyUI 出片喂进工作流音频槽）`
+            : rec.voiceId ? `voice_id ${rec.voiceId}（配音备注，暂不参与生成）` : "";
+        }
+        close();
+        toast(nextAudio && nextAudio !== audioFile ? `已保存，音频落盘 voices/${nextAudio}` : "音色绑定已保存");
+      } catch (error) {
+        toast("保存失败：" + (error?.message || error), true);
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
   // 单卡：占位图 + ID/名 + 状态 + 操作（生成 / 上传并采用 / 编辑）。
   function confirmCard(item, ctx) {
-    const { ep, adopted, ratioOf, setGenActive } = ctx;
+    const { ep, adopted, ratioOf, setGenActive, voiceByItem } = ctx;
+    const isChar = classifyAssetItem(item)?.id === "char";
     const card = el("div", "confirm-card" + (item.isManual ? " is-manual" : "") + (adopted[item.id] ? " is-adopted" : ""));
     card.dataset.imgId = item.id;
 
@@ -3430,6 +3722,17 @@
     }
     meta.appendChild(el("span", "ai-name", escapeHtml(item.name || "")));
     meta.appendChild(el("span", "confirm-status", adopted[item.id] ? "已采用" : item.body ? "待出图" : "缺正文"));
+    // 人物卡音色徽章（textContent：文件名/voice_id 来自磁盘/用户＝不可信）。非人物卡不显。
+    let voiceBadge = null;
+    if (isChar) {
+      voiceBadge = el("span", "confirm-voice-badge");
+      const vb = (voiceByItem || {})[item.id];
+      voiceBadge.textContent = vb?.audioFile ? `🎵 ${vb.audioFile}` : vb?.voiceId ? `🎙 ${vb.voiceId}` : "";
+      voiceBadge.hidden = !voiceBadge.textContent;
+      if (vb?.audioFile) voiceBadge.title = `已绑参考音色：${vb.audioFile}（03 ComfyUI 出片喂进工作流音频槽）`;
+      else if (vb?.voiceId) voiceBadge.title = `voice_id ${vb.voiceId}（配音备注，暂不参与生成）`;
+      meta.appendChild(voiceBadge);
+    }
     card.appendChild(meta);
     // is-unchecked 只在「有正文、没采用、且没勾」时置灰（已采用/缺正文的卡不灰）。
     // let：删掉已生成图后卡片重新可参与批量，skippable 要跟着变。
@@ -3463,6 +3766,18 @@
       editBtn = el("button", "btn-ghost confirm-edit", "编辑");
       editBtn.type = "button";
       actions.appendChild(editBtn);
+    }
+    // 音色按钮：只给人物卡（IMG-CHAR/LOOK，手动卡判不出＝不显）。
+    if (isChar) {
+      const voiceBtn = el("button", "btn-ghost confirm-voice", "音色");
+      voiceBtn.type = "button";
+      voiceBtn.title = "绑定该人物的参考音色：上传音频文件（03 ComfyUI 出片喂进工作流音频槽）或填 TTS voice_id（配音备注，暂不参与生成）。不绑则出片不带音色。";
+      voiceBtn.addEventListener("click", (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        if (!state.token) { toast("先选择一个项目", true); return; }
+        openVoiceDialog(ep.name, item, voiceBadge, (voiceByItem || {})[item.id]);
+      });
+      actions.appendChild(voiceBtn);
     }
     actions.appendChild(delBtn);
     card.appendChild(actions);
@@ -3764,7 +4079,9 @@
   }
 
   // 出一段视频 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
-  async function generateOneVideo(unit, slots, signal) {
+  // voices＝renderVideoConfirm 算好的本镜音色（{voices:[{audioFile,…}], overflow}）；没传＝该镜不带音色。
+  // 音频只在 ComfyUI 后端注入：视频 API 请求体（story-video buildVideoBody）没有任何音频字段。
+  async function generateOneVideo(unit, slots, voices, signal) {
     const { dataUrls, blobs } = buildUnitImages(unit, slots);
     const prompt = unit.prompt;
     if (videoBackend === "comfy") {
@@ -3776,9 +4093,22 @@
         const f = await IMG.comfySecondsField(videoComfyWorkflow, offGroups); // 带 offGroups：关掉的组里秒数字段不注入
         if (f) edits = { ...edits, [f.nodeId]: { ...(edits[f.nodeId] || {}), [f.key]: sec } };
       }
+      // 参考音频此刻才读盘（渲染期不碰 blob）：缺一个音色不该毁掉整段片，读失败跳过并告警。
+      const epName = currentEpisode()?.name;
+      const audios = [];
+      for (const v of (voices && voices.voices) || []) {
+        if (!v.audioFile || !epName) continue;
+        try {
+          const file = await FS.readBlob(state.token, `剧集/${epName}/${VOICES_DIR}/${v.audioFile}`);
+          audios.push({ blob: file, fileName: v.audioFile });
+        } catch (error) {
+          toast(`参考音色 ${v.audioFile} 读取失败，本段未注入：${error?.message || error}`, true);
+        }
+      }
       const result = await VID.generateVideoComfy({
-        prompt, images: blobs, workflowPath: videoComfyWorkflow,
+        prompt, images: blobs, audios, workflowPath: videoComfyWorkflow,
         paramEdits: edits, offGroups, authoritative: videoComfyAuth,
+        onWarn: (msg) => toast(msg, true),
         signal,
       });
       return await VID.resultToBlob(result, signal);
@@ -3993,6 +4323,26 @@
         : await resolveUnitReferences(u, assetItems, ep);
       adoptedVideo[u.id] = await latestAdoptedVideo(ep.name, u.id);
     }));
+
+    // 本镜音色：顺「单元参考图槽 → slot.imgId（02 资产 ID）」取，不新增映射。
+    // 多角色全注入（用户拍板），按 assetId 去重、封顶 3 段（对齐 ComfyUI DT audios 上限）；
+    // LOCAL 槽 imgId 为空天然跳过。渲染期只记文件名，不读 blob（音频可能几 MB，出片时才取）。
+    const voiceByItem = await buildVoiceByItem(ep.name, assetItems);
+    const VOICE_MAX = 3;
+    const voicesByUnit = {};
+    units.forEach((u) => {
+      const list = [];
+      const seenId = new Set();
+      (refsByUnit[u.id] || []).slice().sort((a, b) => (a.picture || 0) - (b.picture || 0)).forEach((slot) => {
+        const id = slot.imgId;
+        if (!id || seenId.has(id)) return;
+        const v = voiceByItem[id];
+        if (!v || (!v.audioFile && !v.voiceId)) return;
+        seenId.add(id);
+        list.push({ assetId: id, name: slot.charName || id, audioFile: v.audioFile, voiceId: v.voiceId });
+      });
+      if (list.length) voicesByUnit[u.id] = { voices: list.slice(0, VOICE_MAX), overflow: Math.max(0, list.length - VOICE_MAX) };
+    });
     // 槽位改动只写「这一单元」的记录（其余单元保持无记录＝继续按分镜自动匹配，分镜改了也跟得上）。
     // drop=true 删掉本单元记录（「重新自动匹配」）。读写都走 FS，失败由调用处 toast 提示。
     const persistRefs = async (unitId, drop) => {
@@ -4133,11 +4483,16 @@
         vidWfParams.reload();
       } catch (error) { wfNote.textContent = "筛视频工作流失败：" + (error?.message || error); }
     }
+    // 后端切换不重建卡片，卡面上的「音色仅 ComfyUI 生效」注记要手动跟着显隐。
+    const syncVoiceNotes = () => {
+      document.querySelectorAll(".video-voice-api-note").forEach((n) => { n.hidden = videoBackend === "comfy"; });
+    };
     apiBtn.addEventListener("click", () => {
       videoBackend = "api"; persistVideoBackend();
       apiBtn.classList.add("is-active"); comfyBtn.classList.remove("is-active");
       wfRow.classList.add("is-hidden"); apiRow.classList.remove("is-hidden");
       vidParamRow.classList.remove("is-hidden"); vidWfParams.classList.add("is-hidden");
+      syncVoiceNotes();
       if (!apiRow._loaded) loadVideoTransits();
     });
     comfyBtn.addEventListener("click", () => {
@@ -4145,6 +4500,7 @@
       comfyBtn.classList.add("is-active"); apiBtn.classList.remove("is-active");
       apiRow.classList.add("is-hidden"); wfRow.classList.remove("is-hidden");
       vidParamRow.classList.add("is-hidden"); vidWfParams.classList.remove("is-hidden");
+      syncVoiceNotes();
       vidWfParams.reload();
       loadComfyWorkflows();
     });
@@ -4152,7 +4508,7 @@
     else { try { loadVideoTransits(); } catch (e) { toast("读视频 API 中转失败：" + (e?.message || e), true); } }
 
     const grid = el("div", "confirm-grid");
-    units.forEach((u) => grid.appendChild(videoCard(u, { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive, persistRefs, hasRefsRecord })));
+    units.forEach((u) => grid.appendChild(videoCard(u, { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive, persistRefs, hasRefsRecord, voicesByUnit })));
     host.appendChild(grid);
 
     // 回显已出片视频。
@@ -4179,10 +4535,10 @@
     };
     selectAll.addEventListener("click", () => toggleAll(true));
     selectNone.addEventListener("click", () => toggleAll(false));
-    all.addEventListener("click", () => runVideoBatch(units, ep, refsByUnit, adoptedVideo, setVideoActive));
+    all.addEventListener("click", () => runVideoBatch(units, ep, refsByUnit, voicesByUnit, adoptedVideo, setVideoActive));
   }
 
-  async function runVideoBatch(units, ep, refsByUnit, adoptedVideo, setVideoActive) {
+  async function runVideoBatch(units, ep, refsByUnit, voicesByUnit, adoptedVideo, setVideoActive) {
     if (!videoBackendReady()) {
       toast(videoBackend === "comfy" ? "ComfyUI 未就绪（缺已勾选的视频工作流），切「视频 API」或先去 ComfyUI 设置" : "视频 API 未就绪，先去「设置 · 视频API来源设置」", true);
       return;
@@ -4213,7 +4569,7 @@
       const prog = videoProgress(card);
       prog.start();
       try {
-        const blob = await generateOneVideo(unit, refsByUnit[unit.id], videoAbort.signal);
+        const blob = await generateOneVideo(unit, refsByUnit[unit.id], voicesByUnit[unit.id], videoAbort.signal);
         const name = await saveVideoBlob(ep, unit.id, blob, blob.type || "video/mp4");
         adoptedVideo[unit.id] = name;
         card.classList.remove("is-generating");
@@ -4239,7 +4595,7 @@
 
   // 单卡：单元信息 + 参考图槽（可手动改）+ 提示词折叠 + 视频缩略 + 操作。
   function videoCard(unit, ctx) {
-    const { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive } = ctx;
+    const { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive, voicesByUnit } = ctx;
     const slots = refsByUnit[unit.id] || [];
     const card = el("div", "video-card" + (adoptedVideo[unit.id] ? " is-adopted" : ""));
     card.dataset.unitId = unit.id;
@@ -4351,6 +4707,30 @@
     }
     renderRefs();
 
+    // 本镜音色行（纯展示，改绑去 02）：多角色全注入，>3 段提示只喂前 3；
+    // API 后端没有音频入参位，绑了也注不进去——直接把话说到卡面上。
+    const voiceInfo = (voicesByUnit || {})[unit.id];
+    if (voiceInfo && voiceInfo.voices.length) {
+      const vrow = el("div", "video-voice-row");
+      voiceInfo.voices.forEach((v) => {
+        const chip = el("span", "video-voice-chip");
+        chip.textContent = v.audioFile ? `🎵 ${v.name} · ${v.audioFile}` : `🎙 ${v.name} · ${v.voiceId}`;
+        chip.title = v.audioFile
+          ? `参考音色 ${v.audioFile}：ComfyUI 出片时喂进工作流音频槽（跟随 02 人物卡绑定，改绑去 02）`
+          : `voice_id ${v.voiceId}：配音备注，暂不参与生成`;
+        vrow.appendChild(chip);
+      });
+      if (voiceInfo.overflow > 0) {
+        const more = el("span", "video-voice-more", `另有 ${voiceInfo.overflow} 段超出音频槽上限，不会注入`);
+        vrow.appendChild(more);
+      }
+      // 注记常渲染，随后端切换同步显隐（切换只改行显隐、不重建卡片，故两处 handler 里也要刷）。
+      const apiNote = el("span", "video-voice-api-note", "音色仅 ComfyUI 后端生效，本次未注入");
+      apiNote.hidden = videoBackend === "comfy";
+      vrow.appendChild(apiNote);
+      card.appendChild(vrow);
+    }
+
     const thumb = el("div", "video-thumb");
     thumb.appendChild(el("span", "confirm-plus", "+"));
     const thumbWrap = el("div", "video-thumb-wrap");
@@ -4420,7 +4800,7 @@
       const prog = videoProgress(card);
       prog.start();
       try {
-        const blob = await generateOneVideo(unit, refsByUnit[unit.id], ctrl.signal);
+        const blob = await generateOneVideo(unit, refsByUnit[unit.id], (voicesByUnit || {})[unit.id], ctrl.signal);
         const name = await saveVideoBlob(ep, unit.id, blob, blob.type || "video/mp4");
         adoptedVideo[unit.id] = name;
         card.classList.remove("is-generating");

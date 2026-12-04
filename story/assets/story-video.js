@@ -430,23 +430,25 @@
   }
 
   // 上传参考图到 ComfyUI（图片/视频都走 /upload/image，靠扩展名区分），返回 {name,subfolder,type}。
-  async function comfyUploadImage(blob, name, profile) {
+  async function comfyUploadMedia(blob, name, profile, label = "参考图") {
     const base = normalizeComfyUrl(profile.baseUrl);
     const form = new FormData();
-    form.append("image", blob, name);
+    form.append("image", blob, name); // ComfyUI /upload/image 的字段名就是 image，靠扩展名区分媒体类型（画布同路径传音频已实证）
     const response = await fetch(`${COMFY_PROXY}upload/image?base=${encodeURIComponent(base)}`, {
       method: "POST", headers: comfyHeaders(profile), body: form, mode: "same-origin",
     });
     const text = await response.text();
     let payload = null;
     try { payload = JSON.parse(text); } catch (_) { payload = null; }
-    if (!response.ok) throw new Error(`上传参考图失败 HTTP ${response.status}`);
-    if (!payload?.name) throw new Error("ComfyUI 上传没返回文件名，无法注入参考图。");
+    if (!response.ok) throw new Error(`上传${label}失败 HTTP ${response.status}`);
+    if (!payload?.name) throw new Error(`ComfyUI 上传没返回文件名，无法注入${label}。`);
     return { name: payload.name, subfolder: payload.subfolder || "", type: payload.type || "input" };
   }
+  async function comfyUploadImage(blob, name, profile) { return comfyUploadMedia(blob, name, profile, "参考图"); }
 
   // 参考图注入（applyRefImages/applyDtMediaState/DT 素材包识别）与「以连线为准」清理
   // 全部收编到 story-img（唯一实现），此处不再重复一份。见 IMG().applyRefImages。
+  // 参考音色注入同理走 IMG().applyRefAudios（仅 ComfyUI 后端；视频 API 请求体没有音频字段）。
 
   function comfyViewUrl(base, item) {
     const params = new URLSearchParams({
@@ -480,7 +482,7 @@
     return img.comfyWorkflowGroups(workflowPath);
   }
 
-  async function generateVideoComfy({ prompt, images = [], workflowPath, signal, paramEdits, offGroups, authoritative = true } = {}) {
+  async function generateVideoComfy({ prompt, images = [], audios = [], workflowPath, signal, paramEdits, offGroups, authoritative = true, onWarn } = {}) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
     const cfg = comfyConfig();
@@ -501,6 +503,20 @@
       if (!IMG().applyRefImages(basePrompt, uploaded, { authoritative, types })) {
         throw new Error(`已上传 ${uploaded.length} 张参考图，但这个工作流里没有图片输入节点（LoadImage / DT_MediaLoader 等）可接——给工作流补图片输入节点，或把该镜模式设成 base 走纯文生视频。`);
       }
+    }
+    if (audios.length) {
+      const upAudios = [];
+      for (let i = 0; i < audios.length; i++) {
+        const { blob, fileName } = audios[i];
+        const ext = /\.([a-z0-9]+)$/i.exec(String(fileName || ""))?.[1]?.toLowerCase() || "mp3";
+        upAudios.push(await comfyUploadMedia(blob, `ms_voice_${Date.now()}_${i}.${ext}`, cfg.profile, "参考音色"));
+      }
+      const res = IMG().applyRefAudios(basePrompt, upAudios, { authoritative, types });
+      // 有音色可喂却没有任何音频输入节点＝静默丢音色，明确报错（对齐图片先例，别假装带上了）。
+      if (!res.ok) {
+        throw new Error(`已上传 ${upAudios.length} 段参考音色，但这个工作流里没有音频输入节点（LoadAudio / DT_MediaLoader 的 audios 槽）可接——换带音频槽的 H3 工作流，或到 02 解绑该人物音色。`);
+      }
+      if (res.dropped > 0) onWarn?.(`本镜绑了 ${upAudios.length} 段音色，工作流音频槽只有 ${upAudios.length - res.dropped} 个，多余的 ${res.dropped} 段未注入。`);
     }
     if (authoritative) IMG().clearBakedTemplates(basePrompt); // 清工作流自带烧死文本模板（在注入提示词前）
     const finalPrompt = (() => {

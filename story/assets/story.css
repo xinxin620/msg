@@ -665,6 +665,11 @@ button { color: inherit; font: inherit; cursor: pointer; }
 /* 手动卡类型标签 */
 .confirm-tag { font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-raised); color: var(--muted-deep); letter-spacing: 0.02em; }
 .confirm-tag-manual { background: rgba(255, 111, 0, 0.15); color: var(--gold); border: 1px solid rgba(255, 111, 0, 0.3); }
+/* 人物音色：卡面徽章 + 音色弹层（弹层骨架整套复用 .confirm-manu-*） */
+.confirm-voice-badge { font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-raised); color: var(--muted-deep); letter-spacing: 0.02em; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.confirm-voice-modal .confirm-manu-box { width: min(480px, 92vw); }
+.confirm-voice-modal .confirm-manu-file-row { flex-wrap: wrap; }
+.confirm-voice-modal .confirm-voice-id { flex: 1 1 180px; min-width: 0; }
 /* 手动卡整体样式（紫色调以区分自动卡） */
 .confirm-card.is-manual { border-color: rgba(33, 113, 204, 0.35); }
 .confirm-card.is-manual.is-adopted { border-color: rgba(22, 138, 91, 0.5); }
@@ -731,6 +736,10 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .video-ref-chip.is-unmatched, .video-ref-chip.is-no-adoption { border-color: rgba(229, 77, 66, 0.7); }
 .video-ref-thumb { width: 100%; height: 100%; object-fit: cover; }
 .video-ref-ph { font-size: 10px; color: var(--muted-deep); text-align: center; line-height: 1.1; }
+/* 本镜音色行（跟随 02 人物卡，纯展示） */
+.video-voice-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.video-voice-chip { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--surface-raised); color: var(--text-soft); border: 1px solid var(--border); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.video-voice-more, .video-voice-api-note { font-size: 11px; color: var(--muted); }
 .video-ref-label { position: absolute; left: 2px; bottom: 2px; font: 600 9px/1 var(--font-latin); color: #fff; background: rgba(16, 14, 20, 0.6); padding: 1px 4px; border-radius: 5px; }
 .video-ref-rm { position: absolute; top: 1px; right: 1px; width: 16px; height: 16px; line-height: 14px; text-align: center; padding: 0; font-size: 12px; color: #fff; background: rgba(16, 14, 20, 0.6); border: none; border-radius: 5px; cursor: pointer; }
 .video-ref-rm:hover { background: var(--danger); }
