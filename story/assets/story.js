@@ -2433,7 +2433,19 @@
         const bodyEl = el("div", "ai-body file-raw");
         bodyEl.textContent = hasBody ? item.bodyLines.join("\n") : "";
         row.appendChild(bodyEl);
-        if (hasBody) head.addEventListener("click", () => row.classList.toggle("is-expanded"));
+        // caret/详情＝收起正文区；编辑态下点它＝先退出编辑（内容改过则确认丢弃），再收起。
+        if (hasBody) head.addEventListener("click", () => {
+          const editing = bodyEl.querySelector(".pi-editor");
+          if (editing && row.classList.contains("is-expanded")) {
+            const ta = editing.querySelector(".pi-textarea");
+            if (ta && ta.value.trim() !== item.bodyLines.join("\n").trim()
+              && !window.confirm("正在编辑这条设定，收起会丢弃未保存的修改，确定？")) return;
+            bodyEl.classList.add("file-raw");
+            bodyEl.replaceChildren();
+            bodyEl.textContent = item.bodyLines.join("\n");
+          }
+          row.classList.toggle("is-expanded");
+        });
 
         editBtn.addEventListener("click", (event) => {
           event.stopPropagation();
