@@ -421,6 +421,144 @@
     };
   }
 
+  // 「剧本转分镜」附图：从 资产生图提示词.md + 手动资产.md 组采用图清单（资产ID | 中文名 | 类型 | 文件名）。
+  // 03 出片按 IMG-ID 精确取图，清单让文本模型把 `<Subject N>` 映射行写成 `= IMG-…`，同一套 ID 通吃。
+  const ASSET_ID_RE = /^IMG-(CHAR|LOOK|VAR|STATE|CREA|LOC|PROP|SCENE)-/i;
+  const IMG_TYPE_LABEL = { CHAR: "人物", LOOK: "人物", VAR: "人物变体", STATE: "状态", CREA: "生物", LOC: "场景", SCENE: "场景", PROP: "道具" };
+  function imgTypeOf(id) {
+    const m = ASSET_ID_RE.exec(String(id || ""));
+    return m ? (IMG_TYPE_LABEL[m[1].toUpperCase()] || "") : "";
+  }
+  // adopted = { [IMG-ID]: 文件名 }（由调用方用 latestAdopted 口径算好；缺项＝这个 ID 还没有采用图）
+  function buildAdoptedManifest(assetItems, manualItems, adopted) {
+    const rows = [];
+    const seen = new Set();
+    const push = (id, name, isManual) => {
+      const key = String(id || "").toUpperCase();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      const file = (adopted || {})[key] || "";
+      rows.push({ id: key, name: String(name || "").trim(), type: isManual ? "手动卡" : (imgTypeOf(key) || "资产"), file, hasImage: !!file });
+    };
+    (assetItems || []).forEach((a) => push(a.id, a.name, false));
+    (manualItems || []).forEach((a) => push(a.id, a.name, true));
+    return rows;
+  }
+  // 清单 → 喂文本模型的纯文本。attach=true 时按挂图顺序编号（第 N 张＝<Picture N>），
+  // 并明写「以附带图为准、视觉设定只补图上看不到的」，从源头消掉「文字描述 ≠ 实际出图」的分裂。
+  function formatAdoptedManifest(rows, attach) {
+    const withImg = (rows || []).filter((r) => r.hasImage);
+    if (!withImg.length) return "";
+    const head = attach
+      ? [
+        "【已采用图清单】下列资产已出图，随本消息按「序号」顺序附带（第 1 行图就是 `<Picture 1>`）。",
+        "写主体映射时必须用表里的 IMG-ID 精确绑定：`<Subject N>` = 中文名 = `IMG-…` = `<Picture N>`。",
+        "**外观一律以附带图为准**：图上看得到的样子（脸/发/服装/场景陈设）严格按图写；视觉设定只补图上拍不到的（如画外设定、动作意图）。",
+        "文字描述与附带图冲突时，以图为准，不要按视觉设定重写外观。",
+      ]
+      : ["【已采用图清单】下列资产本集已出图（文件名在 assets/）。主体映射行必须把 `<Subject N>` 绑定到这里的 IMG-ID："];
+    return [
+      head.join("\n"),
+      "",
+      "| 序号 | IMG-ID | 中文名 | 类型 | 文件 |",
+      "| --- | --- | --- | --- | --- |",
+      ...withImg.map((r, i) => `| ${attach ? i + 1 : "-"} | ${r.id} | ${r.name || "（未命名）"} | ${r.type} | ${r.file} |`),
+    ].join("\n");
+  }
+  // 从 剧本.md 原文判定「这段素材以谁为主」：名/角色ID 命中数打分，用于选挂哪些采用图。
+  // tokens = 该资产可用于命中的字符串集合（中文名、ID 段）；有命中视为「本集素材提到它」。
+  function pickImgIds(text, rows) {
+    const hay = String(text || "").toUpperCase();
+    const raw = String(text || "");
+    return (rows || [])
+      .filter((r) => {
+        if (!r.hasImage) return false;
+        if (hay.includes(String(r.id).toUpperCase())) return true;
+        // 名首段 = 去掉「角色四视图/基准板/造型变体四视图…」后缀（「陈诚公寓（客厅／玄关）」→「陈诚公寓」）。
+        const head = String(r.name || "").split(/[\s（(]/)[0].trim();
+        return !!(head && head.length >= 2 && raw.includes(head));
+      })
+      .map((r) => r.id);
+  }
+
+  // 从「主体映射」抽 Picture 槽 + 角色名 + IMG-ID，并按「参考图」行对齐。
+  // 新协议：`<Subject 1>` = 陈诚 = `IMG-CHAR-CHENCHENG` = `<Picture 1>`；旧格式（无 IMG-ID）照旧吃名字。
+  // 中间可夹一段 IMG-ID（新协议）；没夹时走旧形状。组 1＝角色名、组 2＝IMG-ID（可空）、组 3＝Picture 号。
+  const PICTURE_MAP_RE = /`?\s*<\s*Subject\s*\d+\s*>\s*`?\s*[=＝]\s*`?([^=<>；;`]+?)`?\s*[=＝]\s*(?:`?(IMG-[A-Z0-9][A-Z0-9-]*)`?\s*[=＝]\s*)?`?<\s*Picture\s*(\d+)\s*>/gi;
+  const REF_KEY_RE = /REF-([A-Za-z0-9][A-Za-z0-9_-]*|[一-龥]{1,6})/g; // ASCII 段不限长、中文段 1~6 字（防吃到下一条的汉字）
+  function slotRefSeg(ref, start) {
+    const rest = ref.slice(start + 4);
+    const next = /REF-[A-Za-z0-9][A-Za-z0-9_-]*|IMG-[A-Z0-9][A-Z0-9-]*/i.exec(rest);
+    return ref.slice(start, next ? start + 4 + next.index : ref.length);
+  }
+  function parsePictureSlots(unit) {
+    const mapping = String((unit && unit.meta && unit.meta["主体映射"]) || "");
+    const ref = String((unit && unit.meta && unit.meta["参考图"]) || "");
+    const refByKey = [];
+    const refImgByOrder = {};
+    const rr = new RegExp(REF_KEY_RE.source, "g");
+    let r;
+    while ((r = rr.exec(ref))) {
+      const key = (r[0] || "").replace(/-+$/, "").toUpperCase();
+      const win = slotRefSeg(ref, r.index);
+      const ord = /顺序[：:]\s*(\d+)/.exec(win);
+      const cn = /《([^》]+)》/.exec(win);
+      refByKey.push({ key, order: ord ? Number(ord[1]) : 0, name: cn ? cn[1].trim() : "" });
+    }
+    const ri = /IMG-[A-Z0-9][A-Z0-9-]*/gi;
+    while ((r = ri.exec(ref))) {
+      const win = slotRefSeg(ref, r.index);
+      const ord = /顺序[：:]\s*(\d+)/.exec(win);
+      if (ord && !refImgByOrder[Number(ord[1])]) refImgByOrder[Number(ord[1])] = r[0].toUpperCase();
+      // 无顺序号的写法：按出现次序对齐 Picture 1..N（REF- 条目也计数，保持槽序一致）。
+      if (!ord) {
+        const nth = ref.slice(0, r.index).split(/REF-[A-Za-z0-9][A-Za-z0-9_-]*/i).length;
+        if (!refImgByOrder[nth]) refImgByOrder[nth] = r[0].toUpperCase();
+      }
+    }
+    const slots = [];
+    const seen = new Set();
+    const rm = new RegExp(PICTURE_MAP_RE.source, "gi");
+    let m;
+    while ((m = rm.exec(mapping))) {
+      const picture = Number(m[3]);
+      if (!picture || seen.has(picture)) continue;
+      seen.add(picture);
+      const byOrder = refByKey.find((x) => x.order === picture);
+      const mapped = m[2] ? m[2].toUpperCase() : "";
+      slots.push({
+        picture,
+        charName: m[1].trim(),
+        imgId: mapped || (refImgByOrder[picture] || ""),
+        refKey: byOrder ? byOrder.key : (refByKey[slots.length - 1] ? refByKey[slots.length - 1].key : ""),
+      });
+    }
+    if (!slots.length) {
+      refByKey.forEach((x, i) => {
+        const picture = x.order || i + 1;
+        if (seen.has(picture)) return;
+        seen.add(picture);
+        slots.push({ picture, charName: x.name, imgId: refImgByOrder[picture] || "", refKey: x.key });
+      });
+    }
+    // 不挂图的 Subject 也要留占位槽（「= 纯文字定义 / 无参考图」）：序号对齐要完整，
+    // 否则出片确认台少了这一格，用户看不到「这个主体没参考图」。只在映射行已产出槽时补。
+    if (slots.length) {
+      const PLACEHOLDER_RE = /`?\s*<\s*Subject\s*(\d+)\s*>\s*`?\s*[=＝]\s*`?([^=<>；;`]+?)`?\s*[=＝]\s*`?([^；;`]+?)`?\s*(?:[=＝]\s*(?:S\d+|`?[^；;`]+)?)?(?:；|;|$)/gi;
+      let p;
+      const have = new Set(slots.map((s) => s.picture));
+      while ((p = PLACEHOLDER_RE.exec(mapping))) {
+        if (!/纯文字定义|无参考图/.test(p[3])) continue;
+        const idx = slots.length + 1;
+        if (have.has(idx)) continue;
+        have.add(idx);
+        slots.push({ picture: idx, charName: p[2].trim(), imgId: "", refKey: "", placeholder: true });
+      }
+    }
+    slots.sort((a, b) => a.picture - b.picture);
+    return slots;
+  }
+
   function parseAssetPrompts(text) {
     const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
     const items = [];
@@ -553,5 +691,5 @@
     return lines.join("\n") + "\n";
   }
 
-  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, TAGS };
+  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, buildAdoptedManifest, formatAdoptedManifest, pickImgIds, imgTypeOf, parsePictureSlots, TAGS };
 })();

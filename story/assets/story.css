@@ -303,6 +303,12 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .task-mode-chip.is-active { background: var(--primary); border-color: var(--primary); color: #fff; }
 .task-imgrow { margin-top: 10px; gap: 12px; }
 .task-imgrow .task-hint { flex: 1; min-width: 200px; }
+/* 「附带已采用图」开关：与图片行同一条节奏，勾选框走系统控件只统一尺寸/主色 */
+.task-adopt-row { margin-top: 10px; gap: 12px; align-items: center; }
+.task-adopt { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.task-adopt input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+.task-adopt-label { font: 600 12px/1 var(--font-body); color: var(--text); }
+.task-adopt-row .task-hint { flex: 1; min-width: 200px; }
 .task-imgs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
 .task-img-chip {
   position: relative; width: 64px; height: 64px; border-radius: var(--radius-md);

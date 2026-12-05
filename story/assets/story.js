@@ -154,9 +154,10 @@
       // continueMode：卡上加「整篇（覆盖） / 追加·剧本 / 追加·灵感」模式开关。整篇＝读输入文件、覆盖保存；
       // 追加＝读输出文件尾部当前文（输入文件当剧本逐场往后推）、可传图、追加保存。
       // inputs：输入白名单——分镜只吃剧本/原文，绝不列 生图提示词·自己产出的 H3分镜.md。
-      // reference＋refInputs：参考框单列一份白名单（视觉设定.md），续写单元的人物长相逐字抄它、跨镜更稳；
-      // 视觉设定不在输入白名单里，故两框列的文件天然不同（不会再撞成同一个）。
-      { label: "剧本转分镜", input: "剧本.md", inputs: ["剧本.md", "原文.md"], reference: "视觉设定.md", refInputs: ["视觉设定.md"], output: "H3分镜.md", template: "builtin-h3-storyboard", skillGate: true, continueMode: true, continueTemplate: "builtin-h3-continue" },
+      // reference＋refInputs：参考框单列一份白名单（视觉设定.md + 资产生图提示词.md），
+      // 视觉设定给文字定义，生图提示词给 IMG-ID（配「附带已采用图」开关让模型看图写分镜）。
+      // attachAdopted：卡上多一颗「附带已采用图」开关，把 02 确认台的采用图随请求发给视觉模型。
+      { label: "剧本转分镜", input: "剧本.md", inputs: ["剧本.md", "原文.md"], reference: "视觉设定.md", refInputs: ["视觉设定.md", "资产生图提示词.md"], output: "H3分镜.md", template: "builtin-h3-storyboard", skillGate: true, continueMode: true, continueTemplate: "builtin-h3-continue", attachAdopted: true },
     ],
   };
 
@@ -1464,6 +1465,22 @@
       });
     }
 
+    // 「附带已采用图」开关（task.attachAdopted）：把 02 确认台的采用图随请求发给视觉模型，
+    // 分镜按真实图写而不是照视觉设定想象。三档都显示；关闭时退回纯文本口径。
+    let attachAdopted = true;
+    if (task.attachAdopted) {
+      const adoptRow = el("div", "task-row task-adopt-row");
+      const adoptBox = el("label", "task-adopt");
+      const adoptCb = el("input");
+      adoptCb.type = "checkbox";
+      adoptCb.checked = true;
+      adoptBox.append(adoptCb, el("span", "task-adopt-label", "附带已采用图"));
+      adoptRow.appendChild(adoptBox);
+      adoptRow.appendChild(el("span", "task-hint", "把本集 02 确认台已采用的资产图随请求发给文本模型，分镜按真实图写；模型需支持视觉，图上没有的细节才由视觉设定补。"));
+      adoptCb.addEventListener("change", () => { attachAdopted = adoptCb.checked; updateModeNote(); });
+      pane.appendChild(adoptRow);
+    }
+
     const row3 = el("div", "task-row");
     row3.appendChild(el("label", "task-label", "输出上限"));
     const maxTok = el("input", "task-maxtok");
@@ -1671,8 +1688,21 @@
           );
         }
         if (refText.trim()) userParts.push(`【参考：${state.activeEp}/${shared.refSel.value}】\n${refText}`);
+        // 附带已采用图：素材＝本段描述 + 前文 + 输入剧本（决定这集要拍谁）。
+        let adopted = null;
+        if (task.attachAdopted && attachAdopted) {
+          const source = [desc, tailText, contInputText].filter(Boolean).join("\n");
+          try { adopted = await collectAdoptedForBoard(state.activeEp, source); } catch (_) { adopted = null; }
+        }
+        if (adopted && adopted.rows.length) {
+          userParts.push(adopted.manifest);
+          userParts.push(
+            "【附带图与既有照片的用法】附带图按清单序号即 `<Picture 1..N>`：单元「参考图：」行按上面的 IMG-ID 登记顺序与用途；"
+              + "`<Subject N>` 外观以附带图为准，不要按视觉设定重写图上已有的细节。",
+          );
+        }
         if (pickedImages.length) {
-          userParts.push(`【参考图说明】随本消息附带 ${pickedImages.length} 张照片，按构图/站位/光线/服装状态参考写进新单元。`);
+          userParts.push(`【参考图说明】随本消息另附 ${pickedImages.length} 张照片（排在已采用图之后），按构图/站位/光线/服装状态参考写进新单元。`);
         }
         userParts.push(
           "只输出紧接前文之后的新增 H3-UNIT 单元：编号从最后一个已有单元之后顺延、绝不重复前文、"
@@ -1683,7 +1713,8 @@
           user: userParts.join("\n\n"),
           maxTokens,
           model: info.model,
-          images: pickedImages.map((im) => im.dataUrl),
+          images: [...(adopted ? adopted.images : []), ...pickedImages.map((im) => im.dataUrl)],
+          adoptedNote: adopted && adopted.rows.length ? `已附带 ${adopted.rows.length} 张采用图${adopted.dropped ? `（超量略过 ${adopted.dropped} 张）` : ""}` : "",
         };
       }
 
@@ -1742,9 +1773,27 @@
       }
       userParts.push(`【输入：${state.activeEp}/${usedInputName}】\n${inputText}`);
       if (refText.trim()) userParts.push(`【参考：${state.activeEp}/${shared.refSel.value}】\n${refText}`);
+      // 附带已采用图（fresh 档）：素材＝输入正文 + 参考，决定整集要拍谁。
+      let adopted = null;
+      if (task.attachAdopted && attachAdopted) {
+        const source = [inputText, refText, extra.value.trim()].filter(Boolean).join("\n");
+        try { adopted = await collectAdoptedForBoard(state.activeEp, source); } catch (_) { adopted = null; }
+      }
+      if (adopted && adopted.rows.length) {
+        userParts.push(adopted.manifest);
+        userParts.push(
+          "【附带图用法】附带图按清单序号即 `<Picture 1..N>`：每单元「参考图：」行按上面的 IMG-ID 登记顺序与用途；"
+            + "`<Subject N>` 的「主体映射」行写成 `<Subject N>` = 角色名 = `IMG-…` = `<Picture N>`；"
+            + "外观以附带图为准，视觉设定只补图上拍不到的设定（如画外信息、动作意图）。",
+        );
+      }
       userParts.push("请按骨架格式输出完整成稿，只输出成稿正文本身。");
 
-      return { system: tpl.content, user: userParts.join("\n\n"), maxTokens, model: info.model, filteredCount };
+      return {
+        system: tpl.content, user: userParts.join("\n\n"), maxTokens, model: info.model, filteredCount,
+        images: adopted ? adopted.images : [],
+        adoptedNote: adopted && adopted.rows.length ? `已附带 ${adopted.rows.length} 张采用图${adopted.dropped ? `（超量略过 ${adopted.dropped} 张）` : ""}` : "",
+      };
     }
 
     // mode="fresh" 整篇重写替换预览；mode="resume" 以现有预览为前文接着写并追加。
@@ -1762,7 +1811,7 @@
       runBtn.disabled = true;
       contBtn.disabled = true;
       stopBtn.hidden = false;
-      showNote(`正在${mode === "resume" ? "续写" : "生成"}${type ? "「" + type.label + "」" : ""}（${ctx.model || ""}，上限 ${ctx.maxTokens.toLocaleString()} token）${ctx.filteredCount ? `——已过滤禁用 ${ctx.filteredCount} 条，喂 视觉设定-启用.md` : ""}…`, "run");
+      showNote(`正在${mode === "resume" ? "续写" : "生成"}${type ? "「" + type.label + "」" : ""}（${ctx.model || ""}，上限 ${ctx.maxTokens.toLocaleString()} token）${ctx.filteredCount ? `——已过滤禁用 ${ctx.filteredCount} 条，喂 视觉设定-启用.md` : ""}${ctx.adoptedNote ? "——" + ctx.adoptedNote : ""}…`, "run");
       try {
         const result = await GEN.generate({ system: ctx.system, user, maxTokens: ctx.maxTokens, signal: controller.signal, images: ctx.images || [] });
         if (mode === "resume") preview.value = preview.value.trimEnd() + "\n" + result.content;
@@ -3311,6 +3360,81 @@
     return candidates[candidates.length - 1];
   }
 
+  // 「剧本转分镜 · 附带已采用图」：按已知资产 ID 一次性取每个 IMG-ID / 手动卡的最新采用图文件名。
+  // 口径同 latestAdopted（mtime 优先、-N 序号兜底），但只扫一遍目录；**按已知 ID 精确匹配文件名**——
+  // 从文件名反推 ID 会把 `IMG-VAR-CHENCHENG-12.png` 的「-12」当成版本号切掉。
+  async function adoptedMap(epName, ids) {
+    let files = [];
+    try { files = (await FS.listDir(state.token, `剧集/${epName}/${ASSETS_DIR}`)).files.map((f) => f.name); } catch (_) { return {}; }
+    const num = (n) => { const m = /-(\d+)\./.exec(n); return m ? Number(m[1]) : 1; };
+    const owned = [];
+    const reBy = {};
+    (ids || []).forEach((id) => {
+      const re = new RegExp(`^${escapeRegExp(id)}(-\\d+)?\\.(png|jpe?g|webp|gif)$`, "i");
+      reBy[String(id).toUpperCase()] = re;
+      files.forEach((n) => { if (re.test(n) && !owned.includes(n)) owned.push(n); });
+    });
+    const times = {};
+    if (owned.length) {
+      try {
+        for (const f of (await FS.listDirDetail(state.token, `剧集/${epName}/${ASSETS_DIR}`, owned)).files) times[f.name] = f.lastModified || 0;
+      } catch (_) { /* 无时间戳退序号 */ }
+    }
+    const pick = {};
+    Object.keys(reBy).forEach((id) => {
+      const cands = owned.filter((n) => reBy[id].test(n));
+      if (!cands.length) return;
+      cands.sort((a, b) => ((times[a] || 0) - (times[b] || 0)) || (num(a) - num(b)) || a.localeCompare(b));
+      pick[id] = cands[cands.length - 1];
+    });
+    return pick;
+  }
+
+  // 本集「剧本转分镜」要附带的采用图：按素材文本命中筛选 → 压缩 dataURL → 受 3.5MB 总量约束。
+  // 返回 { rows, manifest, images, dropped } 供 buildContext 拼进 user、images 交给 generate。
+  async function collectAdoptedForBoard(epName, sourceText, limit) {
+    let assetItems = [];
+    try { assetItems = RENDER.parseAssetPrompts((await FS.readText(state.token, `剧集/${epName}/资产生图提示词.md`)).text).items; } catch (_) {}
+    let manuals = [];
+    try { manuals = await readManualAssets(epName); } catch (_) {}
+    const pickMap = await adoptedMap(epName, [...assetItems, ...manuals].map((a) => a.id));
+    const rowsOf = (assets, mansList) => RENDER.buildAdoptedManifest(assets, mansList, pickMap);
+    let disabled = new Set();
+    try { disabled = new Set(await readDisabledAssets(epName)); } catch (_) {}
+    const allRows = rowsOf(assetItems, manuals).filter((r) => !disabled.has(r.id));
+    const picked = RENDER.pickImgIds(sourceText, allRows);
+    // 只附命中素材的资产；一个都没命中（素材没点名）时退回全部有图的。
+    const wanted = picked.length ? picked : allRows.filter((r) => r.hasImage).map((r) => r.id);
+    const rows = allRows.filter((r) => r.hasImage && wanted.includes(r.id));
+    // 压缩 + 总量约束：超出时按顺序丢尾（先保角色再保场景/道具：类型排序已由清单顺序给定）。
+    const MAX_IMG = limit || 10;
+    const MAX_TOTAL_B64 = 3.5 * 1024 * 1024;
+    const images = [];
+    const kept = [];
+    let total = 0;
+    for (const row of rows) {
+      if (kept.length >= MAX_IMG) break;
+      let dataUrl = "";
+      try {
+        const file = await FS.readBlob(state.token, `剧集/${epName}/${ASSETS_DIR}/${row.file}`);
+        dataUrl = await GEN.downscaleToDataUrl(file, 1024, 0.8);
+      } catch (_) { dataUrl = ""; }
+      if (!dataUrl) continue;
+      if (total + dataUrl.length > MAX_TOTAL_B64 && kept.length) break;
+      total += dataUrl.length;
+      kept.push(row);
+      images.push(dataUrl);
+    }
+    // 清单与 images 必须一一对应（序号＝挂图顺序）：重排成 kept。
+    return {
+      rows: kept,
+      manifest: RENDER.formatAdoptedManifest(kept, true),
+      dropped: rows.length - kept.length,
+      totalRows: rows.length,
+      images,
+    };
+  }
+
   function escapeRegExp(str) {
     return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
@@ -4738,44 +4862,8 @@
   function normalizeName(value) {
     return String(value || "").replace(/[\s「」『』“”"'·．.（）()【】\[\]:：=<>、\-_／/]/g, "").toLowerCase();
   }
-  // 从「主体映射」抽 Picture 槽 + 角色名，并按「参考图」行的 REF-键/顺序 对齐；映射行缺失时退到 REF 行本身。
-  function parsePictureSlots(unit) {
-    const mapping = String(unit.meta?.["主体映射"] || "");
-    const ref = String(unit.meta?.["参考图"] || "");
-    // 参考图行抽 REF-键：`REF-CHEN-LOOK（图4；顺序：1；…）` → 顺序号存在则按顺序对齐 Picture 槽。
-    const refByKey = [];
-    const rr = /REF-[A-Z0-9一-龥_-]+/gi;
-    let r;
-    while ((r = rr.exec(ref))) {
-      const key = r[0].replace(/-+$/, "").toUpperCase();
-      const win = ref.slice(r.index, r.index + 160);
-      const ord = /顺序[：:]\s*(\d+)/.exec(win);
-      const cn = /《([^》]+)》/.exec(win);
-      refByKey.push({ key, order: ord ? Number(ord[1]) : 0, name: cn ? cn[1].trim() : "" });
-    }
-    const slots = [];
-    const seen = new Set();
-    // 反引号容忍：`` `<Subject 1>` = 陈诚 = `<Picture 1>` `` 与无引号写法都要吃到（早期版本漏吃反引号致整行失配）。
-    const rm = /`?\s*<\s*Subject\s*\d+\s*>\s*`?\s*[=＝]\s*`?([^=<>；;`]+?)`?\s*[=＝]\s*`?<\s*Picture\s*(\d+)\s*>/gi;
-    let m;
-    while ((m = rm.exec(mapping))) {
-      const picture = Number(m[2]);
-      if (!picture || seen.has(picture)) continue;
-      seen.add(picture);
-      const byOrder = refByKey.find((x) => x.order === picture);
-      slots.push({ picture, charName: m[1].trim(), refKey: byOrder ? byOrder.key : (refByKey[slots.length - 1] ? refByKey[slots.length - 1].key : "") });
-    }
-    if (!slots.length) {
-      refByKey.forEach((x, i) => {
-        const picture = x.order || i + 1;
-        if (seen.has(picture)) return;
-        seen.add(picture);
-        slots.push({ picture, charName: x.name, refKey: x.key });
-      });
-    }
-    slots.sort((a, b) => a.picture - b.picture);
-    return slots;
-  }
+  // 主体映射/参考图 → Picture 槽（纯函数在 story-render.js，测试可直接测同一份实现）。
+  const parsePictureSlots = (unit) => RENDER.parsePictureSlots(unit);
   // REF 键里这些段是命名脚手架，不参与与 IMG-ID 的词元匹配。
   const REF_STOP = new Set(["REF", "LAYOUT", "SCENE", "ENV", "BG", "PROP", "LOC", "STATE", "VAR", "CHAR", "LOOK", "VIEW", "SHOT", "IMG"]);
   function nameBigrams(str) {
@@ -4783,7 +4871,12 @@
     for (let i = 0; i + 2 <= str.length; i++) out.add(str.slice(i, i + 2));
     return out;
   }
-  function matchAsset(charName, refKey, assetItems) {
+  function matchAsset(charName, refKey, assetItems, imgId) {
+    // 映射行写了 IMG-ID：精确命中即用（「附带已采用图」新协议的主路径），大小写不敏感。
+    if (imgId) {
+      const exact = assetItems.find((a) => String(a.id).toUpperCase() === String(imgId).toUpperCase());
+      if (exact) return exact;
+    }
     const want = normalizeName(charName);
     // 手动卡=用户明确意图：归一化同名时直接优先（自定义图覆盖同名自动卡；异名槽位不误伤，如「陈诚公寓」≠「陈诚」）。
     const manualExact = want ? assetItems.find((a) => a.isManual && normalizeName(a.name) === want) : null;
@@ -4854,7 +4947,7 @@
     const parsed = parsePictureSlots(unit);
     const out = [];
     for (const p of parsed) {
-      const asset = matchAsset(p.charName, p.refKey, assetItems);
+      const asset = matchAsset(p.charName, p.refKey, assetItems, p.imgId);
       if (!asset) { out.push({ order: out.length + 1, picture: p.picture, charName: p.charName, refId: "", imgId: "", fileName: "", dataUrl: "", blob: null, thumbUrl: "", status: "unmatched" }); continue; }
       out.push(await resolveSlotFile(ep, asset.id, out.length + 1, p.picture, p.charName || asset.name));
     }
