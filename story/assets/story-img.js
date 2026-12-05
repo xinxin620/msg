@@ -1120,7 +1120,11 @@
       if (image) {
         const viewUrl = comfyViewUrl(base, image);
         const blob = await comfyDownload(viewUrl, signal);
-        return { blob, mime: blob.type || "image/png" }; // 已下载成 Blob，resultToBlob 走 {blob} 直传
+        // comfySource：ComfyUI 输出目录里的原文件定位（存盘成功后由 story.js 移交 .trash，防双份）
+        return {
+          blob, mime: blob.type || "image/png",
+          comfySource: { base, name: String(image.filename || ""), subfolder: String(image.subfolder || ""), type: String(image.type || "output") },
+        }; // 已下载成 Blob，resultToBlob 走 {blob} 直传
       }
       if (entry.status?.status_str === "success" && !(outputs.images || []).length) {
         throw new Error("ComfyUI 执行成功但没出图（检查工作流末端是否接了 SaveImage 等输出节点）。");

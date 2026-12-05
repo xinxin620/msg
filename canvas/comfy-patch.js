@@ -4,6 +4,10 @@
   // ComfyUI 设置：作为「模型与接口设置」里的独立侧栏 tab，插在「图片API来源设置」之后。
   // 不修改压缩 bundle；React 切换 tab 会重渲染 body，所以这里用 Observer 持续校正挂载状态。
   const COMFY_KEY = "manshiguang:canvas-comfyui";
+  // 「存后搬走原文件」开关：web-bridge.js 落盘后读同一个键决定是否调 /__comfy_cleanup/。
+  const TAKEOVER_KEY = "manshiguang:canvas-comfy-takeover";
+  const readTakeoverPref = () => { try { return window.localStorage.getItem(TAKEOVER_KEY) !== "0"; } catch (_) { return true; } };
+  const writeTakeoverPref = (on) => { try { window.localStorage.setItem(TAKEOVER_KEY, on ? "1" : "0"); } catch (_) {} };
   const STYLE_ID = "ms-comfy-style";
   const TAB_ID = "ms-comfy-tab-btn";
   const SECTION_ID = "ms-comfy-section";
@@ -470,6 +474,10 @@
           画布运行在浏览器里，ComfyUI 默认只放行同源请求，直接连接会被它拒绝。
           这里通过本机静态服务转发连接；测试时需要 server.py 正在运行。
         </p>
+        <label class="ms-comfy__note" style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" data-ms-comfy-takeover${readTakeoverPref() ? " checked" : ""} />
+          存后搬走原文件（生成图自动入库后，把 ComfyUI 输出目录里的原件移进 .trash，不再存两份）
+        </label>
         <div class="ms-comfy__list">
           ${(comfyState?.profiles || []).map(p => renderComfyCard(p, profileMeta(p.id), p.id === comfyState.activeId)).join("")}
         </div>
@@ -820,6 +828,11 @@
   }
 
   function handleChange(event) {
+    const takeover = event.target;
+    if (takeover?.matches?.("[data-ms-comfy-takeover]")) {
+      writeTakeoverPref(takeover.checked);
+      return;
+    }
     const checkbox = event.target;
     if (!checkbox?.matches?.("[data-ms-comfy-workflow-check]")) return;
     if (!checkbox.closest(`#${SECTION_ID}`)) return;

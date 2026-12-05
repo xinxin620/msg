@@ -1091,6 +1091,42 @@
       `网页版无法访问本地绝对路径“${value}”。请通过画布上传文件，或先选择浏览器素材目录。`,
     );
   }
+  // ComfyUI 生成物「存后搬走」：payload.sourceUrl 是 comfy 的 /view?（bundle 自动入库链的 mediaUrl
+  // 就是这个形态）时，落盘成功后让 server.py 把输出目录原文件移进 .trash（可还原），
+  // 防 画布/images 与 ComfyUI output 双份。失败静默——宁留双份不误伤。
+  function comfySourceFromUrl(sourceUrl) {
+    const raw = typeof sourceUrl === "string" ? sourceUrl : "";
+    if (!raw.includes("/view?")) return null;
+    try {
+      const u = new URL(raw, window.location.origin);
+      const filename = u.searchParams.get("filename") || "";
+      if (!filename) return null;
+      const proxied = u.pathname.includes("/__comfy/");
+      const base = (proxied ? u.searchParams.get("base") : "") || (/^https?:/.test(u.protocol) ? u.origin : "");
+      if (!base) return null;
+      return {
+        base,
+        name: filename,
+        subfolder: u.searchParams.get("subfolder") || "",
+        type: u.searchParams.get("type") || "output",
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function takeOverComfySource(comfy) {
+    if (!comfy) return;
+    try {
+      if (window.localStorage.getItem("manshiguang:canvas-comfy-takeover") === "0") return;
+    } catch (_) {}
+    nativeFetch("/__comfy_cleanup/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ base: comfy.base, files: [comfy] }),
+    }).catch(() => {});
+  }
+
   async function saveMediaAsset(payload = {}) {
     const kind = payload.kind;
     if (kind !== "image" && kind !== "video" && kind !== "audio") {
@@ -1117,6 +1153,7 @@
 
     const target = await resolveAssetTarget(record, kind);
     const finalName = await writeOrReuseFile(target.directory, fileName, blob);
+    takeOverComfySource(comfySourceFromUrl(payload.sourceUrl));
     const file = await (await target.directory.getFileHandle(finalName)).getFile();
     return {
       filePath: await registerMediaPath(target.root, record.token, [

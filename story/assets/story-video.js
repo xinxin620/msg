@@ -568,7 +568,10 @@
         || (outputs.images || []).find((o) => /\.(mp4|webm|mov|mkv|gif)$/i.test(String(o.filename || "")));
       if (video) {
         const blob = await comfyDownload(comfyViewUrl(base, video), signal);
-        return { blob, mime: blob.type || "video/mp4" };
+        return {
+          blob, mime: blob.type || "video/mp4",
+          comfySource: { base, name: String(video.filename || ""), subfolder: String(video.subfolder || ""), type: String(video.type || "output") },
+        };
       }
       if (entry.status?.status_str === "success" && !video) {
         throw new Error("ComfyUI 执行成功但没出视频（检查工作流末端是否接了 SaveVideo / VHS_VideoCombine 等输出节点）。");

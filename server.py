@@ -83,6 +83,24 @@ TEXTAPI_TIMEOUT_SECONDS = 180
 COMFY_MAX_BODY_BYTES = 64 * 1024 * 1024
 COMFY_TIMEOUT_SECONDS = 60
 COMFY_ALLOWED_SCHEMES = {"http", "https"}
+# ComfyUI 生成物「剪切清理」：POST /__comfy_cleanup/，把已落盘到项目/资产目录的原文件
+# 移进 ComfyUI 输出目录的 .trash（与素材管理「删除」同口径，可还原；ComfyUI 无移动 API，
+# 盘上绝对路径只能由本机服务从 /api/assets 的 metadata.file_path 解析后代做）。
+COMFY_CLEANUP_PREFIX = "/__comfy_cleanup/"
+COMFY_CLEANUP_MAX_FILES = 32
+
+
+def comfy_json_get(base: str, path: str, key: str = "") -> dict | list | None:
+    """GET ComfyUI 的 JSON 接口；带 key 时取 `{"<key>": [...]}` 信封里的该字段。失败返回 None。"""
+    try:
+        request = urllib.request.Request(
+            f"{base}{path}", headers={"User-Agent": "manshiguang-comfy-proxy/1.0"}, method="GET"
+        )
+        with urllib.request.urlopen(request, timeout=COMFY_TIMEOUT_SECONDS) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (URLError, TimeoutError, OSError, ValueError, UnicodeDecodeError):
+        return None
+    return payload.get(key) if key and isinstance(payload, dict) else payload
 
 
 def comfy_target(raw: str) -> str | None:
@@ -129,6 +147,52 @@ def is_path_within(child: Path, parent: Path) -> bool:
         return True
     except ValueError:
         return False
+
+
+def comfy_output_roots(base: str) -> list[Path]:
+    """从 /system_stats 的 argv 里解析 --output-directory（本机实例实测带绝对路径）。"""
+    stats = comfy_json_get(base, "/system_stats")
+    argv = (stats or {}).get("system", {}).get("argv") if isinstance(stats, dict) else None
+    roots = []
+    for i, arg in enumerate(argv or []):
+        if str(arg) == "--output-directory" and i + 1 < len(argv):
+            try:
+                p = Path(str(argv[i + 1])).resolve()
+            except OSError:
+                continue
+            if p.is_dir() and p not in roots:
+                roots.append(p)
+    return roots
+
+
+def find_comfy_output_file(base: str, roots: list[Path], parts: list[str]) -> Path | None:
+    """定位输出原文件：先按输出根直拼；不中再查 /api/assets 的 metadata.file_path
+    （老版本/非默认输出目录时 argv 里没有 --output-directory，这条兜底带绝对路径）。"""
+    rel = Path(*parts)
+    for root in roots:
+        candidate = (root / rel).resolve()
+        if candidate.is_file() and is_path_within(candidate, root):
+            return candidate
+    quoted = "/".join(parts).lower()
+    assets = comfy_json_get(
+        base, f"/api/assets?name_contains={quote(parts[-1])}&limit=50", key="assets"
+    )
+    for asset in assets or []:
+        meta = (asset or {}).get("metadata") or {}
+        tags = (asset or {}).get("tags") or []
+        if "output" not in tags or str(meta.get("filename", "")).lower() != parts[-1].lower():
+            continue
+        raw_path = str(meta.get("file_path") or "")
+        loader = str((asset or {}).get("loader_path") or "").replace("\\", "/").lower()
+        if not raw_path or (loader and loader != quoted):
+            continue
+        try:
+            candidate = Path(raw_path).resolve()
+        except OSError:
+            continue
+        if candidate.is_file() and candidate.name.lower() == parts[-1].lower():
+            return candidate
+    return None
 
 
 class ManshiguangHandler(SimpleHTTPRequestHandler):
@@ -438,6 +502,9 @@ class ManshiguangHandler(SimpleHTTPRequestHandler):
         if path == MEDIA_INDEX_PREFIX.rstrip("/") or path.startswith(MEDIA_INDEX_PREFIX):
             self.handle_media_index_post(body)
             return
+        if path == COMFY_CLEANUP_PREFIX.rstrip("/") or path.startswith(COMFY_CLEANUP_PREFIX):
+            self.handle_comfy_cleanup_post(body)
+            return
         if path.startswith(DATA_PREFIX):
             self.handle_data_post(path, body)
             return
@@ -552,6 +619,69 @@ class ManshiguangHandler(SimpleHTTPRequestHandler):
             except OSError:
                 pass
             self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(exc)})
+
+    def handle_comfy_cleanup_post(self, body: bytes):
+        """POST /__comfy_cleanup/ {base, files:[{name,subfolder,type}]}：
+        把已入库到项目/资产目录的 ComfyUI 原文件移进其输出目录的 .trash（可还原）。
+        只动 type=output；单文件失败不影响其余；找不到路径就跳过（宁留双份不误删）。
+        """
+        if not self.is_loopback_client():
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "仅允许本机访问"})
+            return
+        try:
+            data = json.loads(body.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "无效 JSON"})
+            return
+        base = comfy_target(data.get("base") or "")
+        files = data.get("files")
+        if not base:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "ComfyUI 地址无效"})
+            return
+        # 只做本机 ComfyUI：远端实例返回的 file_path 指向对方磁盘，动不得
+        if urlparse(base).hostname.lower() not in LOOPBACK_HOSTS:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "仅支持本机 ComfyUI 的清理"})
+            return
+        if not isinstance(files, list) or not files or len(files) > COMFY_CLEANUP_MAX_FILES:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "files 参数无效"})
+            return
+        roots = comfy_output_roots(base)
+        moved = []
+        skipped = []
+        for item in files:
+            name = str((item or {}).get("name") or "").strip()
+            subfolder = str((item or {}).get("subfolder") or "").strip()
+            media_type = str((item or {}).get("type") or "output").strip()
+            parts = [p for p in (subfolder.replace("\\", "/") + "/" + name).split("/") if p not in ("", ".")]
+            if (
+                media_type != "output"
+                or not name
+                or ".." in parts
+                or any(chr(0) in p or any(c in p for c in ':*?"<>|') for p in parts)
+            ):
+                skipped.append({"name": name or "(空)", "reason": "参数非法（只清理 output 文件）"})
+                continue
+            source = find_comfy_output_file(base, roots, parts)
+            if source is None:
+                skipped.append({"name": name, "reason": "未找到原文件"})
+                continue
+            # 落 .trash 的根：优先登记的输出根；兜底路径在根外时以文件所在目录为根
+            root = next((r for r in roots if is_path_within(source, r)), source.parent)
+            trash_dir = root / ".trash"
+            rel = source.relative_to(root)
+            try:
+                (trash_dir / rel.parent).mkdir(parents=True, exist_ok=True)
+                stamp = int(source.stat().st_mtime)
+                final = trash_dir / rel.parent / f"{stamp}-{rel.name}"
+                counter = 0
+                while final.exists():
+                    counter += 1
+                    final = trash_dir / rel.parent / f"{stamp}-{counter}-{rel.name}"
+                shutil.move(str(source), str(final))
+                moved.append({"name": name, "to": str(final)})
+            except OSError as exc:
+                skipped.append({"name": name, "reason": str(exc)})
+        self.send_json(HTTPStatus.OK, {"ok": True, "moved": len(moved), "details": moved, "skipped": skipped})
 
     def handle_comfy_proxy(self, request_path: str, method: str):
         """转发 ComfyUI 请求。
