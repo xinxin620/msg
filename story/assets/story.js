@@ -1707,6 +1707,10 @@
               + "`<Subject N>` 外观以附带图为准，不要按视觉设定重写图上已有的细节。",
           );
         }
+        if (task.injectVoice) {
+          const vb = await voiceBindingBlock(state.activeEp, (adopted && adopted.rows || []).map((r) => r.id));
+          if (vb) userParts.push(vb);
+        }
         if (pickedImages.length) {
           userParts.push(`【参考图说明】随本消息另附 ${pickedImages.length} 张照片（排在已采用图之后），按构图/站位/光线/服装状态参考写进新单元；若补充要求显式指定某张图作某资产的身份图（如「图1＝陈诚，外观以此为准」），以补充要求为准。`);
         }
@@ -1795,6 +1799,10 @@
             + "`<Subject N>` 的「主体映射」行写成 `<Subject N>` = 角色名 = `IMG-…` = `<Picture N>`；"
             + "外观以附带图为准，视觉设定只补图上拍不到的设定（如画外信息、动作意图）。",
         );
+      }
+      if (task.injectVoice) {
+        const vb = await voiceBindingBlock(state.activeEp, (adopted && adopted.rows || []).map((r) => r.id));
+        if (vb) userParts.push(vb);
       }
       if (pickedImages.length) {
         userParts.push(
@@ -3722,6 +3730,30 @@
       if (audioFile || voiceId) out[id] = { audioFile, voiceId };
     }
     return out;
+  }
+
+  // 生成 H3 分镜时把绑定表喂给模型，<Audio N> 才写得确定（不喂的话模型只见过图没见过
+  // 绑定，给不给 Audio 全凭猜——这正是「传了音频但正文没 Audio 行」的根因）。
+  // candidateIds 取已采用清单 IMG-ID；sidecar 里多出来的也一并列（新单元可能引用清单外资产）。
+  async function voiceBindingBlock(epName, candidateIds) {
+    try {
+      const raw = await readVoiceBinds(epName);
+      const ids = [...new Set((candidateIds || []).concat(Object.keys(raw)).map((x) => String(x).toUpperCase()))];
+      const map = await voiceBindsMap(epName, ids);
+      const rows = ids.filter((id) => map[id] && map[id].audioFile)
+        .map((id) => "- " + id + "：音频文件 " + map[id].audioFile);
+      if (!rows.length) return "";
+      return "【本集已绑参考音色】（创作者在资产确认台为下列 IMG-ID 上传了参考音色音频）\n"
+        + rows.join("\n")
+        + "\n写单元时：「主体映射」行把 <Subject N> 绑到的 IMG-ID 若在上表，必须在该主体定义行的下一行写"
+        + " `<Audio k> is the voice-timbre reference for <Subject N> (Sx), male/female voice, follow its tone and speaking rhythm.`"
+        + "（性别听不出就省略 male/female voice），并在 retention_analysis 补"
+        + " `<Audio k> (Sx): reference - follow vocal timbre and pace, do not copy the original audio recording.`。"
+        + "每单元最多 3 段 Audio（H3 上限），编号各自从 1 起；有 <Audio> 的主体不再写内联 always uses one fixed voice；"
+        + "入画但不说话、绑了音频的角色照样写 Audio 并保留 stays silent；上表没有的 IMG-ID 一律不凭空加 <Audio>。";
+    } catch (_) {
+      return "";
+    }
   }
 
   async function renderConfirm(host, text) {
