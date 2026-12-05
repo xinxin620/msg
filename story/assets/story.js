@@ -1674,8 +1674,13 @@
           toast("本段描述 + 前文 + 输入文件过长：精简本段描述或换更短的输入", true); return null;
         }
         let refText = "";
+        let refRemoved = 0;
         if (shared.refSel && shared.refSel.value && shared.refSel.value !== shared.inputSel.value) {
-          try { refText = (await FS.readText(state.token, `剧集/${state.activeEp}/${shared.refSel.value}`)).text; } catch (_) { refText = ""; }
+          try {
+            const raw = (await FS.readText(state.token, `剧集/${state.activeEp}/${shared.refSel.value}`)).text;
+            const fr = await filterRefByDisabled(state.activeEp, shared.refSel.value, raw);
+            refText = fr.text; refRemoved = fr.removed;
+          } catch (_) { refText = ""; }
         }
         const userParts = [];
         if (desc) userParts.push("【本段剧情/画面描述】\n" + desc);
@@ -1712,7 +1717,7 @@
           system: tpl.content,
           user: userParts.join("\n\n"),
           maxTokens,
-          model: info.model,
+          model: info.model, refRemoved,
           images: [...(adopted ? adopted.images : []), ...pickedImages.map((im) => im.dataUrl)],
           adoptedNote: adopted && adopted.rows.length ? `已附带 ${adopted.rows.length} 张采用图${adopted.dropped ? `（超量略过 ${adopted.dropped} 张）` : ""}` : "",
         };
@@ -1750,9 +1755,12 @@
         return null;
       }
       let refText = "";
+      let refRemoved = 0;
       if (shared.refSel && shared.refSel.value && shared.refSel.value !== shared.inputSel.value) {
         try {
-          refText = (await FS.readText(state.token, `剧集/${state.activeEp}/${shared.refSel.value}`)).text;
+          const raw = (await FS.readText(state.token, `剧集/${state.activeEp}/${shared.refSel.value}`)).text;
+          const fr = await filterRefByDisabled(state.activeEp, shared.refSel.value, raw);
+          refText = fr.text; refRemoved = fr.removed;
         } catch (_) { refText = ""; }
       }
 
@@ -1796,7 +1804,7 @@
       userParts.push("请按骨架格式输出完整成稿，只输出成稿正文本身。");
 
       return {
-        system: tpl.content, user: userParts.join("\n\n"), maxTokens, model: info.model, filteredCount,
+        system: tpl.content, user: userParts.join("\n\n"), maxTokens, model: info.model, filteredCount, refRemoved,
         images: [...(adopted ? adopted.images : []), ...pickedImages.map((im) => im.dataUrl)],
         adoptedNote: adopted && adopted.rows.length ? `已附带 ${adopted.rows.length} 张采用图${adopted.dropped ? `（超量略过 ${adopted.dropped} 张）` : ""}` : "",
       };
@@ -1817,7 +1825,7 @@
       runBtn.disabled = true;
       contBtn.disabled = true;
       stopBtn.hidden = false;
-      showNote(`正在${mode === "resume" ? "续写" : "生成"}${type ? "「" + type.label + "」" : ""}（${ctx.model || ""}，上限 ${ctx.maxTokens.toLocaleString()} token）${ctx.filteredCount ? `——已过滤禁用 ${ctx.filteredCount} 条，喂 视觉设定-启用.md` : ""}${ctx.adoptedNote ? "——" + ctx.adoptedNote : ""}…`, "run");
+      showNote(`正在${mode === "resume" ? "续写" : "生成"}${type ? "「" + type.label + "」" : ""}（${ctx.model || ""}，上限 ${ctx.maxTokens.toLocaleString()} token）${ctx.filteredCount ? `——已过滤禁用 ${ctx.filteredCount} 条，喂 视觉设定-启用.md` : ""}${ctx.refRemoved ? `——参考已过滤禁用 ${ctx.refRemoved} 条` : ""}${ctx.adoptedNote ? "——" + ctx.adoptedNote : ""}…`, "run");
       try {
         const result = await GEN.generate({ system: ctx.system, user, maxTokens: ctx.maxTokens, signal: controller.signal, images: ctx.images || [] });
         if (mode === "resume") preview.value = preview.value.trimEnd() + "\n" + result.content;
@@ -3394,6 +3402,22 @@
       pick[id] = cands[cands.length - 1];
     });
     return pick;
+  }
+
+  // 03 分镜「参考」正文按禁用集过滤：视觉设定.md 切非 IMG- 视觉条目、资产生图提示词.md 切 IMG- 条目，
+  // 其余文件原样。禁用＝用户明确不要这个资产，作参考喂进去会重新诱导模型写它（与「附带已采用图」排除禁用同口径）。
+  // 返回 { text, removed }；读禁用集失败退原文。
+  async function filterRefByDisabled(epName, refName, refText) {
+    if (!refText || (refName !== "视觉设定.md" && refName !== "资产生图提示词.md")) return { text: refText, removed: 0 };
+    let disabled;
+    try { disabled = await readDisabledAssets(epName); } catch (_) { return { text: refText, removed: 0 }; }
+    if (!disabled.size) return { text: refText, removed: 0 };
+    if (refName === "视觉设定.md") {
+      const ids = new Set([...disabled].filter((id) => !/^IMG-/.test(id)));
+      return ids.size ? RENDER.filterVisualDisabled(refText, ids) : { text: refText, removed: 0 };
+    }
+    const ids = new Set([...disabled].filter((id) => /^IMG-/.test(id)).map((id) => id.toUpperCase()));
+    return ids.size ? RENDER.filterPromptDisabled(refText, ids) : { text: refText, removed: 0 };
   }
 
   // 本集「剧本转分镜」要附带的采用图：按素材文本命中筛选 → 压缩 dataURL → 受总量约束。

@@ -378,6 +378,32 @@
     return { text: out.join("\n"), removed };
   }
 
+  // 切除 资产生图提示词.md 里被禁的 `## IMG-…` 条目块（+ 含该 ID 的总表行），其余逐字保留。
+  // 块结束认 `^#{1,2}\s`（# 分节标题 / ## 下一条 IMG），`### 可复制提示词` 在块内不算结束。
+  // disabledSet 只含 IMG- 前缀 ID（视觉 ID 由调用方挡在外面，与本文件条目对不上）。
+  function filterPromptDisabled(text, disabledSet) {
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const isBlockEnd = (t) => /^#{1,2}\s/.test(t);
+    const up = new Set([...(disabledSet || [])].map((id) => String(id).toUpperCase()));
+    const out = [];
+    let removed = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      const m = PROMPT_ITEM_RE.exec(t); // ## IMG-<…> · 名
+      if (m && up.has(m[1].toUpperCase())) {
+        let j = i + 1;
+        while (j < lines.length && !isBlockEnd(lines[j].trim())) j++;
+        removed += 1;
+        i = j - 1;
+        continue;
+      }
+      const row = /^\|\s*(IMG-[A-Z0-9-]+)\s*\|/i.exec(t); // 总表首格＝IMG-ID
+      if (row && up.has(row[1].toUpperCase())) continue;
+      out.push(lines[i]);
+    }
+    return { text: out.join("\n"), removed };
+  }
+
   // 把某视觉条目（### 或 #### 标题行）的正文区整段换成 newBody（普通 markdown 行，无 `> ` 前缀）。
   // 正文区＝标题行之后到下一个任意级别标题行（^#{1,4}\s）或 EOF；标题行本身不动（改名走 renameItemName）。
   // 找不到条目抛中文。调用方传「最新读到的 text」，避免旧行号错位。
@@ -691,5 +717,5 @@
     return lines.join("\n") + "\n";
   }
 
-  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, buildAdoptedManifest, formatAdoptedManifest, pickImgIds, imgTypeOf, parsePictureSlots, TAGS };
+  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, filterPromptDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, buildAdoptedManifest, formatAdoptedManifest, pickImgIds, imgTypeOf, parsePictureSlots, TAGS };
 })();
