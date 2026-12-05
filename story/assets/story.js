@@ -1907,6 +1907,7 @@
       const first = views.find((v) => currentEpisode().files.has(v.name));
       state.activeView = (first || views[0]).name;
     }
+    const host = el("div", "view-host");
     if (views.length > 1) {
       const tabs = el("div", "view-tabs");
       views.forEach((v) => {
@@ -1917,14 +1918,17 @@
         tab.dataset.viewName = v.name;
         tab.innerHTML = escapeHtml(v.label) + (exists ? "" : ' <span class="missing">· 缺</span>');
         tab.addEventListener("click", () => {
+          // 只切查看区：旧版这里走 renderDesk() 重建整面板，会把上方正在生成的卡
+          // 一起重建成空白（生成结果写进已脱离文档的旧 DOM）。文件集合没变，无需重建。
+          if (v.name === state.activeView) return;
           state.activeView = v.name;
-          renderDesk();
+          tabs.querySelectorAll(".file-tab").forEach((t) => t.classList.toggle("is-active", t === tab));
+          loadView(host);
         });
         tabs.appendChild(tab);
       });
       wrap.appendChild(tabs);
     }
-    const host = el("div", "view-host");
     wrap.appendChild(host);
     loadView(host);
     return wrap;
