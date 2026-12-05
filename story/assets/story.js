@@ -1387,6 +1387,7 @@
     let modeRow = null;
     let imgRow = null;
     let imgHost = null;
+    const totalB64 = () => pickedImages.reduce((sum, im) => sum + im.dataUrl.length, 0);
     if (task.continueMode) {
       modeRow = el("div", "task-row task-mode-row");
       const modeHint = el("span", "task-hint", "模式");
@@ -1420,7 +1421,6 @@
       imgHost = el("div", "task-imgs");
       pane.appendChild(imgHost);
 
-      const totalB64 = () => pickedImages.reduce((sum, im) => sum + im.dataUrl.length, 0);
       function removeChip(im) {
         pickedImages.splice(pickedImages.indexOf(im), 1);
         URL.revokeObjectURL(im.previewUrl);
@@ -1595,8 +1595,7 @@
           ? "本段输入（可选）：接下来发生什么——谁、在哪、做什么、说到哪句；接戏口径/时长也写这里。留空则纯按输入剧本/图片续写。"
           : EXTRA_PH;
       extra.rows = isAppend ? 5 : 2;
-      imgRow.hidden = !isAppend;
-      imgHost.hidden = !isAppend;
+      // 传图三档都可用（整篇也吃参考图：客户给的构图/站位照要能一起喂）。
       saveBtn.textContent = isAppend ? "追加到分镜" : "保存到本集";
       preview.placeholder = isAppend
         ? "这里只放新增的 H3-UNIT 单元（可直接编辑）——确认后点「追加到分镜」接到 H3分镜.md 末尾，旧单元不动。撞号会提示。"
@@ -1689,10 +1688,11 @@
         }
         if (refText.trim()) userParts.push(`【参考：${state.activeEp}/${shared.refSel.value}】\n${refText}`);
         // 附带已采用图：素材＝本段描述 + 前文 + 输入剧本（决定这集要拍谁）。
+        // 手动照片已占的字节先扣掉——两路共用同一份请求体预算（代理 4MiB）。
         let adopted = null;
         if (task.attachAdopted && attachAdopted) {
           const source = [desc, tailText, contInputText].filter(Boolean).join("\n");
-          try { adopted = await collectAdoptedForBoard(state.activeEp, source); } catch (_) { adopted = null; }
+          try { adopted = await collectAdoptedForBoard(state.activeEp, source, null, MAX_TOTAL_B64 - totalB64()); } catch (_) { adopted = null; }
         }
         if (adopted && adopted.rows.length) {
           userParts.push(adopted.manifest);
@@ -1773,11 +1773,11 @@
       }
       userParts.push(`【输入：${state.activeEp}/${usedInputName}】\n${inputText}`);
       if (refText.trim()) userParts.push(`【参考：${state.activeEp}/${shared.refSel.value}】\n${refText}`);
-      // 附带已采用图（fresh 档）：素材＝输入正文 + 参考，决定整集要拍谁。
+      // 附带已采用图（fresh 档）：素材＝输入正文 + 参考，决定整集要拍谁。手动照片先扣额度。
       let adopted = null;
       if (task.attachAdopted && attachAdopted) {
         const source = [inputText, refText, extra.value.trim()].filter(Boolean).join("\n");
-        try { adopted = await collectAdoptedForBoard(state.activeEp, source); } catch (_) { adopted = null; }
+        try { adopted = await collectAdoptedForBoard(state.activeEp, source, null, MAX_TOTAL_B64 - totalB64()); } catch (_) { adopted = null; }
       }
       if (adopted && adopted.rows.length) {
         userParts.push(adopted.manifest);
@@ -1787,11 +1787,17 @@
             + "外观以附带图为准，视觉设定只补图上拍不到的设定（如画外信息、动作意图）。",
         );
       }
+      if (pickedImages.length) {
+        userParts.push(
+          `【参考图说明】随本消息另附 ${pickedImages.length} 张照片（排在已采用图之后，不占清单序号）：`
+            + "按构图/站位/光线/服装状态参考写进对应单元，不当成某个资产的身份图、不写进主体映射的 IMG-ID 绑定。",
+        );
+      }
       userParts.push("请按骨架格式输出完整成稿，只输出成稿正文本身。");
 
       return {
         system: tpl.content, user: userParts.join("\n\n"), maxTokens, model: info.model, filteredCount,
-        images: adopted ? adopted.images : [],
+        images: [...(adopted ? adopted.images : []), ...pickedImages.map((im) => im.dataUrl)],
         adoptedNote: adopted && adopted.rows.length ? `已附带 ${adopted.rows.length} 张采用图${adopted.dropped ? `（超量略过 ${adopted.dropped} 张）` : ""}` : "",
       };
     }
@@ -3390,9 +3396,11 @@
     return pick;
   }
 
-  // 本集「剧本转分镜」要附带的采用图：按素材文本命中筛选 → 压缩 dataURL → 受 3.5MB 总量约束。
-  // 返回 { rows, manifest, images, dropped } 供 buildContext 拼进 user、images 交给 generate。
-  async function collectAdoptedForBoard(epName, sourceText, limit) {
+  // 本集「剧本转分镜」要附带的采用图：按素材文本命中筛选 → 压缩 dataURL → 受总量约束。
+  // budgetB64：留给采用图的字节额度——手动传的照片（pickedImages）走同一份请求体预算，
+  // 生成前按「3.5MB − 手动照片已占」把额度传进来，否则两路各自 3.5MB 会顶破代理 4MiB 上限。
+  // 返回 { rows, manifest, images, dropped, totalRows } 供 buildContext 拼进 user、images 交给 generate。
+  async function collectAdoptedForBoard(epName, sourceText, limit, budgetB64) {
     let assetItems = [];
     try { assetItems = RENDER.parseAssetPrompts((await FS.readText(state.token, `剧集/${epName}/资产生图提示词.md`)).text).items; } catch (_) {}
     let manuals = [];
@@ -3408,7 +3416,12 @@
     const rows = allRows.filter((r) => r.hasImage && wanted.includes(r.id));
     // 压缩 + 总量约束：超出时按顺序丢尾（先保角色再保场景/道具：类型排序已由清单顺序给定）。
     const MAX_IMG = limit || 10;
-    const MAX_TOTAL_B64 = 3.5 * 1024 * 1024;
+    // budgetB64 传进来时＝采用图可用额度（手动照片已占后剩余）；夹到 [0, 3.5MB]。
+    // 未传（undefined）＝整份 3.5MB。≤0 时下面循环仍保「至少一张」（首图不看预算），
+    // 但手动照片自身封顶 3.5MB + 一张采用图 ≈300KB 仍 <4MiB，不会 413。
+    const MAX_TOTAL_B64 = typeof budgetB64 === "number"
+      ? Math.min(3.5 * 1024 * 1024, Math.max(0, budgetB64))
+      : 3.5 * 1024 * 1024;
     const images = [];
     const kept = [];
     let total = 0;

@@ -303,7 +303,8 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .task-mode-chip.is-active { background: var(--primary); border-color: var(--primary); color: #fff; }
 .task-imgrow { margin-top: 10px; gap: 12px; }
 .task-imgrow .task-hint { flex: 1; min-width: 200px; }
-/* 传图行只在追加档出现：display:flex 会压过 UA 的 [hidden]，必须显式补回（同 .task-pane[hidden]）。 */
+/* 传图行三档都显示（用户口径：整篇/追加/灵感都要能加参考图）。[hidden] 规则保留兜底：
+   display:flex 会压过 UA 的 [hidden]，任何靠 hidden 收放的行都得显式补回（同 .task-pane[hidden]）。 */
 .task-imgrow[hidden], .task-imgs[hidden] { display: none; }
 /* 「附带已采用图」开关：与图片行同一条节奏，勾选框走系统控件只统一尺寸/主色 */
 .task-adopt-row { margin-top: 10px; gap: 12px; align-items: center; }
