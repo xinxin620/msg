@@ -3432,7 +3432,7 @@
     return ids.size ? RENDER.filterPromptDisabled(refText, ids) : { text: refText, removed: 0 };
   }
 
-  // 本集「剧本转分镜」要附带的采用图：按素材文本命中筛选 → 压缩 dataURL → 受总量约束。
+  // 本集「剧本转分镜」要附带的采用图：有图且未禁用的一律附（命中的排前）→ 压缩 dataURL → 受总量约束。
   // budgetB64：留给采用图的字节额度——手动传的照片（pickedImages）走同一份请求体预算，
   // 生成前按「3.5MB − 手动照片已占」把额度传进来，否则两路各自 3.5MB 会顶破代理 4MiB 上限。
   // 返回 { rows, manifest, images, dropped, totalRows } 供 buildContext 拼进 user、images 交给 generate。
@@ -3447,9 +3447,11 @@
     try { disabled = new Set(await readDisabledAssets(epName)); } catch (_) {}
     const allRows = rowsOf(assetItems, manuals).filter((r) => !disabled.has(r.id));
     const picked = RENDER.pickImgIds(sourceText, allRows);
-    // 只附命中素材的资产；一个都没命中（素材没点名）时退回全部有图的。
-    const wanted = picked.length ? picked : allRows.filter((r) => r.hasImage).map((r) => r.id);
-    const rows = allRows.filter((r) => r.hasImage && wanted.includes(r.id));
+    // 命中素材的排前，其余「有图且未禁用」的一律补齐——不再只附命中的（卡名是拼接词时
+    // 「陈诚公寓过道」这类永远匹配不上剧本用词，会漏图）。额度不够时先丢没点名的。
+    const withImg = allRows.filter((r) => r.hasImage);
+    const hit = new Set(picked.map((x) => String(x).toUpperCase()));
+    const rows = [...withImg.filter((r) => hit.has(r.id)), ...withImg.filter((r) => !hit.has(r.id))];
     // 压缩 + 总量约束：超出时按顺序丢尾（先保角色再保场景/道具：类型排序已由清单顺序给定）。
     const MAX_IMG = limit || 10;
     // budgetB64 传进来时＝采用图可用额度（手动照片已占后剩余）；夹到 [0, 3.5MB]。
