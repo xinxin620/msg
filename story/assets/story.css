@@ -547,8 +547,9 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .asset-item { padding: 7px 0; border-top: 1px dashed var(--border); }
 .asset-item .ai-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .asset-item.is-expandable .ai-head { cursor: pointer; }
-.asset-item .ai-head .pi-toggle { margin-left: auto; }
-.asset-item .ai-head .scene-caret { color: var(--muted-deep); transition: transform 160ms ease; }
+/* 右侧按钮组（caret→禁用→编辑→删除）整体靠右：有 caret 从 caret 起，无 caret 从禁用起。 */
+.asset-item .ai-head .scene-caret { margin-left: auto; color: var(--muted-deep); transition: transform 160ms ease; }
+.asset-item .ai-head:not(:has(.scene-caret)) .pi-toggle { margin-left: auto; }
 .asset-item.is-expanded .ai-head .scene-caret { transform: rotate(-90deg); }
 .asset-item .ai-body { display: none; margin: 8px 0 2px; padding: 10px 12px; border-radius: 8px; background: var(--surface-raised); }
 .asset-item.is-expanded .ai-body { display: block; }
@@ -572,15 +573,15 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .prompt-item.is-expanded .pi-body { display: block; }
 .prompt-item.is-expanded .pi-head .scene-caret { transform: rotate(-90deg); }
 .prompt-item.is-missing .pi-count { color: var(--danger); font-weight: 600; }
-/* 行尾操作按钮（编辑/删除）：小描边按钮 */
-.prompt-item .pi-act {
+/* 行尾操作按钮（编辑/删除/禁用）：小描边胶囊，生图提示词与视觉设定两个 tab 共用 */
+.asset-item .pi-act, .prompt-item .pi-act {
   flex: 0 0 auto; padding: 3px 10px; font-size: 11px; font-weight: 600;
   border: 1px solid var(--border); border-radius: 999px;
   background: var(--surface); color: var(--muted);
 }
-.prompt-item .pi-act:hover { border-color: var(--primary); color: var(--primary); }
-.prompt-item .pi-act:disabled { opacity: 0.5; cursor: default; }
-.prompt-item .pi-del:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+.asset-item .pi-act:hover, .prompt-item .pi-act:hover { border-color: var(--primary); color: var(--primary); }
+.asset-item .pi-act:disabled, .prompt-item .pi-act:disabled { opacity: 0.5; cursor: default; }
+.asset-item .pi-del:hover, .prompt-item .pi-del:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
 /* 条目改名：名字旁小按钮 → 行内输入框（两个资产 tab 共用） */
 .ai-name-cell { display: inline-flex; align-items: baseline; gap: 6px; }
 .ai-name-cell .ai-rename {
@@ -596,10 +597,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .ai-name-edit .ai-name-input:focus { outline: none; border-color: var(--secondary); }
 .ai-name-edit .btn-primary, .ai-name-edit .btn-ghost { padding: 3px 11px; font-size: 11px; border-radius: 8px; }
 .ai-name-edit .btn-primary:disabled { opacity: 0.5; cursor: default; }
-/* 启用/禁用切换：.pi-act 胶囊只作用 prompt-item，视觉设定行（.asset-item）另补一套同款。 */
-.asset-item .pi-toggle { flex: 0 0 auto; padding: 3px 10px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); }
-.asset-item .pi-toggle:hover { border-color: var(--primary); color: var(--primary); }
-.asset-item .pi-toggle:disabled { opacity: 0.5; cursor: default; }
+/* 启用/禁用切换：禁用态红字（基础胶囊样式走通用 .pi-act）。 */
 .pi-toggle.is-off { color: var(--danger); border-color: #f0c4c0; }
 .pi-toggle.is-off:hover { border-color: var(--danger); color: var(--danger); background: rgba(229, 77, 66, 0.06); }
 /* 禁用条目整行置灰（同确认台 is-unchecked 口径，但确认台已过滤不显这些）。 */

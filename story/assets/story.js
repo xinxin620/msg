@@ -2419,14 +2419,82 @@
           item.looks.forEach((l) => looks.appendChild(el("i", "", escapeHtml(l.name || l.id))));
           head.appendChild(looks);
         }
-        head.appendChild(assetToggleBtn(ep.name, item, disabled, reload, "visual"));
         if (hasBody) head.appendChild(el("span", "scene-caret", '<svg class="icon"><use href="#s-icon-script"></use></svg>'));
+        head.appendChild(assetToggleBtn(ep.name, item, disabled, reload, "visual"));
+        const editBtn = el("button", "pi-act pi-edit", "编辑");
+        editBtn.type = "button";
+        editBtn.title = "改这条视觉设定的正文（保存写回 视觉设定.md，标题行与总表不动）";
+        const delBtn = el("button", "pi-act pi-del", "删除");
+        delBtn.type = "button";
+        delBtn.title = "从 视觉设定.md 删掉这一条（含正文与总表行）；不影响已生成的提示词条目和图片，不可恢复";
+        head.appendChild(editBtn);
+        head.appendChild(delBtn);
         row.appendChild(head);
-        if (hasBody) {
-          row.appendChild(el("div", "ai-body file-raw", escapeHtml(item.bodyLines.join("\n"))));
-          head.addEventListener("click", () => row.classList.toggle("is-expanded"));
-        }
-        card.appendChild(row);
+        const bodyEl = el("div", "ai-body file-raw");
+        bodyEl.textContent = hasBody ? item.bodyLines.join("\n") : "";
+        row.appendChild(bodyEl);
+        if (hasBody) head.addEventListener("click", () => row.classList.toggle("is-expanded"));
+
+        editBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          if (bodyEl.querySelector(".pi-editor")) return;
+          row.classList.add("is-expanded");
+          bodyEl.classList.remove("file-raw");
+          bodyEl.replaceChildren();
+          const ta = document.createElement("textarea");
+          ta.className = "pi-textarea";
+          ta.rows = Math.min(24, Math.max(6, item.bodyLines.length + 2));
+          ta.value = item.bodyLines.join("\n");
+          ta.placeholder = "设定正文（一行一条，如「- 身份锚点：…」），保存写回本条目区";
+          const bar = el("div", "pi-editor-bar");
+          const saveBtn = el("button", "btn-primary pi-save", "保存");
+          saveBtn.type = "button";
+          const cancelBtn = el("button", "btn-ghost pi-cancel", "取消");
+          cancelBtn.type = "button";
+          bar.append(saveBtn, cancelBtn);
+          const editor = el("div", "pi-editor");
+          editor.append(ta, bar);
+          bodyEl.appendChild(editor);
+          ta.focus();
+          const restore = () => {
+            bodyEl.classList.add("file-raw");
+            bodyEl.replaceChildren();
+            bodyEl.textContent = item.bodyLines.join("\n");
+          };
+          cancelBtn.addEventListener("click", restore);
+          saveBtn.addEventListener("click", async () => {
+            saveBtn.disabled = true;
+            try {
+              const fresh = await FS.readText(state.token, `剧集/${ep.name}/视觉设定.md`);
+              await FS.writeText(state.token, `剧集/${ep.name}/视觉设定.md`, RENDER.replaceVisualBody(fresh.text, item.id, ta.value));
+              toast(`已保存 ${item.id} 的设定正文`);
+              loadView(content);
+            } catch (error) {
+              toast("保存失败：" + (error?.message || error), true);
+              saveBtn.disabled = false;
+            }
+          });
+        });
+
+        delBtn.addEventListener("click", async (event) => {
+          event.stopPropagation();
+          if (!window.confirm(
+            `删除视觉条目 ${item.id}？\n将从 视觉设定.md 移除这一整段（含「资产出项总表」对应行）。`
+            + "不影响 资产生图提示词.md 已生成的条目和图片。磁盘真删、不可恢复。",
+          )) return;
+          delBtn.disabled = true;
+          try {
+            const fresh = await FS.readText(state.token, `剧集/${ep.name}/视觉设定.md`);
+            const res = RENDER.filterVisualDisabled(fresh.text, new Set([item.id]));
+            if (!res.removed) { toast(`没找到条目 ${item.id}（文件可能已被改动），未删除`); delBtn.disabled = false; return; }
+            await FS.writeText(state.token, `剧集/${ep.name}/视觉设定.md`, res.text);
+            toast(`已删除视觉条目 ${item.id}`);
+            loadView(content);
+          } catch (error) {
+            toast("删除失败：" + (error?.message || error), true);
+            delBtn.disabled = false;
+          }
+        });
       });
       content.appendChild(card);
     });

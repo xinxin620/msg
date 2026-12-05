@@ -77,6 +77,7 @@
   - **视觉设定禁用 → 只作用于「生图提示词文本生成」**：`GEN_TASKS.assets[1]` 带 `filterVisualDisabled:true`；`buildContext` 读输入后，当输入确为 `视觉设定.md` 时取禁用集里**非 `IMG-` 前缀**的 ID，调 `RENDER.filterVisualDisabled(text, set)` 切除被禁条目块（`###/####` 块到下一个 `^#{1,3}` 为止，禁父 `### CHAR` 连带其下 `#### LOOK` 变体）+「资产出项总表」同 ID 行，**生成时现写 `剧集/<EP>/视觉设定-启用.md` 直接喂 AI**（落盘失败不拦生成，内容仍喂内存过滤版），状态行显「已过滤禁用 N 条 → 视觉设定-启用.md」；`resume`（补全截断）复用同一 `ctx.user` 自动吃到过滤版。输入选 `剧本.md` 时无视觉条目、跳过。
   - **生图提示词禁用 → 只作用于「资产确认台出图」**：`renderConfirm` 用 `disabled.has(i.id)` 过滤 parsed items 与手动卡，被禁 IMG 条目不进确认台、不参与批量出图（已生成的图不删）。
   - 命名空间天然隔离：视觉文件里没有 `IMG-` 条目块、确认台条目都是 `IMG-` 前缀，故两用途各读各的 ID 子集，互不误伤。均**不动 03 出片参考图**。
+- **视觉设定条目行按钮（`20261204-47`）**：视觉 tab 行尾对齐生图提示词——`caret→禁用→编辑→删除` 一组靠右（`.pi-act` 胶囊样式从 `.prompt-item` 通用化到 `.asset-item`；靠右归属 `margin-left:auto` 给 caret，无 caret 的条目给 `.pi-toggle`，`:has` 判定）。**编辑**＝`RENDER.replaceVisualBody(text,id,newBody)` 只换该条目正文区（标题行 `###/####` 之后到下一个 `^#{1,4}` 之前；标题行与总表不动，改名仍走 `renameItemName`），保存前重读最新文件避免旧行号错位。**删除**＝复用 `filterVisualDisabled(text, new Set([id]))` 切该条块 + 总表同 ID 行；**不联动删 IMG 条目/图片**（保持两 tab 互不影响，与生图 tab 删条目会删图不同）。
 - sidecar `剧集/<EP>/角色音色.md`：一行 `- IMG-ID | voice:<id> | 音频:<文件名>`，两段皆可空、顺序不敏感、全空视同无行（`parseVoiceBinds/serializeVoiceBinds/readVoiceBinds/setVoiceBind`）。**音频优先级＝行内钉名 > `voices/` 现扫最新**（手放一个 `<id>.mp3` 进目录也能被发现，文件系统派生兜底）。
 - `buildVoiceByItem(epName, items)` 是 02/03 共用取表入口——**03 可能不经 02 直接打开，故自己建表、不依赖 02 缓存**；`voiceBindsCache` 只为弹层保存时合并旧值，别拿它当渲染数据源。弹层初值走参数 `bind`（已含现扫兜底），只读 sidecar 缓存会让「手放文件没写行」的绑定在弹层显示成「未绑定」而徽章却有。
 

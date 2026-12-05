@@ -378,6 +378,24 @@
     return { text: out.join("\n"), removed };
   }
 
+  // 把某视觉条目（### 或 #### 标题行）的正文区整段换成 newBody（普通 markdown 行，无 `> ` 前缀）。
+  // 正文区＝标题行之后到下一个任意级别标题行（^#{1,4}\s）或 EOF；标题行本身不动（改名走 renameItemName）。
+  // 找不到条目抛中文。调用方传「最新读到的 text」，避免旧行号错位。
+  function replaceVisualBody(text, id, newBody) {
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const headRe = new RegExp("^#{3,4}\\s+" + id + "\\s*(?:·.*)?$");
+    const at = lines.findIndex((l) => headRe.test(l.trim()));
+    if (at < 0) throw new Error("没找到条目 " + id);
+    let end = lines.length;
+    for (let j = at + 1; j < lines.length; j++) {
+      if (/^#{1,4}\s/.test(lines[j].trim())) { end = j; break; }
+    }
+    const body = String(newBody || "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.trimEnd()).join("\n").trim();
+    const kept = body ? body.split("\n") : [];
+    lines.splice(at + 1, end - at - 1, ...(kept.length ? ["", ...kept, ""] : []));
+    return lines.join("\n");
+  }
+
   // 资产生图提示词.md：## IMG-xxx · 名 条目；### 可复制提示词 下引用块行（> 开头）算有正文。
   const PROMPT_ITEM_RE = /^##\s+(IMG-[A-Z0-9-]+)\s*(?:·\s*(.*))?$/;
   const HAS_CJK_RE = /[㐀-鿿　-〿＀-￯]/;
@@ -535,5 +553,5 @@
     return lines.join("\n") + "\n";
   }
 
-  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, TAGS };
+  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, TAGS };
 })();
