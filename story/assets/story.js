@@ -2551,15 +2551,24 @@
       const head = el("div", "pi-head" + (has ? " is-clickable" : ""));
       head.appendChild(el("span", "ai-id", escapeHtml(item.id)));
       head.appendChild(nameCell(item.id.replace(/^IMG-/, ""), item.name, currentEpisode(), "prompts", () => loadView(content)));
+      // 行内生成结果缩略（生成成功后填入，点开预览）。
+      const thumb = el("span", "pi-thumb");
+      thumb.hidden = true;
+      head.appendChild(thumb);
       head.appendChild(el("span", "pi-count", has ? item.copyLines + " 行正文" : "缺正文 ⚠"));
       if (has) head.appendChild(el("span", "scene-caret", '<svg class="icon"><use href="#s-icon-script"></use></svg>'));
       head.appendChild(assetToggleBtn(ep.name, item, disabled, () => loadView(content), "prompts"));
+      const genBtn = el("button", "pi-act pi-gen", "生成");
+      genBtn.type = "button";
+      genBtn.title = "用当前出图后端（图片 API / ComfyUI，配置在「资产确认台」顶部）按这条正文生成一张图并采用；结果缩略显示在本行，可点开预览";
+      if (!has || off) genBtn.disabled = true;
       const editBtn = el("button", "pi-act pi-edit", "编辑");
       editBtn.type = "button";
       editBtn.title = "改这条的可复制提示词正文（保存写回 资产生图提示词.md，确认台出图即用新正文）";
       const delBtn = el("button", "pi-act pi-del", "删除");
       delBtn.type = "button";
       delBtn.title = "从 资产生图提示词.md 删掉这一条（含正文），并删掉它已生成的图；不可恢复";
+      head.appendChild(genBtn);
       head.appendChild(editBtn);
       head.appendChild(delBtn);
       card.appendChild(head);
@@ -2652,6 +2661,51 @@
         } catch (error) {
           toast("删除失败：" + (error?.message || error), true);
           delBtn.disabled = false;
+        }
+      });
+      // 行内生成：复用确认台同一套 generateOne/saveAssetBlob（后端配置在确认台顶部切）。
+      // 成功→采用该图→本行缩略显示（点开全屏预览）。异步回显已有采用图。
+      const showThumb = (fileName) => {
+        FS.readBlob(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${fileName}`)
+          .then((f) => {
+            thumb.replaceChildren();
+            const im = el("img");
+            im.src = URL.createObjectURL(f);
+            thumb.appendChild(im);
+            thumb.hidden = false;
+            thumb.title = `${item.id} 已采用 ${fileName}（点开大图）`;
+          })
+          .catch(() => {});
+      };
+      thumb.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const im = thumb.querySelector("img");
+        if (im && im.src) openImagePreview(im.src, `${item.id} · ${item.name || ""}`);
+      });
+      if (has && !off) {
+        latestAdopted(ep.name, item.id).then((n) => { if (n) showThumb(n); }); // 回显历史采用图
+      }
+      genBtn.addEventListener("click", async (event) => {
+        event.stopPropagation();
+        if (!has) return;
+        if (!confirmBackendReady()) {
+          toast(confirmBackend === "comfy" ? "ComfyUI 未就绪：到「资产确认台」选工作流或切「图片 API」" : "图片 API 未就绪，先去「设置 · API设置」", true);
+          return;
+        }
+        const oldText = genBtn.textContent;
+        genBtn.disabled = true; genBtn.textContent = "生成中…";
+        const ctrl = new AbortController();
+        card._genAbort = ctrl;
+        try {
+          const blob = await generateOne(item, { ep, ratioOf: assetRatioOf }, ctrl.signal);
+          const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
+          showThumb(name);
+          toast(`已生成并采用 ${item.id}`);
+        } catch (error) {
+          if (error?.name !== "AbortError") toast("生成失败：" + (error?.message || error), true);
+        } finally {
+          genBtn.disabled = false; genBtn.textContent = oldText;
+          card._genAbort = null;
         }
       });
       card.dataset.imgId = item.id; // 供确认台「编辑」跨 tab 定位并展开
@@ -3195,6 +3249,16 @@
     return IMG.resolveImageConfig(active ? active.id : "", "").ready;
   }
 
+  // 出图比例：取该条目所属类型页签确认过的 view → 该档 ratio（查不到退 16:9）。
+  // 模块级共享：确认台与生图提示词行内「生成」都走它，口径一致。
+  function assetRatioOf(item) {
+    const t = classifyAssetItem(item);
+    if (!t) return specSaved?.image?.view === "single" ? "9:16" : "16:9";
+    const view = specSaved?.["image:" + t.id]?.view || t.viewDef;
+    const opt = t.views.find((v) => v.value === view);
+    return opt?.ratio || "16:9";
+  }
+
   // 出一张图 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
   // 正文只喂英文段（`bodyEn`）：「中英结合」条目里中文对照段不参与出图，否则模型会把汉字当画面文字。
   async function generateOne(item, ctx, signal) {
@@ -3506,7 +3570,7 @@
     abortBtn.title = "中止当前出图：停掉批量「生成已勾缺图」队列，同时中止所有正在单张生成的卡片；已生成并采用的图不回收。没有出图在跑时本按钮隐藏。";
     abortBtn.addEventListener("click", () => {
       if (confirmAbort) confirmAbort.abort(); // 批量
-      document.querySelectorAll(".confirm-card").forEach((c) => { c._genAbort?.abort?.(); c._reverseAbort?.abort?.(); }); // 单张出图 + 反推
+      document.querySelectorAll(".confirm-card").forEach((c) => c._genAbort?.abort?.()); // 单张出图（反推在弹框内，关框即中止）
     });
     // 引用计数：批量与单张可能同时在跑，任一在跑就显「停止生成」，全停了才隐。
     let genCount = 0;
@@ -3902,20 +3966,22 @@
   // 不能只读 sidecar 缓存（手放文件没写 sidecar 行时，缓存里是空、徽章却有）。
   // 确认台「编辑」弹框：就地改该条可复制提示词正文，保存写回 资产生图提示词.md
   // （replacePromptCopyBody 只替换本条 `### 可复制提示词` 段），不再跳转提示词 tab 重建整面板。
-  // 反推：读该卡已采用图 → vision 模型对照原正文修正提示词 → 结果填进「编辑」弹框供审后保存。
-  // 绝不直接写盘：反推可能跑偏（改掉特意写的锁面），必须人工过目。
-  async function runPromptReverse(ep, item, fileName, card, onResult) {
+  // 反推：读该卡已采用图 → vision 模型对照【左栏正文 srcTa】修正 → 结果填到【右栏 outTa】供对照。
+  // 绝不直接写盘、也不自动覆盖左栏：反推可能跑偏（改掉特意写的锁面），须人工「采用到左侧」再保存。
+  // 运行中 ctrl 记在 activeReverseCtrl，关闭弹框即中止。
+  let activeReverseCtrl = null;
+  async function runPromptReverse(epName, item, fileName, btn, srcTa, outTa) {
     if (!fileName) { toast("这张卡还没有已采用图片，先「生成」或「上传并采用」再反推", true); return; }
     if (!GEN) { toast("生成层未加载", true); return; }
+    if (activeReverseCtrl) return; // 已在反推中，忽略重复点击
     const info = GEN.previewConfig();
     if (!info.ready) { toast("文本 API 未就绪：" + (info.missing[0] || "") + "（反推要用支持视觉的文本模型）", true); return; }
-    const btn = card.querySelector(".confirm-reverse");
     const oldText = btn.textContent;
     btn.disabled = true; btn.textContent = "反推中…";
     const ctrl = new AbortController();
-    card._reverseAbort = ctrl;
+    activeReverseCtrl = ctrl;
     try {
-      const file = await FS.readBlob(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${fileName}`);
+      const file = await FS.readBlob(state.token, `剧集/${epName}/${ASSETS_DIR}/${fileName}`);
       const dataUrl = await GEN.downscaleToDataUrl(file);
       if (!dataUrl) throw new Error("图片转 dataURL 失败");
       const t = classifyAssetItem(item);
@@ -3924,18 +3990,21 @@
       const user = "图片是该条资产最终成品的实拍画面。请对照图片，逐项修正下面提示词正文中与画面不符的描述，得到一份与图片一致的成稿。\n"
         + "要求：保持原文的段落结构、视图版式、语言档位与中英对照格式（如原文有）、锁面措辞格式；只改与图片不一致的内容，不扩写、不删段、不改变风格要求。\n"
         + "直接输出修正后的完整正文，不要任何解释或前后缀。\n\n【当前提示词正文】\n"
-        + (item.body || "（原正文为空，请按图片从头写一份）");
+        + ((srcTa.value || "").trim() || "（正文为空，请按图片从头写一份）");
       const result = await GEN.generate({ system: tpl.content, user, maxTokens: 8192, images: [dataUrl], signal: ctrl.signal });
-      onResult(result.content);
+      outTa.value = result.content;
+      outTa.dispatchEvent(new Event("input")); // 触发右栏 input 监听→启用「采用到左侧」
+      toast(`已按图片反推 ${item.id} 的正文到右栏，对照后点「采用到左侧」再保存`);
     } catch (error) {
       if (error?.name !== "AbortError") toast("反推失败：" + (error?.message || error), true);
     } finally {
       btn.disabled = false; btn.textContent = oldText;
-      card._reverseAbort = null;
+      activeReverseCtrl = null;
     }
   }
-  // initialBody 传入时用它当 textarea 初值（反推结果进来供审）；不传＝用现有正文。
-  function openPromptEditDialog(epName, item, reload, initialBody) {
+  // 编辑弹框：左＝当前正文（唯一保存源，可手改），右＝按图反推结果（只读对照）。
+  // 反推满意后点「采用到左侧」搬过去，再保存——防止跑偏结果被误存。
+  function openPromptEditDialog(epName, item, fileName, reload) {
     document.querySelectorAll(".confirm-pedit-modal").forEach((m) => m.remove());
     const overlay = el("div", "confirm-pedit-modal confirm-manu-modal");
     const box = el("div", "confirm-manu-box");
@@ -3944,14 +4013,30 @@
     title.textContent = `编辑提示词正文 · ${item.id}${item.name ? `（${item.name}）` : ""}`;
     box.appendChild(title);
 
+    const cols = el("div", "pedit-cols");
+    const leftWrap = el("div", "pedit-col");
+    leftWrap.appendChild(el("label", "confirm-manu-label", "当前正文（保存就用这份）"));
     const ta = document.createElement("textarea");
     ta.className = "pi-textarea confirm-pedit-ta";
-    ta.rows = 16;
-    ta.value = initialBody != null ? initialBody : (item.body || "");
+    ta.rows = 18;
+    ta.value = item.body || "";
     ta.placeholder = "可复制提示词正文（一行一段，保存时自动按 `> ` 引用行格式写回）";
-    box.appendChild(ta);
+    leftWrap.appendChild(ta);
+    cols.appendChild(leftWrap);
 
-    const hint = el("div", "task-hint", "保存只替换本条在 资产生图提示词.md 的「### 可复制提示词」段，其它条目不动；中英结合时出图只用英文段。");
+    const rightWrap = el("div", "pedit-col");
+    const rightLabel = el("label", "confirm-manu-label", "按图反推（对照用，不直接保存）");
+    rightWrap.appendChild(rightLabel);
+    const taR = document.createElement("textarea");
+    taR.className = "pi-textarea confirm-pedit-ta";
+    taR.rows = 18;
+    taR.readOnly = true;
+    taR.placeholder = fileName ? "点「按图反推」后结果显示在这里" : "该卡还没有已采用图片，无法反推";
+    rightWrap.appendChild(taR);
+    cols.appendChild(rightWrap);
+    box.appendChild(cols);
+
+    const hint = el("div", "task-hint", "保存只替换本条在 资产生图提示词.md 的「### 可复制提示词」段，其它条目不动；中英结合时出图只用英文段。反推结果需点「采用到左侧」才会进入保存内容。");
     box.appendChild(hint);
 
     const actionsRow = el("div", "confirm-manu-actions");
@@ -3960,12 +4045,34 @@
     const cancelBtn = el("button", "btn-ghost confirm-manu-cancel", "取消");
     cancelBtn.type = "button";
     actionsRow.append(saveBtn, cancelBtn);
+    if (fileName) {
+      const revBtn = el("button", "btn-ghost confirm-pedit-reverse", "按图反推");
+      revBtn.type = "button";
+      revBtn.title = "读本卡已采用图片，让支持视觉的文本模型对照左栏正文修正（保持格式，只改不符处）；结果填到右栏，审后点「采用到左侧」";
+      actionsRow.insertBefore(revBtn, saveBtn);
+      revBtn.addEventListener("click", () => runPromptReverse(epName, item, fileName, revBtn, ta, taR));
+      const useBtn = el("button", "btn-ghost confirm-pedit-use", "采用到左侧");
+      useBtn.type = "button";
+      useBtn.title = "把右栏反推结果覆盖到左栏（之后点保存才写盘）";
+      useBtn.disabled = true;
+      actionsRow.insertBefore(useBtn, saveBtn);
+      taR.addEventListener("input", () => { useBtn.disabled = !taR.value.trim(); });
+      useBtn.addEventListener("click", () => {
+        if (!taR.value.trim()) return;
+        ta.value = taR.value;
+        toast("已采用反推结果到左栏，确认后点保存");
+      });
+    }
     box.appendChild(actionsRow);
     overlay.appendChild(box);
     document.body.appendChild(overlay);
     ta.focus();
 
-    const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+    const close = () => {
+      if (activeReverseCtrl) { activeReverseCtrl.abort(); activeReverseCtrl = null; } // 关框＝中止进行中的反推
+      overlay.remove();
+      document.removeEventListener("keydown", onKey);
+    };
     const onKey = (e) => { if (e.key === "Escape") close(); };
     overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
     document.addEventListener("keydown", onKey);
@@ -4187,16 +4294,11 @@
     actions.appendChild(upBtn);
     actions.appendChild(prevBtn);
     let editBtn = null;
-    let reverseBtn = null;
     if (!isManu) {
+      // 编辑＝弹框改正文；有已采用图时框内含「按图反推」（不再单列卡上按钮）。
       editBtn = el("button", "btn-ghost confirm-edit", "编辑");
       editBtn.type = "button";
       actions.appendChild(editBtn);
-      // 反推：看已采用图修正提示词正文（结果进弹框供审，不自动写盘）。
-      reverseBtn = el("button", "btn-ghost confirm-reverse", "反推");
-      reverseBtn.type = "button";
-      reverseBtn.title = "读本卡已采用图片，让支持视觉的文本模型对照图修正提示词正文（保持原格式）；结果先进弹框给你审，确认后才保存。需先在「设置 · API设置」选一个 vision 模型。";
-      actions.appendChild(reverseBtn);
     }
     // 音色按钮：只给人物卡（IMG-CHAR/LOOK，手动卡判不出＝不显）。
     if (isChar) {
@@ -4240,13 +4342,9 @@
     // 预览：看这张大图（还没图时提示先出图/上传）。
     prevBtn.addEventListener("click", () => previewCardImage(card, item));
 
-    // 编辑：弹框就地改提示词正文（手动卡无此按钮）。旧版跳「生图提示词」tab 走 renderDesk，
-    // 会连上方正在生成的卡一起重建（同切 tab 那个坑），已废。
-    if (editBtn) editBtn.addEventListener("click", () => openPromptEditDialog(ep.name, item, () => loadView(host)));
-    if (reverseBtn) reverseBtn.addEventListener("click", () => {
-      runPromptReverse(ep, item, adopted[item.id], card, (text) =>
-        openPromptEditDialog(ep.name, item, () => loadView(host), text));
-    });
+    // 编辑：弹框就地改提示词正文（手动卡无此按钮）；有已采用图时框内可「按图反推」。
+    // 旧版跳「生图提示词」tab 走 renderDesk，会连上方正在生成的卡一起重建（同切 tab 那个坑），已废。
+    if (editBtn) editBtn.addEventListener("click", () => openPromptEditDialog(ep.name, item, adopted[item.id], () => loadView(host)));
 
     // 删除：真删本条已生成/采用的图（assets/ 里 `<id>[-N].*` 全部版本，只留最新也会
     // 被 latestAdopted 采用回去，所以全删），卡片回到「待出图」。不动 资产生图提示词.md
