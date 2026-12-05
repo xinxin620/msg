@@ -3506,7 +3506,7 @@
     abortBtn.title = "中止当前出图：停掉批量「生成已勾缺图」队列，同时中止所有正在单张生成的卡片；已生成并采用的图不回收。没有出图在跑时本按钮隐藏。";
     abortBtn.addEventListener("click", () => {
       if (confirmAbort) confirmAbort.abort(); // 批量
-      document.querySelectorAll(".confirm-card").forEach((c) => c._genAbort?.abort?.()); // 单张
+      document.querySelectorAll(".confirm-card").forEach((c) => { c._genAbort?.abort?.(); c._reverseAbort?.abort?.(); }); // 单张出图 + 反推
     });
     // 引用计数：批量与单张可能同时在跑，任一在跑就显「停止生成」，全停了才隐。
     let genCount = 0;
@@ -3902,7 +3902,40 @@
   // 不能只读 sidecar 缓存（手放文件没写 sidecar 行时，缓存里是空、徽章却有）。
   // 确认台「编辑」弹框：就地改该条可复制提示词正文，保存写回 资产生图提示词.md
   // （replacePromptCopyBody 只替换本条 `### 可复制提示词` 段），不再跳转提示词 tab 重建整面板。
-  function openPromptEditDialog(epName, item, reload) {
+  // 反推：读该卡已采用图 → vision 模型对照原正文修正提示词 → 结果填进「编辑」弹框供审后保存。
+  // 绝不直接写盘：反推可能跑偏（改掉特意写的锁面），必须人工过目。
+  async function runPromptReverse(ep, item, fileName, card, onResult) {
+    if (!fileName) { toast("这张卡还没有已采用图片，先「生成」或「上传并采用」再反推", true); return; }
+    if (!GEN) { toast("生成层未加载", true); return; }
+    const info = GEN.previewConfig();
+    if (!info.ready) { toast("文本 API 未就绪：" + (info.missing[0] || "") + "（反推要用支持视觉的文本模型）", true); return; }
+    const btn = card.querySelector(".confirm-reverse");
+    const oldText = btn.textContent;
+    btn.disabled = true; btn.textContent = "反推中…";
+    const ctrl = new AbortController();
+    card._reverseAbort = ctrl;
+    try {
+      const file = await FS.readBlob(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${fileName}`);
+      const dataUrl = await GEN.downscaleToDataUrl(file);
+      if (!dataUrl) throw new Error("图片转 dataURL 失败");
+      const t = classifyAssetItem(item);
+      const tpl = GEN.templateById(t ? t.template : "builtin-image-prompt");
+      if (!tpl) throw new Error("该类型骨架模板缺失");
+      const user = "图片是该条资产最终成品的实拍画面。请对照图片，逐项修正下面提示词正文中与画面不符的描述，得到一份与图片一致的成稿。\n"
+        + "要求：保持原文的段落结构、视图版式、语言档位与中英对照格式（如原文有）、锁面措辞格式；只改与图片不一致的内容，不扩写、不删段、不改变风格要求。\n"
+        + "直接输出修正后的完整正文，不要任何解释或前后缀。\n\n【当前提示词正文】\n"
+        + (item.body || "（原正文为空，请按图片从头写一份）");
+      const result = await GEN.generate({ system: tpl.content, user, maxTokens: 8192, images: [dataUrl], signal: ctrl.signal });
+      onResult(result.content);
+    } catch (error) {
+      if (error?.name !== "AbortError") toast("反推失败：" + (error?.message || error), true);
+    } finally {
+      btn.disabled = false; btn.textContent = oldText;
+      card._reverseAbort = null;
+    }
+  }
+  // initialBody 传入时用它当 textarea 初值（反推结果进来供审）；不传＝用现有正文。
+  function openPromptEditDialog(epName, item, reload, initialBody) {
     document.querySelectorAll(".confirm-pedit-modal").forEach((m) => m.remove());
     const overlay = el("div", "confirm-pedit-modal confirm-manu-modal");
     const box = el("div", "confirm-manu-box");
@@ -3914,7 +3947,7 @@
     const ta = document.createElement("textarea");
     ta.className = "pi-textarea confirm-pedit-ta";
     ta.rows = 16;
-    ta.value = item.body || "";
+    ta.value = initialBody != null ? initialBody : (item.body || "");
     ta.placeholder = "可复制提示词正文（一行一段，保存时自动按 `> ` 引用行格式写回）";
     box.appendChild(ta);
 
@@ -4154,10 +4187,16 @@
     actions.appendChild(upBtn);
     actions.appendChild(prevBtn);
     let editBtn = null;
+    let reverseBtn = null;
     if (!isManu) {
       editBtn = el("button", "btn-ghost confirm-edit", "编辑");
       editBtn.type = "button";
       actions.appendChild(editBtn);
+      // 反推：看已采用图修正提示词正文（结果进弹框供审，不自动写盘）。
+      reverseBtn = el("button", "btn-ghost confirm-reverse", "反推");
+      reverseBtn.type = "button";
+      reverseBtn.title = "读本卡已采用图片，让支持视觉的文本模型对照图修正提示词正文（保持原格式）；结果先进弹框给你审，确认后才保存。需先在「设置 · API设置」选一个 vision 模型。";
+      actions.appendChild(reverseBtn);
     }
     // 音色按钮：只给人物卡（IMG-CHAR/LOOK，手动卡判不出＝不显）。
     if (isChar) {
@@ -4204,6 +4243,10 @@
     // 编辑：弹框就地改提示词正文（手动卡无此按钮）。旧版跳「生图提示词」tab 走 renderDesk，
     // 会连上方正在生成的卡一起重建（同切 tab 那个坑），已废。
     if (editBtn) editBtn.addEventListener("click", () => openPromptEditDialog(ep.name, item, () => loadView(host)));
+    if (reverseBtn) reverseBtn.addEventListener("click", () => {
+      runPromptReverse(ep, item, adopted[item.id], card, (text) =>
+        openPromptEditDialog(ep.name, item, () => loadView(host), text));
+    });
 
     // 删除：真删本条已生成/采用的图（assets/ 里 `<id>[-N].*` 全部版本，只留最新也会
     // 被 latestAdopted 采用回去，所以全删），卡片回到「待出图」。不动 资产生图提示词.md
