@@ -1273,14 +1273,14 @@
     if (task.input && inputSel.hasOption(task.input)) inputSel.value = task.input;
     else if (fb) inputSel.value = task.inputFallback;
     else if (task.input) inputSel.value = "";
-    // 参考下拉：单列自己的白名单 task.refInputs（缺省＝全部 EP 文件），带「（不参考）」空项；
-    // 目标参考文件不存在时默认落「（不参考）」，不退回抓第一项（否则常与「输入」撞成同一个文件）。
+    // 参考下拉：单列自己的白名单 task.refInputs（缺省＝全部 EP 文件），带「（不参考）」空项。
+    // 默认恒为「（不参考）」（用户口径：不自动带参考，要参考自己选）；task.reference 只用来决定要不要建这个下拉，不再当默认选中项。
     if (refSel) {
       const refAllowed = task.refInputs || EP_FILE_NAMES;
       const refChoices = choices.filter((name) => refAllowed.includes(name));
       const refItems = refChoices.map((name) => ({ value: name, label: name }));
       refSel.setOptions([{ value: "", label: "（不参考）" }, ...refItems]);
-      refSel.value = task.reference && refSel.hasOption(task.reference) ? task.reference : "";
+      refSel.value = "";
     }
     // continueMode 卡的提示随模式变，交给 pane 自己写；其余卡在此定一次。
     if (!task.continueMode) {
