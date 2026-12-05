@@ -717,5 +717,61 @@
     return lines.join("\n") + "\n";
   }
 
-  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, filterPromptDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, buildAdoptedManifest, formatAdoptedManifest, pickImgIds, imgTypeOf, parsePictureSlots, TAGS };
+  // 按每单元「主体映射/参考图」里的 IMG-ID 现查音色绑定，注入/更新一行 `- 参考音色：IMG-…=文件名；…`。
+  // binds＝{ "IMG-CHAR-XXX": {audioFile, voiceId} }（大写键）。命中才写、无命中删旧行（解绑自动清理）。
+  // 值优先音频文件名，退 voice:<TTS音色ID>。插在「主体映射」行后（无则「参考图」行后，再无则单元末条元数据后）。
+  function injectVoiceLines(text, binds) {
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const norm = {};
+    Object.keys(binds || {}).forEach((k) => { const b = binds[k]; if (b && (b.audioFile || b.voiceId)) norm[k.toUpperCase()] = b; });
+    const unitStart = (t) => /^##\s+H3-UNIT-/.test(t);
+    const mapLine = (t) => /^-\s*主体映射[：:]/.test(t);
+    const refLine = (t) => /^-\s*参考图[：:]/.test(t);
+    const voiceLine = (t) => /^-\s*参考音色[：:]/.test(t);
+    const IMG_RE = /IMG-[A-Z0-9][A-Z0-9-]*/g;
+    const starts = [];
+    lines.forEach((ln, i) => { if (unitStart(ln.trim())) starts.push(i); });
+    const out = [];
+    const headEnd = starts.length ? starts[0] : lines.length;
+    for (let i = 0; i < headEnd; i++) out.push(lines[i]);
+    starts.forEach((s, k) => {
+      const e = k + 1 < starts.length ? starts[k + 1] : lines.length;
+      let anchor = -1, refAnchor = -1;
+      const bound = [];
+      const seen = new Set();
+      for (let i = s; i < e; i++) {
+        const t = lines[i].trim();
+        if (anchor < 0 && mapLine(t)) anchor = i;
+        if (refAnchor < 0 && refLine(t)) refAnchor = i;
+        if (!mapLine(t) && !refLine(t)) continue;
+        IMG_RE.lastIndex = 0;
+        let m;
+        while ((m = IMG_RE.exec(t))) {
+          const id = m[0].toUpperCase();
+          const b = norm[id];
+          if (!b || seen.has(id)) continue;
+          seen.add(id);
+          bound.push(id + "=" + (b.audioFile ? b.audioFile : "voice:" + b.voiceId));
+        }
+      }
+      if (anchor < 0) anchor = refAnchor;
+      if (anchor < 0) {
+        anchor = s;
+        for (let i = s + 1; i < e; i++) {
+          const t = lines[i].trim();
+          if (/^#{2,3}\s/.test(t)) break;
+          if (/^-\s/.test(t)) anchor = i;
+        }
+      }
+      const newLine = bound.length ? "- 参考音色：" + bound.join("；") : null;
+      for (let i = s; i < e; i++) {
+        if (voiceLine(lines[i].trim())) continue;
+        out.push(lines[i]);
+        if (i === anchor && newLine) out.push(newLine);
+      }
+    });
+    return out.join("\n");
+  }
+
+  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, filterPromptDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, buildAdoptedManifest, formatAdoptedManifest, pickImgIds, imgTypeOf, parsePictureSlots, injectVoiceLines, TAGS };
 })();

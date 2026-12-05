@@ -157,7 +157,8 @@
       // reference＋refInputs：参考框单列一份白名单（视觉设定.md + 资产生图提示词.md），
       // 视觉设定给文字定义，生图提示词给 IMG-ID（配「附带已采用图」开关让模型看图写分镜）。
       // attachAdopted：卡上多一颗「附带已采用图」开关，把 02 确认台的采用图随请求发给视觉模型。
-      { label: "剧本转分镜", input: "剧本.md", inputs: ["剧本.md", "原文.md"], reference: "视觉设定.md", refInputs: ["视觉设定.md", "资产生图提示词.md"], output: "H3分镜.md", template: "builtin-h3-storyboard", skillGate: true, continueMode: true, continueTemplate: "builtin-h3-continue", attachAdopted: true },
+      // injectVoice：保存分镜前按每单元主体映射的 IMG-ID 现查 02 音色绑定，注入「- 参考音色：」行（绑了才写、解绑自动删）。
+      { label: "剧本转分镜", input: "剧本.md", inputs: ["剧本.md", "原文.md"], reference: "视觉设定.md", refInputs: ["视觉设定.md", "资产生图提示词.md"], output: "H3分镜.md", template: "builtin-h3-storyboard", skillGate: true, continueMode: true, continueTemplate: "builtin-h3-continue", attachAdopted: true, injectVoice: true },
     ],
   };
 
@@ -1868,9 +1869,18 @@
       if (!entry) { toast("先选择本集", true); return; }
       const outName_ = outName();
       const rel = `剧集/${state.activeEp}/${outName_}`;
+      // 03 分镜：写盘前按每单元主体映射的 IMG-ID 现查 02 音色绑定，注入「- 参考音色：」行（绑了才写、解绑删）。
+      // 读绑定失败退原文（不拦保存）。saveContent 无注入时恒等 content，其它卡零影响。
+      let saveContent = content;
+      if (task.injectVoice) {
+        try {
+          const ids = [...content.matchAll(/IMG-[A-Z0-9][A-Z0-9-]*/g)].map((m) => m[0]);
+          saveContent = RENDER.injectVoiceLines(content, await voiceBindsMap(state.activeEp, ids));
+        } catch (_) { saveContent = content; }
+      }
       // 追加模式（按剧本/自由灵感）：读旧文 → 查单元 ID 撞号 → 追加写回。绝不 renderDesk（会抹其它卡预览）。
       if (task.continueMode && (cardMode === "append" || cardMode === "free")) {
-        const newUnits = RENDER.parseH3(content).units;
+        const newUnits = RENDER.parseH3(saveContent).units;
         if (!newUnits.length) { toast("预览里没有解析出 H3-UNIT 单元，检查格式后再保存", true); return; }
         saveBtn.disabled = true;
         try {
@@ -1882,7 +1892,7 @@
             saveBtn.disabled = false;
             return;
           }
-          const next = (oldText.trimEnd() ? oldText.trimEnd() + "\n\n" : "") + content.trim() + "\n";
+          const next = (oldText.trimEnd() ? oldText.trimEnd() + "\n\n" : "") + saveContent.trim() + "\n";
           await FS.writeText(state.token, rel, next);
           await rescanEpisodeFiles(state.activeEp);
           toast(`已追加 ${newUnits.length} 个新单元 → ${rel}`);
@@ -1898,7 +1908,7 @@
         if (entry.files.has(outName_) && !window.confirm(`${rel} 已存在，覆盖？`)) return;
         saveBtn.disabled = true;
         try {
-          await FS.writeText(state.token, rel, content + "\n");
+          await FS.writeText(state.token, rel, saveContent + "\n");
           await rescanEpisodeFiles(state.activeEp);
           toast(`已保存 ${rel}`);
           renderDesk();
@@ -3659,6 +3669,24 @@
       const voiceId = b.voiceId || "";
       if (audioFile || voiceId) out[item.id] = { audioFile, voiceId };
     }));
+    return out;
+  }
+
+  // 按候选 IMG-ID 集合查音色绑定（保存分镜注入用）：sidecar 钉名优先，IMG-CHAR/LOOK 没钉名退 voices/ 现扫。
+  // 键一律大写，返回 { "IMG-…": {audioFile, voiceId} }，只收有绑定的。口径同 buildVoiceByItem，只是候选来自分镜正文而非资产 items。
+  async function voiceBindsMap(epName, ids) {
+    const raw = await readVoiceBinds(epName);
+    const binds = {};
+    Object.keys(raw).forEach((k) => { binds[k.toUpperCase()] = raw[k]; });
+    const files = await listEpisodeVoices(epName);
+    const out = {};
+    const uniq = [...new Set((ids || []).map((x) => String(x).toUpperCase()))];
+    for (const id of uniq) {
+      const b = binds[id] || {};
+      const audioFile = b.audioFile || (/^IMG-(CHAR|LOOK)/.test(id) ? (await latestVoice(epName, id, files)) || "" : "");
+      const voiceId = b.voiceId || "";
+      if (audioFile || voiceId) out[id] = { audioFile, voiceId };
+    }
     return out;
   }
 

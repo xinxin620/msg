@@ -5,7 +5,7 @@
 > 定位：**项目/剧集管理 + 剧本专用查看**，不重实现写作——生成能力（小说→剧本、剧本→分镜、资产提取）归 `liang-drama-prompts` 等 skills 与后续「生成」批次，本域只读写文件、渲染、组织。
 
 ## 组成
-- `story/index.html`：骨架（`#storyBody`/`#backBtn`/`#topTitle`/`#storyToast`/`#apiChip`）+ 图标 sprite + 版本守卫（`20261204-59`）。脚本顺序：`canvas/skill-templates-data.js` → `story-fs.js` → `story-render.js` → `story-gen.js` → `story.js`（defer）。**顺序不能乱**：story-gen.templates() 读 `__MS_SKILL_TEMPLATES_BUILTIN__`，story.js 的 boot 检查 FS/RENDER 且流水线要用 GEN。
+- `story/index.html`：骨架（`#storyBody`/`#backBtn`/`#topTitle`/`#storyToast`/`#apiChip`）+ 图标 sprite + 版本守卫（`20261204-60`）。脚本顺序：`canvas/skill-templates-data.js` → `story-fs.js` → `story-render.js` → `story-gen.js` → `story.js`（defer）。**顺序不能乱**：story-gen.templates() 读 `__MS_SKILL_TEMPLATES_BUILTIN__`，story.js 的 boot 检查 FS/RENDER 且流水线要用 GEN。
 - `story/assets/story-fs.js`：文件层。直连共享 IndexedDB `manshiguang-canvas-bridge`/`directoryHandles`（同 game.js 先例，**不加载 web-bridge.js**，避免画布 fetch/图片 src 补丁副作用）。挂 `window.__MS_STORY_FS__`。
 - `story/assets/story-render.js`（纯函数，vm 可离线加载测）：解析器 + `parsePictureSlots`（主体映射/参考图 → Picture 槽，新协议带 IMG-ID）+ `buildAdoptedManifest`/`formatAdoptedManifest`/`pickImgIds`/`imgTypeOf`（03「附带已采用图」清单与筛选）。挂 `window.__MS_STORY_RENDER__`：`parseScreenplay`/`speakerColors`/`countStats`/`parseH3`/`parseVisualAssets`/`parseAssetPrompts`。
 - `story/assets/story.js`：外壳路由与视图（项目卡片 → 剧集树 + 三阶段 tab）。
@@ -84,6 +84,8 @@
 - `buildVoiceByItem(epName, items)` 是 02/03 共用取表入口——**03 可能不经 02 直接打开，故自己建表、不依赖 02 缓存**；`voiceBindsCache` 只为弹层保存时合并旧值，别拿它当渲染数据源。弹层初值走参数 `bind`（已含现扫兜底），只读 sidecar 缓存会让「手放文件没写行」的绑定在弹层显示成「未绑定」而徽章却有。
 
 **03 取音色顺既有映射，不新增表**：单元 → 参考图槽 → `slot.imgId`（02 资产 ID）→ `voiceByItem`。多角色全注入（用户拍板），按 assetId 去重、封顶 `VOICE_MAX=3`（对齐 `WF_DT_MAX.audio`），超出取前 3 + 卡面提示。渲染期只记文件名、**blob 到出片时才读**（音频可能几 MB）；`generateOneVideo(unit, slots, voices, signal)` 签名多了 `voices`，两处调用点（单卡/批量 `runVideoBatch`）都要传。音频读失败＝跳过 + toast，不拦整段出片。
+
+**分镜正文里的「参考音色」元数据行（`20261204-60`）**：用户口径「02 传了音色，分镜里就要记；没传就不写」。**不进模型请求**（`buildContext` 不读音色，H3 提示词生成不受影响），只在**保存 H3分镜.md 写盘前**由界面注入：`story-render.js` 纯函数 `injectVoiceLines(text, binds)` 逐单元扫「主体映射/参考图」行里的 `IMG-` ID → 命中绑定的写 `- 参考音色：IMG-…=文件名；…`（值优先音频文件名，退 `voice:<TTS音色ID>`），插在主体映射行后；**无绑定则删旧行**（02 解绑后重新保存自动清掉，幂等）。`story.js` 侧 `voiceBindsMap(ep, ids)` 按候选 ID 现查（sidecar 钉名 > `voices/` 现扫，判人物用 `^IMG-(CHAR|LOOK)`，口径同 `buildVoiceByItem`）；`GEN_TASKS.assets[2]` 加 `injectVoice:true`，saveBtn 里 fresh/append 两分支都写 `saveContent`（读绑定失败退原文，不拦保存）。旧格式分镜（主体映射无 IMG-ID）天然零改动。冒烟：`_scratch/voice-line.test.js` 17 项 PASS。
 
 **ComfyUI 注入＝简单版，不移植 autogrow**：`story-img.js applyRefAudios(promptObj, uploaded, {authoritative,types})` 返回 `{ok,dropped}`。① 有 `LoadAudio`（`WF_MEDIA_LOADERS` kind==="audio"）按序填 field，authoritative 且音频数<槽数→`dropExtraLoaders(…,"audio",…)` 塌缩（删节点顺带清 `ref_audio_N` 悬空键，故 1 音喂 3 槽的 H3 工作流正确塌缩成 1 槽、**不会三个人同嗓子**）；② 音频数>槽数**不轮转复用**（音色复用到别的角色嘴上是语义错误，与图片复用同一底图不同），只填前 N 槽 + 返回 `dropped` 供告警；③ 无 LoadAudio 走 `applyDtMediaState(…,"audio")`（`writeMediaState` 本就 kind 泛化、保留其余 kind）；④ `ok=false`＝工作流没有任何音频输入节点，`generateVideoComfy` 该 throw 中文（对齐图片先例，别静默吞掉音色）。`applyDtMediaState`/`dropExtraLoaders` 的 kind 形参默认 `"image"`＝图片路径零回归。
 
