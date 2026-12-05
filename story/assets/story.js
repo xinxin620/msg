@@ -3745,12 +3745,15 @@
       if (!rows.length) return "";
       return "【本集已绑参考音色】（创作者在资产确认台为下列 IMG-ID 上传了参考音色音频）\n"
         + rows.join("\n")
-        + "\n写单元时：「主体映射」行把 <Subject N> 绑到的 IMG-ID 若在上表，必须在该主体定义行的下一行写"
+        + "\n写单元时：「主体映射」行把 <Subject N> 绑到的 IMG-ID 若在上表，必须**紧贴**该主体定义行的下一行（中间不空行）写"
         + " `<Audio k> is the voice-timbre reference for <Subject N> (Sx), male/female voice, follow its tone and speaking rhythm.`"
-        + "（性别听不出就省略 male/female voice），并在 retention_analysis 补"
+        + "（性别听不出就省略 male/female voice）；retention_analysis 字段行行尾只写冒号、条目从下一行起，"
+        + "并在对应 Subject 条目行**下一行紧贴**补"
         + " `<Audio k> (Sx): reference - follow vocal timbre and pace, do not copy the original audio recording.`。"
         + "每单元最多 3 段 Audio（H3 上限），编号各自从 1 起；有 <Audio> 的主体不再写内联 always uses one fixed voice；"
-        + "入画但不说话、绑了音频的角色照样写 Audio 并保留 stays silent；上表没有的 IMG-ID 一律不凭空加 <Audio>。";
+        + "入画但不说话、绑了音频的角色照样写 Audio 并保留 stays silent；上表没有的 IMG-ID 一律不凭空加 <Audio>。"
+        + "另外：正文引用的最大 <Picture N> 不得超过本单元实际挂图张数（道具没挂图就纯文字写，不编越界编号）；"
+        + "每个单元的代码块前必须有 `### H3 提示词` 与 `### 中文对照` 两行小节标题，漏写下游工作台会显示「缺正文」。";
     } catch (_) {
       return "";
     }

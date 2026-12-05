@@ -232,10 +232,14 @@
 
     const commitFence = () => {
       const content = fence.lines.join("\n").replace(/^\n+|\n+$/g, "");
-      const target = shot || unit;
-      if (target) {
-        if (fence.lang === "zh" || section === "contrast") target.contrast = content;
-        else target.prompt = content;
+      // 正文块永远属于单元（契约里它在所有 SHOT 之后）。模型漏写「### H3 提示词 / ### 中文对照」
+      // 小节标题时 section 还停在 shot，挂到 shot 上会让 unit.prompt 恒空＝卡片显示「缺正文」。
+      // 无标题时按出现顺序认块：单元第一个代码块＝英文正文，之后＝中文对照。
+      if (unit) {
+        const zh = fence.lang === "zh" || section === "contrast"
+          || (section !== "prompt" && unit.prompt);
+        if (zh) unit.contrast = unit.contrast || content;
+        else unit.prompt = unit.prompt || content;
       }
       fence = null;
     };
