@@ -2413,7 +2413,7 @@
         const row = el("div", "asset-item" + (hasBody ? " is-expandable" : "") + (off ? " is-disabled" : ""));
         const head = el("div", "ai-head");
         head.appendChild(el("span", "ai-id", escapeHtml(item.id)));
-        head.appendChild(nameCell(item.id, item.name, currentEpisode(), () => loadView(content)));
+        head.appendChild(nameCell(item.id, item.name, currentEpisode(), "visual", () => loadView(content)));
         if (item.looks.length) {
           const looks = el("span", "ai-looks");
           item.looks.forEach((l) => looks.appendChild(el("i", "", escapeHtml(l.name || l.id))));
@@ -2495,6 +2495,7 @@
             delBtn.disabled = false;
           }
         });
+        card.appendChild(row);
       });
       content.appendChild(card);
     });
