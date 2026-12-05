@@ -109,6 +109,27 @@
     return response;
   }
 
+  // 解析 OpenAI 风格 chat SSE 文本：逐 `data:` 行取 JSON，累加 choices[0].delta.content，
+  // finish_reason 取最后一个非空。忽略 [DONE]、心跳注释行与坏行（坏行跳过不整体失败）。
+  function parseSseChat(text) {
+    let content = "";
+    let finishReason = "";
+    String(text || "").split("\n").forEach((raw) => {
+      const line = raw.trim();
+      if (!line.startsWith("data:")) return;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") return;
+      let obj = null;
+      try { obj = JSON.parse(data); } catch (_) { return; }
+      const choice = obj?.choices?.[0] || {};
+      const delta = choice.delta || {};
+      if (typeof delta.content === "string") content += delta.content;
+      else if (typeof delta.text === "string") content += delta.text;
+      if (choice.finish_reason) finishReason = choice.finish_reason;
+    });
+    return { content, finishReason };
+  }
+
   // 单次生成：system = skill 骨架，user = 输入正文 + 用户补充。返回纯文本。
   // images = dataURL 数组（视觉多模态）：非空时 user content 换成
   // [{type:"text"},{type:"image_url"}...] 分片（同画布 video-api-patch 写法）；
@@ -131,7 +152,7 @@
       : String(user || "");
     const body = JSON.stringify({
       model,
-      stream: false,
+      stream: true,
       temperature,
       max_tokens: Number(maxTokens) > 0 ? Number(maxTokens) : undefined,
       messages: [
@@ -143,7 +164,7 @@
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Accept: "application/json",
+        Accept: "text/event-stream",
         Authorization: `Bearer ${String(active.apiKey || "").trim()}`,
       },
       body,
@@ -155,11 +176,28 @@
     if (!response.ok) {
       throw new Error(`模型返回 HTTP ${response.status}：${text.slice(0, 240)}`);
     }
+    // 流式优先：中转收到 stream:true 会在首 token 就回头（不再等整段生成完），
+    // 根治「http2: timeout awaiting response headers」类 502。
+    // 代理层（server.py）整包转发也不影响——这里对缓冲后的 SSE 文本同样能解析。
+    // 个别中转无视 stream 仍回 JSON：按 Content-Type 与文本头双判后退回非流式解析。
+    const ctype = response.headers.get("Content-Type") || "";
+    if (ctype.includes("text/event-stream") || /^\s*data:/.test(text)) {
+      const sse = parseSseChat(text);
+      if (!String(sse.content).trim()) {
+        throw new Error("流式返回没有内容（上游可能异常中断），请重试或换一个模型。");
+      }
+      return {
+        content: String(sse.content),
+        model,
+        profileName: active.name || active.id,
+        finishReason: sse.finishReason,
+      };
+    }
     let payload = null;
     try {
       payload = JSON.parse(text);
     } catch {
-      throw new Error("模型返回不是 JSON，请确认 Base URL 指向接口根地址。");
+      throw new Error("模型返回既不是 SSE 也不是 JSON，请确认 Base URL 指向接口根地址。");
     }
     const choice = payload?.choices?.[0] || {};
     const content = choice?.message?.content ?? choice?.text ?? "";

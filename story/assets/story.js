@@ -2472,8 +2472,9 @@
             bodyEl.classList.add("file-raw");
             bodyEl.replaceChildren();
             bodyEl.textContent = item.bodyLines.join("\n");
+            row.classList.remove("is-expanded"); // 取消＝退出编辑并收起（否则露出只读正文，看着像"又弹详情"）
           };
-          cancelBtn.addEventListener("click", restore);
+          cancelBtn.addEventListener("click", (event) => { event.stopPropagation(); restore(); });
           saveBtn.addEventListener("click", async () => {
             saveBtn.disabled = true;
             try {
@@ -2600,6 +2601,7 @@
             bodyEl.appendChild(copyBlock(item.bodyZh ? "可复制提示词 · 英文正文（出图用这段）" : "可复制提示词（整段粘出去就能用）", item.bodyEn || item.body, "en"));
             if (item.bodyZh) bodyEl.appendChild(copyBlock("中文对照", item.bodyZh, "zh"));
           } else bodyEl.appendChild(el("p", "gen-hint", "本条目没解析出 `### 可复制提示词` 正文。"));
+          card.classList.remove("is-expanded"); // 取消＝退出编辑并收起（否则露出只读正文，看着像"又弹详情"）
         });
         saveBtn.addEventListener("click", async () => {
           const ep = currentEpisode();

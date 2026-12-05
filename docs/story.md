@@ -34,6 +34,8 @@
 
 **输出上限与续写**（`20261127-30` 起）：生成卡新增「输出上限」数字框（`max_tokens`，默认 `GEN_MAX_TOKENS_DEFAULT=32000`，随请求发进 API）。此前请求体不带 `max_tokens`，网关按自身默认（常见 1~4K token）截断，推理模型的思考也算进这份预算，整集剧本被拦腰截停且页面不报错。现 `generate()` 返回 `finishReason`，`==="length"` 时 note 明写「已达上限被截断」并提示；「续写」按钮（`runGen("resume")`）以预览现有正文为前文再发一次请求、只追加续写部分（user 里带「勿重复、从最后一句之后接着写」）。`buildContext()` 抽出输入/参考/骨架/上限，fresh 与 resume 复用同一上下文。
 
+**流式请求（`20261204-50`）**：`generate()` 改发 `stream:true` + `Accept: text/event-stream`，响应按 SSE 解析（新 `parseSseChat(text)`：逐 `data:` 行取 JSON、累加 `choices[0].delta.content`（退 `delta.text`）、`finish_reason` 取最后非空；忽略 `[DONE]`/心跳注释/坏行；CRLF 兼容）。**动机**：非流式时中转要等整段生成完才回头，思考模型 + 大 max_tokens 常撞中转内部的「http2: timeout awaiting response headers」502（该超时在中转侧、我们 server.py 的 180s 够不着）；流式首 token 即回头，根治此类超时。`server.py` `/__textapi/proxy` 是整包缓冲转发（`response.read()` 后一次写出），SSE 文本被缓冲也不影响——解析在客户端对完整文本做，直连 fetch 与代理两条路都吃。**退回兼容**：个别中转无视 `stream` 仍回 JSON——按 `Content-Type` 含 `text/event-stream` 或文本以 `data:` 开头双判，不满足就落回原 JSON 解析路径。`finishReason` 语义不变（`length`＝截断标记照旧）。
+
 > 旧 M1~M3 的「项目卡片网格 / 剧集树 / 三阶段子标签 / 制作流水线+剧集浏览双 tab」已被这版单页工作台取代；`story-render.js`/`story-fs.js`/`story-gen.js` 三个能力层不变，只重写了 `story.js` 视图层与 `story.css`。
 
 ## 三阶段 tab（`20261123-3`，已并入上面 phase-cards）
