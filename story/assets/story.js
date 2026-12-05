@@ -3778,7 +3778,7 @@
     else { try { loadApiTransits(); } catch (e) { toast("读图片 API 中转失败：" + (e?.message || e), true); } }
 
     const grid = el("div", "confirm-grid");
-    items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, ratioOf, setGenActive, voiceByItem })));
+    items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, ratioOf, setGenActive, voiceByItem, host })));
     host.appendChild(grid);
 
     // 全勾 / 全不勾：grid 建好后再绑，作用到**每张**带勾选框的卡（含已采用——之前跳过
@@ -3900,6 +3900,59 @@
   // 选中的音频文件先只记在内存，点「保存」才落盘——取消不该在 voices/ 留垃圾文件。
   // bind＝confirmCard 已解析的 voiceByItem[id]（含 voices/ 现扫兜底），初值要跟徽章一致，
   // 不能只读 sidecar 缓存（手放文件没写 sidecar 行时，缓存里是空、徽章却有）。
+  // 确认台「编辑」弹框：就地改该条可复制提示词正文，保存写回 资产生图提示词.md
+  // （replacePromptCopyBody 只替换本条 `### 可复制提示词` 段），不再跳转提示词 tab 重建整面板。
+  function openPromptEditDialog(epName, item, reload) {
+    document.querySelectorAll(".confirm-pedit-modal").forEach((m) => m.remove());
+    const overlay = el("div", "confirm-pedit-modal confirm-manu-modal");
+    const box = el("div", "confirm-manu-box");
+    const title = el("strong");
+    title.style.cssText = "display:block;margin:0 0 10px;font-size:15px;";
+    title.textContent = `编辑提示词正文 · ${item.id}${item.name ? `（${item.name}）` : ""}`;
+    box.appendChild(title);
+
+    const ta = document.createElement("textarea");
+    ta.className = "pi-textarea confirm-pedit-ta";
+    ta.rows = 16;
+    ta.value = item.body || "";
+    ta.placeholder = "可复制提示词正文（一行一段，保存时自动按 `> ` 引用行格式写回）";
+    box.appendChild(ta);
+
+    const hint = el("div", "task-hint", "保存只替换本条在 资产生图提示词.md 的「### 可复制提示词」段，其它条目不动；中英结合时出图只用英文段。");
+    box.appendChild(hint);
+
+    const actionsRow = el("div", "confirm-manu-actions");
+    const saveBtn = el("button", "btn-primary confirm-pedit-save", "保存");
+    saveBtn.type = "button";
+    const cancelBtn = el("button", "btn-ghost confirm-manu-cancel", "取消");
+    cancelBtn.type = "button";
+    actionsRow.append(saveBtn, cancelBtn);
+    box.appendChild(actionsRow);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    ta.focus();
+
+    const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+    document.addEventListener("keydown", onKey);
+    cancelBtn.addEventListener("click", close);
+
+    saveBtn.addEventListener("click", async () => {
+      saveBtn.disabled = true;
+      try {
+        const fresh = await FS.readText(state.token, `剧集/${epName}/资产生图提示词.md`);
+        await FS.writeText(state.token, `剧集/${epName}/资产生图提示词.md`, RENDER.replacePromptCopyBody(fresh.text, item.id, ta.value.trimEnd()));
+        toast(`已保存 ${item.id} 的提示词正文`);
+        close();
+        reload();
+      } catch (error) {
+        toast("保存失败：" + (error?.message || error), true);
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
   function openVoiceDialog(epName, item, badgeEl, bind) {
     document.querySelectorAll(".confirm-voice-modal").forEach((m) => m.remove());
     const overlay = el("div", "confirm-voice-modal confirm-manu-modal");
@@ -4021,7 +4074,7 @@
 
   // 单卡：占位图 + ID/名 + 状态 + 操作（生成 / 上传并采用 / 编辑）。
   function confirmCard(item, ctx) {
-    const { ep, adopted, ratioOf, setGenActive, voiceByItem } = ctx;
+    const { ep, adopted, ratioOf, setGenActive, voiceByItem, host } = ctx;
     const isChar = classifyAssetItem(item)?.id === "char";
     const card = el("div", "confirm-card" + (item.isManual ? " is-manual" : "") + (adopted[item.id] ? " is-adopted" : ""));
     card.dataset.imgId = item.id;
@@ -4148,15 +4201,9 @@
     // 预览：看这张大图（还没图时提示先出图/上传）。
     prevBtn.addEventListener("click", () => previewCardImage(card, item));
 
-    // 编辑：切到「生图提示词」tab 并展开该条（手动卡无此按钮）。
-    if (editBtn) editBtn.addEventListener("click", () => {
-      state.activeView = "资产生图提示词.md";
-      renderDesk();
-      window.setTimeout(() => {
-        const target = document.querySelector(`.prompt-item[data-img-id="${CSS.escape(item.id)}"]`);
-        if (target) target.classList.add("is-expanded");
-      }, 300);
-    });
+    // 编辑：弹框就地改提示词正文（手动卡无此按钮）。旧版跳「生图提示词」tab 走 renderDesk，
+    // 会连上方正在生成的卡一起重建（同切 tab 那个坑），已废。
+    if (editBtn) editBtn.addEventListener("click", () => openPromptEditDialog(ep.name, item, () => loadView(host)));
 
     // 删除：真删本条已生成/采用的图（assets/ 里 `<id>[-N].*` 全部版本，只留最新也会
     // 被 latestAdopted 采用回去，所以全删），卡片回到「待出图」。不动 资产生图提示词.md

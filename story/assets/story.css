@@ -706,6 +706,9 @@ button { color: inherit; font: inherit; cursor: pointer; }
 /* 人物音色：卡面徽章 + 音色弹层（弹层骨架整套复用 .confirm-manu-*） */
 .confirm-voice-badge { font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-raised); color: var(--muted-deep); letter-spacing: 0.02em; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .confirm-voice-modal .confirm-manu-box { width: min(480px, 92vw); }
+/* 确认台「编辑提示词」弹框：正文长，加宽 */
+.confirm-pedit-modal .confirm-manu-box { width: min(640px, 94vw); }
+.confirm-pedit-ta { width: 100%; box-sizing: border-box; resize: vertical; }
 .confirm-voice-modal .confirm-manu-file-row { flex-wrap: wrap; }
 .confirm-voice-modal .confirm-voice-id { flex: 1 1 180px; min-width: 0; }
 /* 手动卡整体样式（紫色调以区分自动卡） */
