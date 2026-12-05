@@ -547,6 +547,11 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .copy-btn:hover { background: var(--primary); color: #fff; }
 .copy-pre { margin: 0; padding: 14px 16px; background: #fbfaf8; color: var(--text-soft); font: 400 12px/1.75 var(--font-latin); white-space: pre-wrap; word-break: break-word; max-height: 380px; overflow: auto; }
 .copy-block.is-zh .copy-pre { font-family: var(--font-body); }
+/* H3 单元：英文/中文左右对照（两栏等高，各自滚动；窄屏退回单列上下叠） */
+.h3-prompt-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: stretch; margin-bottom: 12px; }
+.h3-prompt-cols .copy-block { margin-bottom: 0; display: flex; flex-direction: column; height: 100%; }
+.h3-prompt-cols .copy-pre { flex: 1 1 auto; max-height: 520px; }
+@media (max-width: 760px) { .h3-prompt-cols { grid-template-columns: 1fr; } }
 
 /* ===== 资产列表 ===== */
 .asset-group { margin-bottom: 18px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); padding: 14px 18px; box-shadow: var(--shadow-glow); }

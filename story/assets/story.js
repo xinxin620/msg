@@ -2312,13 +2312,16 @@
       bodyEl.appendChild(table);
     }
 
-    if (unit.prompt) {
-      bodyEl.appendChild(copyBlock("H3 提示词（英文正文，整段投喂 H3）", unit.prompt, "en"));
+    const enBlock = unit.prompt ? copyBlock("H3 提示词（英文正文，整段投喂 H3）", unit.prompt, "en") : null;
+    const zhBlock = unit.contrast ? copyBlock("中文对照", unit.contrast, "zh") : null;
+    if (enBlock && zhBlock) {
+      const cols = el("div", "h3-prompt-cols");
+      cols.append(enBlock, zhBlock);
+      bodyEl.appendChild(cols);
     } else {
-      bodyEl.appendChild(el("p", "gen-hint", "本单元没解析出英文提示词块（### H3 提示词 下的 ```text 块）。"));
-    }
-    if (unit.contrast) {
-      bodyEl.appendChild(copyBlock("中文对照", unit.contrast, "zh"));
+      if (enBlock) bodyEl.appendChild(enBlock);
+      else bodyEl.appendChild(el("p", "gen-hint", "本单元没解析出英文提示词块（### H3 提示词 下的 ```text 块）。"));
+      if (zhBlock) bodyEl.appendChild(zhBlock);
     }
     card.appendChild(bodyEl);
     if (unit.truncated) {
