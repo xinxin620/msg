@@ -5893,7 +5893,7 @@
     req.className = "prompt-req";
     req.rows = 2;
     req.spellcheck = false;
-    req.placeholder = "重新推理诉求，例：上一镜借了走廊站位图，本镜改成客厅近景、人物由右向左走位、删掉越界的 <Picture 4>，台词不动。";
+    req.placeholder = "重新推理诉求，例：上一镜借了走廊站位图，本镜改成客厅近景、人物由右向左走位、删掉越界的 <Picture 4>，台词不动。留空也行＝只做硬性纠偏（改越界 <Picture N>、图里明显没有的画面），其余逐字不动。";
     extra.appendChild(req);
 
     const inferRow = el("div", "prompt-infer-row");
@@ -5922,7 +5922,6 @@
       const info = GEN.previewConfig();
       if (!info.ready) { toast("文本 API 未就绪：" + (info.missing[0] || "") + "（重推理要用支持视觉的文本模型）", true); return; }
       const reqText = req.value.trim();
-      if (!reqText && !extraImgs.length) { toast("写一句诉求或至少附一张图再推理", true); return; }
       const tpl = GEN.templateById("builtin-h3-continue");
       if (!tpl) { toast("续写骨架模板缺失", true); return; }
       // 读最新 H3分镜.md 切本单元块，只取元数据行；正文底稿用框内当前内容（含未保存的手工改动）。
