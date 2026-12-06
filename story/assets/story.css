@@ -817,7 +817,11 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .video-progress .vp-txt { font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; }
 /* 参考图槽区 */
 .video-refs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.video-ref-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; width: 100%; }
+.video-ref-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; width: 100%; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.video-ref-add, .video-ref-rematch { flex: 0 0 auto; padding: 6px 12px; font-size: 12px; border-radius: 8px; white-space: nowrap; }
+.video-ref-pick { flex: 0 0 auto; min-width: 120px; }
+.video-ref-pick .combo-btn { white-space: nowrap; padding: 6px 12px; font-size: 12px; border-radius: 8px; gap: 6px; }
+.video-ref-pick .combo-chevron .icon { width: 13px; height: 13px; }
 .video-refs-hint { font-size: 12px; color: var(--muted); }
 .video-ref-chip { position: relative; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; border: 2px solid var(--border); background: #f4f2ee; display: grid; place-items: center; }
 .video-ref-chip.is-ok { border-color: rgba(22, 138, 91, 0.7); }
@@ -832,8 +836,6 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .video-ref-label { position: absolute; left: 2px; bottom: 2px; font: 600 9px/1 var(--font-latin); color: #fff; background: rgba(16, 14, 20, 0.6); padding: 1px 4px; border-radius: 5px; }
 .video-ref-rm { position: absolute; top: 1px; right: 1px; width: 16px; height: 16px; line-height: 14px; text-align: center; padding: 0; font-size: 12px; color: #fff; background: rgba(16, 14, 20, 0.6); border: none; border-radius: 5px; cursor: pointer; }
 .video-ref-rm:hover { background: var(--danger); }
-.video-ref-add, .video-ref-rematch { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
-.video-ref-pick { min-width: 130px; flex: 0 1 auto; }
 /* 提示词弹窗：左英文（可编辑）右中文对照（只读） */
 .prompt-modal { width: min(1080px, 94vw); max-height: 86vh; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--radius-lg); background: var(--surface); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45); }
 .prompt-modal-head { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text); }
