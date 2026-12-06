@@ -5527,7 +5527,7 @@
         refsZone.appendChild(chip);
       });
       const actions = el("div", "video-ref-actions");
-      const addBtn = el("button", "btn-ghost video-ref-add", "＋ 加参考图");
+      const addBtn = el("button", "btn-ghost video-ref-add", "＋ 参考图");
       addBtn.type = "button"; addBtn.title = "从 02 已生成的资产里选，或直接传一张本地图";
       const pickCombo = comboSelect([{ value: "", label: "从资产选…" }, ...assetItems.map((a) => ({ value: a.id, label: (a.name || a.id) }))]);
       pickCombo.el.classList.add("video-ref-pick");
@@ -5561,13 +5561,13 @@
       });
       addBtn.addEventListener("click", () => { pickCombo.el.hidden = !pickCombo.el.hidden; if (!pickCombo.el.hidden) fileInput.click(); });
       actions.append(addBtn, pickCombo.el, fileInput);
-      const rematch = el("button", "btn-ghost video-ref-rematch", "重新自动匹配");
+      const rematch = el("button", "btn-ghost video-ref-rematch", "重新匹配");
       rematch.type = "button";
       rematch.title = "按分镜「主体映射/参考图」重算；本单元在 出片参考图.md 里的手动记录会被清掉（会先确认）";
       rematch.addEventListener("click", async () => {
         // 有手动记录才确认：清掉后删过的槽会回来、手选/手传的图会被分镜结果替换，且不可撤销。
         if (ctx.hasRefsRecord(unit.id) &&
-          !window.confirm(`重新自动匹配 ${unit.id}？\n\n这会清掉本单元的手动参考图记录（出片参考图.md 里那一行），\n槽位改回按分镜「主体映射/参考图」重算：\n· 你删掉的槽会回来\n· 你手选/手传的图会被替换\n\n只影响这一镜，不可撤销；已落盘的图片文件不删。`)) return;
+          !window.confirm(`重新匹配 ${unit.id}？\n\n这会清掉本单元的手动参考图记录（出片参考图.md 里那一行），\n槽位改回按分镜「主体映射/参考图」重算：\n· 你删掉的槽会回来\n· 你手选/手传的图会被替换\n\n只影响这一镜，不可撤销；已落盘的图片文件不删。`)) return;
         (refsByUnit[unit.id] || []).forEach((s) => s.thumbUrl && String(s.thumbUrl).startsWith("blob:") && URL.revokeObjectURL(s.thumbUrl));
         refsByUnit[unit.id] = await resolveUnitReferences(unit, assetItems, ep, ctx.exportOff);
         renderRefs();
@@ -5844,7 +5844,7 @@
     const assetCombo = comboSelect([{ value: "", label: "或从资产选…" }, ...(((ctx && ctx.assetItems) || []).map((a) => ({ value: a.id, label: (a.name || a.id) })))]);
     assetCombo.el.classList.add("prompt-asset-pick");
     const imgsHost = el("div", "task-imgs");
-    // 附图「挂为参考图」：写进本单元挂图槽 + 出片参考图.md（与卡上「＋ 加参考图」同一口径），
+    // 附图「挂为参考图」：写进本单元挂图槽 + 出片参考图.md（与卡上「＋ 参考图」同一口径），
     // 于是它拿到 <Picture N> 编号、出片真的投喂。上限按模式截断（reference 只喂前 3 张）。
     const modeNow = String(unit.meta?.["模式"] || "reference").toLowerCase();
     const capNow = modeNow === "base" ? 0 : modeNow === "first_frame" ? 1 : modeNow === "first_last_frame" ? 2 : 3;

@@ -817,7 +817,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .video-progress .vp-txt { font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; }
 /* 参考图槽区 */
 .video-refs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.video-ref-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; width: 100%; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.video-ref-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; width: 100%; }
 .video-ref-add, .video-ref-rematch { flex: 0 0 auto; padding: 6px 12px; font-size: 12px; border-radius: 8px; white-space: nowrap; }
 .video-ref-pick { flex: 0 0 auto; min-width: 120px; }
 .video-ref-pick .combo-btn { white-space: nowrap; padding: 6px 12px; font-size: 12px; border-radius: 8px; gap: 6px; }
