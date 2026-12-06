@@ -5574,7 +5574,7 @@
     delBtn.title = "删掉本单元已出/采用的视频文件（videos/ 里该 ID 全部版本），卡片回到「待出片」。不动 H3分镜.md。";
     acts.append(genBtn, promptBtn, prevBtn, delBtn);
     card.appendChild(acts);
-    if (unit.prompt) promptBtn.addEventListener("click", () => openPromptModal(unit));
+    if (unit.prompt) promptBtn.addEventListener("click", () => openPromptModal(unit, ctx));
     else promptBtn.disabled = true;
 
     const setStatus = (txt, cls) => {
@@ -5696,17 +5696,49 @@
     document.body.appendChild(overlay);
   }
 
-  // 提示词弹窗：左英文（可编辑，改动直接写回 unit.prompt——出片投喂的就是它）、右中文对照（只读）。
+  // 提示词弹窗：左英文（投喂这段，可编辑）、右中文对照（可编辑）。除手工改外，
+  // 可在「重新推理」区临时附图 + 写需求 → 只重写这一单元的正文块（不动参考图槽/绑定表），
+  // 结果即时写回内存（出片投喂生效）并写回 H3分镜.md 本单元（刷新不丢，其余单元字节不变）。
   let promptModalOverlay = null;
+  let activePromptInferCtrl = null; // 重推理单飞（同一时刻只允许一卡，关框即中止）
   function closePromptModal() {
     if (!promptModalOverlay) return;
     const overlay = promptModalOverlay;
     promptModalOverlay = null;
     overlay._onKey && document.removeEventListener("keydown", overlay._onKey);
+    overlay._cleanup && overlay._cleanup();
     overlay.remove();
   }
-  function openPromptModal(unit) {
+  // 只改当前单元块并写回 H3分镜.md：重读最新全文 → replaceH3UnitBody → parseH3 校验 →
+  // 写盘 → rescan → loadView（绝不 renderDesk，会刷掉正在出片/推理的卡）。en/zh 空＝该块不动。
+  async function writeBackH3Unit(unitId, en, zh) {
+    const ep = currentEpisode();
+    if (!ep) throw new Error("没有选中剧集");
+    const rel = `剧集/${ep.name}/H3分镜.md`;
+    const oldText = (await FS.readText(state.token, rel)).text;
+    const next = RENDER.replaceH3UnitBody(oldText, unitId, { prompt: en, contrast: zh });
+    const before = RENDER.parseH3(oldText).units.length;
+    const parsed = RENDER.parseH3(next);
+    if (parsed.units.length < before) throw new Error("写回后单元数变少，已放弃写入");
+    const hit = parsed.units.find((u) => u.id === unitId);
+    if (en && hit && !hit.prompt.trim()) throw new Error("写回后该单元仍解析不出正文，已放弃写入");
+    await FS.writeText(state.token, rel, next);
+    await rescanEpisodeFiles(ep.name);
+    return true;
+  }
+  function openPromptModal(unit, ctx) {
     closePromptModal();
+    const ep = (ctx && ctx.ep) || currentEpisode();
+    const slotsAll = (ctx && ctx.refsByUnit && ctx.refsByUnit[unit.id]) || [];
+    const voiceInfo = (ctx && ctx.voicesByUnit && ctx.voicesByUnit[unit.id]) || null;
+    const MAX_EXTRA = 6;
+    const MAX_EXTRA_B64 = 3.5 * 1024 * 1024;
+    const extraImgs = []; // { name, dataUrl, chip }
+    const totalExtra = () => extraImgs.reduce((s, im) => s + im.dataUrl.length, 0);
+    // 写回成功会 loadView 重建卡片（unit 对象脱离渲染列表），此后框内再改动需记 dirty、关框时补一次同步写回。
+    let syncedEn = unit.prompt, syncedZh = unit.contrast || "", savedOnce = false;
+    const markSynced = () => { syncedEn = en.value; syncedZh = zh.value; savedOnce = true; };
+
     const overlay = el("div", "confirm-preview-overlay");
     const box = el("div", "prompt-modal");
     const head = el("div", "prompt-modal-head");
@@ -5715,6 +5747,7 @@
     close.type = "button";
     head.appendChild(close);
     box.appendChild(head);
+
     const cols = el("div", "prompt-modal-cols");
     const left = el("div", "prompt-col");
     const leftHead = el("div", "prompt-col-head");
@@ -5730,13 +5763,203 @@
     copyBtn.addEventListener("click", () => copyText(en.value, copyBtn));
     left.append(leftHead, en);
     const right = el("div", "prompt-col");
-    right.appendChild(el("div", "prompt-col-head", "<b>中文对照（只读）</b>"));
-    const zh = el("pre", "prompt-col-text is-zh", escapeHtml(unit.contrast || "（本单元没有中文对照块）"));
-    right.append(zh);
+    const rightHead = el("div", "prompt-col-head");
+    rightHead.innerHTML = "<b>中文对照（可直接改）</b>";
+    const copyZh = el("button", "btn-ghost prompt-copy", "复制");
+    copyZh.type = "button";
+    rightHead.appendChild(copyZh);
+    const zh = document.createElement("textarea");
+    zh.className = "prompt-col-text is-zh";
+    zh.value = unit.contrast || "";
+    zh.spellcheck = false;
+    zh.placeholder = "（本单元没有中文对照块，可留空）";
+    zh.addEventListener("input", () => { unit.contrast = zh.value; });
+    copyZh.addEventListener("click", () => copyText(zh.value, copyZh));
+    right.append(rightHead, zh);
     cols.append(left, right);
     box.appendChild(cols);
-    box.appendChild(el("div", "prompt-modal-note", "改英文即时生效——点「出片」投喂的就是这里的内容；中文对照仅参考，不参与投喂。"));
+
+    // —— 重新推理区（仅本卡）——
+    const extra = el("div", "prompt-extra");
+
+    const imgRow = el("div", "prompt-imgrow");
+    imgRow.appendChild(el("span", "prompt-extra-label", "附图（仅本次推理参考，不改本单元出片挂图）"));
+    const pickBtn = el("button", "btn-ghost prompt-img-add", "＋ 传本地图");
+    pickBtn.type = "button";
+    pickBtn.title = "上传一张构图/站位/光线参考；只喂给模型帮助重写，不进 出片参考图.md、不出片时不投喂。需所选文本模型支持视觉。";
+    const fileInput = document.createElement("input");
+    fileInput.type = "file"; fileInput.accept = "image/*"; fileInput.style.display = "none";
+    const assetCombo = comboSelect([{ value: "", label: "或从资产选…" }, ...(((ctx && ctx.assetItems) || []).map((a) => ({ value: a.id, label: (a.name || a.id) })))]);
+    assetCombo.el.classList.add("prompt-asset-pick");
+    const imgsHost = el("div", "task-imgs");
+    function removeImg(im) {
+      const i = extraImgs.indexOf(im);
+      if (i >= 0) extraImgs.splice(i, 1);
+      im.chip.remove();
+    }
+    function pushImg(name, dataUrl) {
+      if (extraImgs.length >= MAX_EXTRA) { toast(`最多 ${MAX_EXTRA} 张附图，多余的已忽略`, true); return; }
+      if (totalExtra() + dataUrl.length > MAX_EXTRA_B64) { toast("附图总量接近上限（约 3.5MB），这张未加入", true); return; }
+      const chip = el("div", "task-img-chip");
+      const thumb = el("img"); thumb.src = dataUrl; thumb.alt = name; thumb.title = name;
+      const del = el("button", "task-img-del", "×"); del.type = "button"; del.title = "移除";
+      const im = { name, dataUrl, chip };
+      del.addEventListener("click", () => removeImg(im));
+      chip.append(thumb, del);
+      im.chip = chip;
+      imgsHost.appendChild(chip);
+      extraImgs.push(im);
+    }
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = "";
+      if (!file) return;
+      try { pushImg(file.name, await GEN.downscaleToDataUrl(file, 1024, 0.8)); }
+      catch (error) { toast("图片处理失败：" + (error?.message || error), true); }
+    });
+    pickBtn.addEventListener("click", () => fileInput.click());
+    assetCombo.onChange(async (id) => {
+      assetCombo.value = "";
+      if (!id) return;
+      const item = ((ctx && ctx.assetItems) || []).find((a) => a.id === id);
+      try {
+        const slot = await resolveSlotFile(ep, id, 1, 1, (item && item.name) || "");
+        if (slot.thumbUrl && String(slot.thumbUrl).startsWith("blob:")) URL.revokeObjectURL(slot.thumbUrl);
+        if (!slot.dataUrl) { toast("该资产还没有已采用图，先回 02 出图", true); return; }
+        pushImg(slot.charName || id, slot.dataUrl);
+      } catch (error) { toast("读取资产图失败：" + (error?.message || error), true); }
+    });
+    imgRow.append(pickBtn, assetCombo.el, fileInput);
+    extra.appendChild(imgRow);
+    extra.appendChild(imgsHost);
+
+    // 本单元已绑音色（只读展示；音频不单独上传——文本通道没有音频入参，改绑去 02）
+    if (voiceInfo && voiceInfo.voices.length) {
+      const vrow = el("div", "prompt-voice-line");
+      vrow.appendChild(el("span", "prompt-extra-label", "本单元已绑音色（供模型写 <Audio>，改绑去 02）"));
+      voiceInfo.voices.forEach((v) => {
+        const chip = el("span", "video-voice-chip");
+        chip.textContent = v.audioFile ? `🎵 ${v.name} · ${v.audioFile}` : `🎙 ${v.name} · ${v.voiceId}`;
+        vrow.appendChild(chip);
+      });
+      extra.appendChild(vrow);
+    }
+
+    const req = document.createElement("textarea");
+    req.className = "prompt-req";
+    req.rows = 2;
+    req.spellcheck = false;
+    req.placeholder = "重新推理诉求，例：上一镜借了走廊站位图，本镜改成客厅近景、人物由右向左走位、删掉越界的 <Picture 4>，台词不动。";
+    extra.appendChild(req);
+
+    const inferRow = el("div", "prompt-infer-row");
+    const inferBtn = el("button", "btn-primary prompt-infer", "重新推理");
+    inferBtn.type = "button";
+    inferBtn.title = "用附图+本单元挂图+已绑音色+上面的诉求，重写这一单元的英文正文与中文对照（只影响这张卡）。需所选文本模型支持视觉。";
+    const stopBtn = el("button", "btn-ghost btn-danger prompt-stop", "停止");
+    stopBtn.type = "button";
+    stopBtn.hidden = true;
+    const saveBtn = el("button", "btn-ghost prompt-save", "保存到分镜.md");
+    saveBtn.type = "button";
+    saveBtn.title = "把手工修改的英文/中文写回 H3分镜.md 本单元（重新推理成功后已自动写回，无需再点）。";
+    const inferNote = el("span", "prompt-infer-note", "推理只改这一张卡；附图与诉求仅本次有效。");
+    inferRow.append(inferBtn, stopBtn, saveBtn, inferNote);
+    extra.appendChild(inferRow);
+    box.appendChild(extra);
+
+    box.appendChild(el("div", "prompt-modal-note", "出片投喂的就是左侧英文段；改动即时生效，写回后刷新不丢。"));
     overlay.appendChild(box);
+
+    async function runInfer() {
+      if (activePromptInferCtrl) return;
+      if (!GEN) { toast("生成层未加载", true); return; }
+      const info = GEN.previewConfig();
+      if (!info.ready) { toast("文本 API 未就绪：" + (info.missing[0] || "") + "（重推理要用支持视觉的文本模型）", true); return; }
+      const reqText = req.value.trim();
+      if (!reqText && !extraImgs.length) { toast("写一句诉求或至少附一张图再推理", true); return; }
+      const tpl = GEN.templateById("builtin-h3-continue");
+      if (!tpl) { toast("续写骨架模板缺失", true); return; }
+      // 读最新 H3分镜.md 切本单元块当「现状」。
+      let block, oldText;
+      try {
+        oldText = (await FS.readText(state.token, `剧集/${ep.name}/H3分镜.md`)).text;
+        const esc = unit.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const i = oldText.search(new RegExp("^##\\s+" + esc + "\\b", "m"));
+        if (i < 0) { toast("文件里找不到该单元", true); return; }
+        const n = oldText.slice(i + 1).search(/^##\s+H3-UNIT-/m);
+        block = oldText.slice(i, n < 0 ? oldText.length : i + 1 + n).replace(/\s+$/, "");
+      } catch (error) { toast("读取失败：" + (error?.message || error), true); return; }
+
+      // 本单元真实挂图（<Picture N> 顺序，与喂图严格同源）。
+      const mode = String(unit.meta?.["模式"] || "reference").toLowerCase();
+      const cap = mode === "base" ? 0 : mode === "first_frame" ? 1 : mode === "first_last_frame" ? 2 : 3;
+      const real = slotsAll.filter((s) => s.dataUrl).slice().sort((a, b) => a.order - b.order).slice(0, cap);
+      const realList = real.length
+        ? real.map((s, k) => `<Picture ${k + 1}> = ${s.charName || s.imgId || "参考图"}`).join("\n")
+        : "（本单元无挂图：base 模式或图未出——正文不要写 <Picture N>，纯文字描述）";
+      const ids = real.map((s) => s.imgId).filter(Boolean);
+
+      let user = "只重写下面这个 H3-UNIT 的英文正文块与中文对照块，单元元数据（`- 时长/- 模式/- 主体映射/- 来源/- 镜头边界` 等行）原样保留、不要输出元数据。"
+        + "只输出两个 ```text 代码块：第一个是英文六段正文，第二个是逐段中文对照；代码块外不要任何解释、不要输出 `## H3-UNIT` 标题、不要输出第二个单元。\n\n"
+        + "【本单元现状（只换正文块，元数据别动）】\n" + block + "\n\n"
+        + "【本单元实际挂图（<Picture N> 顺序；正文引用的最大 <Picture N> 不得超过上面 " + real.length + " 张，道具/服装没挂图就纯文字写，绝不编越界编号）】\n" + realList;
+      if (extraImgs.length) user += "\n\n【补充参考图（仅供你理解画面，排在挂图之后，不占 <Picture N> 编号，正文里不得用 <Picture> 引用它们）】另附 " + extraImgs.length + " 张";
+      const vb = await voiceBindingBlock(ep.name, ids).catch(() => "");
+      if (vb) user += "\n\n" + vb;
+      if (reqText) user += "\n\n【创作者的重新推理要求（优先满足，但不得违反上面格式、不得让 <Picture N> 越界、台词非明确要求不擅改）】\n" + reqText;
+
+      const ctrl = new AbortController();
+      activePromptInferCtrl = ctrl;
+      inferBtn.disabled = true; inferBtn.textContent = "推理中…"; stopBtn.hidden = false;
+      inferNote.textContent = "正在重写本单元，请稍候…";
+      try {
+        const result = await GEN.generate({
+          system: tpl.content, user, maxTokens: 16000, signal: ctrl.signal,
+          images: [...real.map((s) => s.dataUrl), ...extraImgs.map((im) => im.dataUrl)],
+        });
+        const fences = [...String(result.content || "").matchAll(/```[a-zA-Z]*\r?\n([\s\S]*?)```/g)].map((m) => m[1].trim()).filter(Boolean);
+        const newEn = fences[0] || String(result.content || "").trim();
+        const newZh = fences[1] || "";
+        if (!newEn) throw new Error("模型没有返回正文");
+        unit.prompt = newEn; en.value = newEn;
+        if (newZh) { unit.contrast = newZh; zh.value = newZh; }
+        await writeBackH3Unit(unit.id, newEn, newZh);
+        markSynced();
+        inferNote.textContent = result.finishReason === "length"
+          ? "已重写并写回，但可能被输出上限截断——如不完整再点一次或手工补。"
+          : "已重写本单元并写回 H3分镜.md。";
+        toast(`已重新推理 ${unit.id}（仅本卡）`);
+      } catch (error) {
+        if (error?.name === "AbortError") inferNote.textContent = "已停止，未改动。";
+        else { inferNote.textContent = "推理失败，正文未改动。"; toast("重推理失败：" + (error?.message || error), true); }
+      } finally {
+        inferBtn.disabled = false; inferBtn.textContent = "重新推理"; stopBtn.hidden = true;
+        activePromptInferCtrl = null;
+      }
+    }
+    async function manualSave() {
+      saveBtn.disabled = true;
+      try {
+        await writeBackH3Unit(unit.id, en.value.trim(), zh.value.trim());
+        markSynced();
+        toast(`已写回 ${unit.id}`);
+      } catch (error) { toast("保存失败：" + (error?.message || error), true); }
+      finally { saveBtn.disabled = false; }
+    }
+    inferBtn.addEventListener("click", runInfer);
+    stopBtn.addEventListener("click", () => activePromptInferCtrl?.abort());
+    saveBtn.addEventListener("click", manualSave);
+
+    overlay._cleanup = () => {
+      if (activePromptInferCtrl) { activePromptInferCtrl.abort(); activePromptInferCtrl = null; }
+      // 写回过一次后再手工改过 → 关框补一次同步写回（写回触发 loadView 重建卡片，
+      // 此后框内改动若不落盘，刷新/重渲就丢）。没写回过＝纯内存改动，维持旧行为不写盘。
+      if (savedOnce && (en.value !== syncedEn || zh.value !== syncedZh)) {
+        writeBackH3Unit(unit.id, en.value.trim(), zh.value.trim())
+          .then(() => toast(`已写回 ${unit.id}`))
+          .catch((error) => { if (error?.message && !/没找到/.test(error.message)) toast("关框同步写回失败：" + error.message, true); });
+      }
+    };
     const onKey = (e) => { if (e.key === "Escape") closePromptModal(); };
     overlay._onKey = onKey;
     document.addEventListener("keydown", onKey);

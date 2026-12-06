@@ -777,5 +777,58 @@
     return out.join("\n");
   }
 
-  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, filterPromptDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, buildAdoptedManifest, formatAdoptedManifest, pickImgIds, imgTypeOf, parsePictureSlots, injectVoiceLines, TAGS };
+  // 只替换某单元「### H3 提示词 / ### 中文对照」小节内第一个 ``` 围栏的**内部正文**，
+  // 小节标题行、围栏行、单元元数据行、其它单元一律不动（03 出片卡提示词弹窗重推理/手改的写回）。
+  // prompt/contrast 传空＝该块不动；小节标题缺失且要替换时补「标题+围栏」整段；找不到单元抛中文。
+  // 调用方须传最新读到的全文，写回后再用 parseH3 校验（同 replacePromptCopyBody 约定）。
+  function replaceH3UnitBody(text, unitId, bodies) {
+    const src = String(text || "").replace(/\r\n?/g, "\n");
+    const esc = String(unitId || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const idx = src.search(new RegExp("^##\\s+" + esc + "\\b", "m"));
+    if (idx < 0) throw new Error("没找到单元 " + unitId);
+    const nextIdx = src.slice(idx + 1).search(/^##\s+H3-UNIT-/m);
+    const blockEnd = nextIdx < 0 ? src.length : idx + 1 + nextIdx;
+    const newPrompt = String(bodies && bodies.prompt != null ? bodies.prompt : "").trim();
+    const newZh = String(bodies && bodies.contrast != null ? bodies.contrast : "").trim();
+    if (!newPrompt && !newZh) return src;
+
+    const lines = src.slice(idx, blockEnd).split("\n");
+    // 认「### H3 提示词」或「### 中文对照」开头的小节标题（兼容带括号说明的写法）。
+    const headRe = (zh) => new RegExp("^###\\s*" + (zh ? "中文对照" : "H3\\s*提示词"));
+    const replaceSection = (zh, body) => {
+      if (!body) return true;
+      let h = -1;
+      for (let i = 0; i < lines.length; i++) {
+        if (headRe(zh).test(lines[i].trim())) { h = i; break; }
+      }
+      if (h < 0) return false; // 标题缺失：交给补写路径
+      let open = -1;
+      for (let i = h + 1; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (/^#{1,3}\s/.test(t)) break; // 小节还没开围栏就结束
+        if (/^```/.test(t)) { open = i; break; }
+      }
+      if (open < 0) return false;
+      let close = -1;
+      for (let i = open + 1; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (/^```/.test(t)) { close = i; break; }
+        if (/^##\s/.test(t)) break; // 截断围栏兜到下个单元标题为止
+      }
+      const inner = body.split("\n");
+      if (close < 0) lines.splice(open + 1, lines.length - (open + 1), ...inner, "```");
+      else lines.splice(open + 1, close - (open + 1), ...inner);
+      return true;
+    };
+    const appended = [];
+    if (!replaceSection(false, newPrompt)) appended.push("### H3 提示词", "", "```text", ...newPrompt.split("\n"), "```");
+    if (!replaceSection(true, newZh)) appended.push("### 中文对照", "", "```text", ...newZh.split("\n"), "```");
+    if (appended.length) {
+      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      lines.push("", ...appended);
+    }
+    return src.slice(0, idx) + lines.join("\n") + src.slice(blockEnd);
+  }
+
+  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, filterPromptDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, buildAdoptedManifest, formatAdoptedManifest, pickImgIds, imgTypeOf, parsePictureSlots, injectVoiceLines, replaceH3UnitBody, TAGS };
 })();
