@@ -5907,7 +5907,9 @@
     saveBtn.type = "button";
     saveBtn.title = "把手工修改的英文/中文写回 H3分镜.md 本单元（重新推理成功后已自动写回，无需再点）。";
     const inferNote = el("span", "prompt-infer-note", "以左侧现稿为底稿微调，只改这一张卡；附图与诉求仅本次有效。");
-    inferRow.append(inferBtn, stopBtn, saveBtn, inferNote);
+    const inferSpin = el("span", "spin prompt-infer-spin");
+    inferSpin.hidden = true;
+    inferRow.append(inferBtn, stopBtn, saveBtn, inferSpin, inferNote);
     extra.appendChild(inferRow);
     box.appendChild(extra);
 
@@ -5960,7 +5962,16 @@
       const ctrl = new AbortController();
       activePromptInferCtrl = ctrl;
       inferBtn.disabled = true; inferBtn.textContent = "推理中…"; stopBtn.hidden = false;
-      inferNote.textContent = "正在重写本单元，请稍候…";
+      inferSpin.hidden = false;
+      // 文本 API 走 server.py 整包转发（server.py:814 read 完整段），拿不到逐 token 流；
+      // 用计时器 + 转圈证明「还活着」，跑完再报总耗时。
+      const t0 = Date.now();
+      const fmtSec = (s) => (s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${String(s % 60).padStart(2, "0")} 秒`);
+      inferNote.textContent = "正在重写本单元…已耗时 0 秒（整段返回后才写回，勿关框）";
+      const tick = setInterval(() => {
+        const el2 = Math.round((Date.now() - t0) / 1000);
+        inferNote.textContent = `正在重写本单元…已耗时 ${fmtSec(el2)}（整段返回后才写回，勿关框）`;
+      }, 1000);
       try {
         const result = await GEN.generate({
           system: tpl.content, user, maxTokens: 16000, signal: ctrl.signal,
@@ -5974,14 +5985,16 @@
         if (newZh) { unit.contrast = newZh; zh.value = newZh; }
         await writeBackH3Unit(unit.id, newEn, newZh);
         markSynced();
+        const took = fmtSec(Math.round((Date.now() - t0) / 1000));
         inferNote.textContent = result.finishReason === "length"
-          ? "已微调并写回，但可能被输出上限截断——如不完整再点一次或手工补。"
-          : "已按诉求微调本单元并写回 H3分镜.md。";
-        toast(`已按诉求微调 ${unit.id}（仅本卡）`);
+          ? `已微调并写回（耗时 ${took}），但可能被输出上限截断——如不完整再点一次或手工补。`
+          : `已完成，耗时 ${took}：已按诉求微调本单元并写回 H3分镜.md。`;
+        toast(`已按诉求微调 ${unit.id}（仅本卡，${took}）`);
       } catch (error) {
         if (error?.name === "AbortError") inferNote.textContent = "已停止，未改动。";
         else { inferNote.textContent = "推理失败，正文未改动。"; toast("重推理失败：" + (error?.message || error), true); }
       } finally {
+        clearInterval(tick); inferSpin.hidden = true;
         inferBtn.disabled = false; inferBtn.textContent = "重新推理"; stopBtn.hidden = true;
         activePromptInferCtrl = null;
       }
