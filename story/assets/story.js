@@ -5783,7 +5783,7 @@
     const extra = el("div", "prompt-extra");
 
     const imgRow = el("div", "prompt-imgrow");
-    imgRow.appendChild(el("span", "prompt-extra-label", "附图（仅本次推理参考，不改本单元出片挂图）"));
+    imgRow.appendChild(el("span", "prompt-extra-label", "附图（可选：卡片上的 P 挂图已自动随推理带上，这里只加挂图之外的参考）"));
     const pickBtn = el("button", "btn-ghost prompt-img-add", "＋ 传本地图");
     pickBtn.type = "button";
     pickBtn.title = "上传一张构图/站位/光线参考；只喂给模型帮助重写，不进 出片参考图.md、不出片时不投喂。需所选文本模型支持视觉。";
