@@ -505,18 +505,25 @@
       }
     }
     if (audios.length) {
-      const upAudios = [];
-      for (let i = 0; i < audios.length; i++) {
-        const { blob, fileName } = audios[i];
-        const ext = /\.([a-z0-9]+)$/i.exec(String(fileName || ""))?.[1]?.toLowerCase() || "mp3";
-        upAudios.push(await comfyUploadMedia(blob, `ms_voice_${Date.now()}_${i}.${ext}`, cfg.profile, "参考音色"));
+      // 用户口径（20261204-81）：工作流没有音频槽＝跳过音色注入、只告警，照常出片。
+      // 与图片分支刻意不同——参考图是画面主体，接不上＝出片必错，仍硬报错；
+      // 音色只是口型/质感参考，退回纯提示词出片照样能用，不该毁掉整段片。
+      // 先探再传：没槽就根本不上传（音频几 MB，白传一次纯浪费）。
+      const probe = typeof IMG().hasAudioInput === "function" ? IMG().hasAudioInput(basePrompt) : true;
+      if (!probe) {
+        onWarn?.(`本镜绑了 ${audios.length} 段参考音色，但这个工作流没有音频输入节点（LoadAudio / DT_MediaLoader 的 audios 槽），已跳过音色注入、照常出片。要真喂音色：换带音频槽的 H3 工作流，或到 02 解绑该人物音色。`);
+      } else {
+        const upAudios = [];
+        for (let i = 0; i < audios.length; i++) {
+          const { blob, fileName } = audios[i];
+          const ext = /\.([a-z0-9]+)$/i.exec(String(fileName || ""))?.[1]?.toLowerCase() || "mp3";
+          upAudios.push(await comfyUploadMedia(blob, `ms_voice_${Date.now()}_${i}.${ext}`, cfg.profile, "参考音色"));
+        }
+        const res = IMG().applyRefAudios(basePrompt, upAudios, { authoritative, types });
+        // 兜底：探测与注入判据若漂移（如 media_state 是连线来的），同样只告警不拦出片。
+        if (!res.ok) onWarn?.(`已上传 ${upAudios.length} 段参考音色，但工作流的音频入口接不上（media_state 由连线提供时不覆写），本次未注入，照常出片。`);
+        else if (res.dropped > 0) onWarn?.(`本镜绑了 ${upAudios.length} 段音色，工作流音频槽只有 ${upAudios.length - res.dropped} 个，多余的 ${res.dropped} 段未注入。`);
       }
-      const res = IMG().applyRefAudios(basePrompt, upAudios, { authoritative, types });
-      // 有音色可喂却没有任何音频输入节点＝静默丢音色，明确报错（对齐图片先例，别假装带上了）。
-      if (!res.ok) {
-        throw new Error(`已上传 ${upAudios.length} 段参考音色，但这个工作流里没有音频输入节点（LoadAudio / DT_MediaLoader 的 audios 槽）可接——换带音频槽的 H3 工作流，或到 02 解绑该人物音色。`);
-      }
-      if (res.dropped > 0) onWarn?.(`本镜绑了 ${upAudios.length} 段音色，工作流音频槽只有 ${upAudios.length - res.dropped} 个，多余的 ${res.dropped} 段未注入。`);
     }
     if (authoritative) IMG().clearBakedTemplates(basePrompt); // 清工作流自带烧死文本模板（在注入提示词前）
     const finalPrompt = (() => {

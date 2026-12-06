@@ -846,10 +846,19 @@
     return uploaded.length > 0;
   }
 
+  // 工作流有没有音频入口——与 applyRefAudios 的两条命中路径逐字同判据，抽出来给上层「先探再传」用：
+  // 没有槽就不该白传几 MB 音频（上传成功却无处可写＝静默丢，用户口径改成只告警、照常出片）。
+  function hasAudioInput(promptObj) {
+    const nodes = Object.values(promptObj || {});
+    if (nodes.some((n) => WF_MEDIA_LOADERS[n?.class_type]?.kind === "audio")) return true;
+    const dt = nodes.find((n) => String(n?.class_type || "") === WF_DT_BUNDLE_CLASS);
+    return !!(dt?.inputs && !Array.isArray(dt.inputs.media_state));
+  }
+
   // 参考音色注入（02 人物绑的音频 → 工作流音频槽），与 applyRefImages 同形但两处刻意不同：
   // ① 音频数 > 槽数时**不轮转复用**（把 A 的嗓子喂进 B 的嘴是语义错误，图片复用同一底图无害）——
   //    只填前 N 槽，返回未注入数供上层告警；② 没有 LoadAudio 节点时走 DT_MediaLoader 的 audios 段。
-  // 返回 {ok, dropped}：ok=false＝工作流没有任何音频输入节点（上层该报错，别静默吞掉音色）。
+  // 返回 {ok, dropped}：ok=false＝没有任何音频输入节点（与 hasAudioInput 同判据）。上层只告警、不拦出片。
   function applyRefAudios(promptObj, uploaded, opts = {}) {
     const { authoritative = true, types = null } = opts;
     const loadNodes = Object.entries(promptObj || {}).filter(([, n]) => WF_MEDIA_LOADERS[n?.class_type]?.kind === "audio");
@@ -1174,6 +1183,6 @@
     comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, comfyImageWorkflows, generateImageComfy,
     comfyWorkflowFields, capWfParam, capWfEdits, comfySecondsField,
     comfyReadWorkflow, comfyWorkflowGroups, comfyObjectInfo,
-    applyRefImages, applyRefAudios, applyDtMediaState, clearBakedTemplates,
+    applyRefImages, applyRefAudios, hasAudioInput, applyDtMediaState, clearBakedTemplates,
   };
 })();
