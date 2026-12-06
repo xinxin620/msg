@@ -119,13 +119,10 @@
   // scope="export"＝禁用只作用于「03 出片」（不进 03 选资产/自动匹配、已挂槽位不投喂）。
   function assetToggleBtn(epName, item, disabled, reload, scope) {
     const id = item.id;
-    const off = disabled.has(id);
+    let off = disabled.has(id);
     const exportScope = scope === "export";
-    const btn = el("button",
-      (exportScope ? "btn-ghost confirm-export-toggle" : "pi-act pi-toggle") + (off ? " is-off" : ""),
-      exportScope ? (off ? "启用出片" : "禁用出片") : (off ? "启用" : "禁用"));
-    btn.type = "button";
-    btn.title = scope === "visual"
+    const label = () => (exportScope ? (off ? "启用出片" : "禁用出片") : (off ? "启用" : "禁用"));
+    const tip = () => (scope === "visual"
       ? (off
         ? "重新启用：跑「生图提示词」文本生成时，这条会重新喂给 AI"
         : "禁用：跑「生图提示词」文本生成时，这条不喂给 AI（不影响确认台出图）")
@@ -135,13 +132,29 @@
           : "禁用出片：这条资产不进「03 出片」（不自动匹配、不出现在选资产下拉、已挂槽位不投喂）。与生图提示词禁用无关，不影响本卡出图。")
         : (off
           ? "重新启用：这条资产回到「资产确认台」参与出图"
-          : "禁用：这条资产不进「资产确认台」、不参与批量出图（已生成的图不删）");
+          : "禁用：这条资产不进「资产确认台」、不参与批量出图（已生成的图不删）"));
+    const btn = el("button",
+      (exportScope ? "btn-ghost confirm-export-toggle" : "pi-act pi-toggle") + (off ? " is-off" : ""), label());
+    btn.type = "button";
+    btn.title = tip();
     btn.addEventListener("click", async (event) => {
       event.stopPropagation(); // 别触发 head 的展开/收起
       btn.disabled = true;
       try {
         await toggleDisabledAsset(epName, id, disabled, exportScope ? DISABLED_EXPORT_FILE : DISABLED_ASSETS_FILE);
-        reload();
+        // 内存集合与按钮态就地同步（export 档不重渲，下次点击要读到新 off）。
+        if (off) disabled.delete(id); else disabled.add(id);
+        off = !off;
+        if (exportScope) {
+          // 禁用出片不改卡片构成（不隐藏/不移位）＝就地更新，绝不 loadView 整板重渲（整板重建缩略图异步重读＝闪烁）。
+          btn.classList.toggle("is-off", off);
+          btn.textContent = label();
+          btn.title = tip();
+          btn.disabled = false;
+          reload(off);
+        } else {
+          reload();
+        }
       } catch (error) {
         toast("切换失败：" + (error?.message || error), true);
         btn.disabled = false;
@@ -4542,12 +4555,11 @@
     }
     meta.appendChild(el("span", "ai-name", escapeHtml(item.name || "")));
     meta.appendChild(el("span", "confirm-status", adopted[item.id] ? "已采用" : item.body ? "待出图" : "缺正文"));
-    // 「已禁用出片」徽标：仅禁用出片时显（不进 03 出片，本卡出图不受影响）。
-    if (exportDisabled) {
-      const eb = el("span", "confirm-tag confirm-tag-export", "已禁用出片");
-      eb.title = "该资产已禁用出片：不进「03 出片」的参考图/挂图（不影响本卡在 02 的出图）。点「启用出片」恢复。";
-      meta.appendChild(eb);
-    }
+    // 「已禁用出片」徽标：常建、hidden 控显——切换时就地翻转,不重渲整板。
+    const exportBadge = el("span", "confirm-tag confirm-tag-export", "已禁用出片");
+    exportBadge.title = "该资产已禁用出片：不进「03 出片」的参考图/挂图（不影响本卡在 02 的出图）。点「启用出片」恢复。";
+    exportBadge.hidden = !exportDisabled;
+    meta.appendChild(exportBadge);
     // 人物卡音色徽章（textContent：文件名/voice_id 来自磁盘/用户＝不可信）。非人物卡不显。
     let voiceBadge = null;
     if (isChar) {
@@ -4607,7 +4619,11 @@
       actions.appendChild(voiceBtn);
     }
     // 「禁用出片」开关：另一张表 禁用出片.md，只作用 03 出片；与生图提示词禁用无关、不影响本卡出图。
-    if (exportOff) actions.appendChild(assetToggleBtn(ep.name, item, exportOff, () => loadView(host), "export"));
+    // reload(off)＝就地翻转卡置灰+徽标（按钮自身由 assetToggleBtn 同步），不 loadView 整板重渲（重渲＝闪烁）。
+    if (exportOff) actions.appendChild(assetToggleBtn(ep.name, item, exportOff, (off) => {
+      card.classList.toggle("is-export-off", off);
+      exportBadge.hidden = !off;
+    }, "export"));
     actions.appendChild(delBtn);
     card.appendChild(actions);
     // 点缩略图也可开预览（没图时提示）。
