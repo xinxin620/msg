@@ -5893,7 +5893,7 @@
     req.className = "prompt-req";
     req.rows = 2;
     req.spellcheck = false;
-    req.placeholder = "重新推理诉求，例：上一镜借了走廊站位图，本镜改成客厅近景、人物由右向左走位、删掉越界的 <Picture 4>，台词不动。留空也行＝只做硬性纠偏（改越界 <Picture N>、图里明显没有的画面），其余逐字不动。";
+    req.placeholder = "重新推理诉求，例：上一镜借了走廊站位图，本镜改成客厅近景、人物由右向左走位、删掉越界的 <Picture 4>，台词不动。留空也行＝只做素材对账式硬性纠偏（越界 <Picture N>、素材被删/换用途后悬空的 <Subject N> 环境条目、图里明显没有的画面），其余逐字不动。";
     extra.appendChild(req);
 
     const inferRow = el("div", "prompt-infer-row");
@@ -5941,8 +5941,24 @@
       const cap = mode === "base" ? 0 : mode === "first_frame" ? 1 : mode === "first_last_frame" ? 2 : 3;
       const real = slotsAll.filter((s) => s.dataUrl).slice().sort((a, b) => a.order - b.order).slice(0, cap);
       const realList = real.length
-        ? real.map((s, k) => `<Picture ${k + 1}> = ${s.charName || s.imgId || "参考图"}`).join("\n")
+        ? real.map((s, k) => `<Picture ${k + 1}> = ${s.charName || s.imgId || "参考图"}${s.imgId ? "（" + s.imgId + "）" : ""}`
+          + (Number(s.picture) && Number(s.picture) !== k + 1 ? `｜卡片标 P${s.picture}，以本行 <Picture ${k + 1}> 为准` : "")).join("\n")
         : "（本单元无挂图：base 模式或图未出——正文不要写 <Picture N>，纯文字描述）";
+      // 现稿里每条 <Subject N> 定义行 + 它实际引用的图号：对账规则逐条点名，
+      // 不靠关键词猜「哪条是环境条目」（写法太多样，`studio apartment` 这类会漏）。
+      const subjectLines = String(en.value || "").split(/\r?\n/)
+        .map((ln) => ln.trim())
+        .filter((ln) => /^<Subject\s+\d+>/i.test(ln)
+          && !/stays silent|does not speak|always uses one fixed voice|voice-timbre/i.test(ln))
+        .map((ln) => {
+          const pics = [...ln.matchAll(/<Picture\s+(\d+)/gi)].map((m) => Number(m[1]));
+          const bad = pics.filter((p) => p > real.length);
+          const tag = (arr) => arr.map((p) => `<Picture ${p}>`).join("、");
+          return "- `" + ln.slice(0, 90) + (ln.length > 90 ? "…" : "") + "`"
+            + (bad.length ? ` → 引用 ${tag(bad)}｜越界（只有 ${real.length} 张图）`
+              : pics.length ? ` → 引用 ${tag(pics)}`
+              : " → 未引用任何 <Picture N>（纯文字定义，或素材已删的悬空条目）");
+        });
       const ids = real.map((s) => s.imgId).filter(Boolean);
 
       let user = "下面这个 H3-UNIT 的提示词**已有成稿**（框内当前文本），请**在它基础上做最小修改**：只改【创作者的修改要求】要求的地方，未被要求涉及的句子逐字保留（措辞、语序、换行、段落结构都不动），不整体重写、不顺手扩写润色。"
@@ -5951,12 +5967,21 @@
         + "【本单元原始块（正文以下面现稿为准，只看元数据/镜头结构）】\n" + block + "\n\n"
         + "【英文正文现稿（修改底稿）】\n```text\n" + (en.value || "").trim() + "\n```\n\n"
         + "【中文对照现稿（修改底稿）】\n```text\n" + ((zh.value || "").trim() || "（无中文对照现稿：按英文现稿逐段新写一份）") + "\n```\n\n"
-        + "【本单元实际挂图（<Picture N> 顺序；正文引用的最大 <Picture N> 不得超过上面 " + real.length + " 张，道具/服装没挂图就纯文字写，绝不编越界编号）】\n" + realList;
+        + "【本单元实际挂图（<Picture N> 按下面顺序编号，共 " + real.length + " 张；道具/服装没挂图就纯文字写，绝不编越界编号）】\n" + realList + "\n\n"
+        + "【素材对账（硬性，与创作者要求同等优先，不受「最小修改」限制约束）】逐条核正文里每个 <Subject N> / <Picture N> / <Audio N>：\n"
+        + "① 正文引用的最大 <Picture N> 不得超过上面 " + real.length + " 张，越界的改号或删除。\n"
+        + "② 现稿的 <Subject N> 定义行逐条对账" + (subjectLines.length ? "：\n" + subjectLines.join("\n") : "（现稿没有）") + "\n"
+        + "   上面每条都要核：它引用的 <Picture N> 必须在实际挂图清单里、且那张图的内容与用途确实匹配这行定义（身份图配角色、地理图配环境、构图图配站位）。"
+        + "标了「越界」或「未引用任何 <Picture N>」而它其实是环境/场景/站位条目的，**整条删掉**，把它承载的几何/材质/光线事实降级成不带 <Picture N> 的文字锁，写进 retention_analysis 与 detailed_description 对应镜头；不许保留悬空条目，也不许只在原句里改个号。\n"
+        + "③ 上面清单里有、正文却没定义的图 → 按它的实际内容补一条定义（身份/构图/起始帧按图判断，别照抄旧稿用途）。\n"
+        + "④ <Audio N> 只允许挂在【本集已绑参考音色】表里查得到、且本单元确实定义了该 <Subject N> 的角色上：主体条目被删或改号，对应 <Audio N> 行与 retention 里的 Audio 条目一起改/一起删；表里没有的 IMG-ID 不凭空加 Audio。\n"
+        + "⑤ 编号连续化：对账后正文用到的 <Picture N>/<Subject N> 从 1 起连续，不跳号；同一张图在全文只属一个主体。\n"
+        + "以上 ①~⑤ 只动标签与指代，剧情、镜头数、逐字台词、时长一律不变。";
       if (extraImgs.length) user += "\n\n【补充参考图（仅供你理解画面，排在挂图之后，不占 <Picture N> 编号，正文里不得用 <Picture> 引用它们）】另附 " + extraImgs.length + " 张";
       const vb = await voiceBindingBlock(ep.name, ids).catch(() => "");
       if (vb) user += "\n\n" + vb;
       if (reqText) user += "\n\n【创作者的修改要求（优先满足，但只允许改动与此要求直接相关的句子，不得违反上面格式、不得让 <Picture N> 越界、台词非明确要求不擅改）】\n" + reqText;
-      else user += "\n\n【创作者的修改要求】本次未填具体要求：只做硬性纠偏（如正文引用了越界的 <Picture N>、或提到附图里明显没有的画面元素），其余逐字不动。";
+      else user += "\n\n【创作者的修改要求】本次未填具体要求：只做上面【素材对账】①~⑤ 的硬性纠偏（越界 <Picture N>、素材被删或换用途后悬空的 <Subject N> 环境条目、附图里明显没有的画面元素），除此之外逐字不动。";
 
       const ctrl = new AbortController();
       activePromptInferCtrl = ctrl;
