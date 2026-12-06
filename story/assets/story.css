@@ -753,6 +753,14 @@ button { color: inherit; font: inherit; cursor: pointer; }
 /* 手动卡整体样式（紫色调以区分自动卡） */
 .confirm-card.is-manual { border-color: rgba(33, 113, 204, 0.35); }
 .confirm-card.is-manual.is-adopted { border-color: rgba(22, 138, 91, 0.5); }
+/* 「禁用出片」：卡保留可见+置灰标禁用态（只影响 03 出片，不影响本卡出图） */
+.confirm-card.is-export-off { opacity: 0.55; }
+.confirm-card.is-export-off .confirm-img { filter: grayscale(0.5); }
+.confirm-tag-export { color: var(--danger); background: rgba(229, 77, 66, 0.08); border: 1px solid #f0c4c0; }
+.confirm-export-toggle { padding: 6px 11px; font-size: 12px; border-radius: 9px; }
+.confirm-export-toggle.is-off { color: var(--danger); border-color: #f0c4c0; }
+/* 03 出片卡：已挂但被禁用出片的参考图槽＝置灰不投喂（缩略图保留、记录不丢、可逆） */
+.video-ref-chip.is-disabled { opacity: 0.45; filter: grayscale(0.6); }
 /* 「新增卡片」按钮 */
 .confirm-add-manu { margin-left: auto; }
 .confirm-empty-manual .confirm-add-manu { margin: 16px auto 0; }
@@ -809,6 +817,11 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .video-progress .vp-txt { font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; }
 /* 参考图槽区 */
 .video-refs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.video-ref-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; width: 100%; }
+.video-ref-add, .video-ref-rematch { flex: 0 0 auto; padding: 6px 12px; font-size: 12px; border-radius: 8px; white-space: nowrap; }
+.video-ref-pick { flex: 0 0 auto; min-width: 120px; }
+.video-ref-pick .combo-btn { white-space: nowrap; padding: 6px 12px; font-size: 12px; border-radius: 8px; gap: 6px; }
+.video-ref-pick .combo-chevron .icon { width: 13px; height: 13px; }
 .video-refs-hint { font-size: 12px; color: var(--muted); }
 .video-ref-chip { position: relative; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; border: 2px solid var(--border); background: #f4f2ee; display: grid; place-items: center; }
 .video-ref-chip.is-ok { border-color: rgba(22, 138, 91, 0.7); }
@@ -817,14 +830,12 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .video-ref-thumb { width: 100%; height: 100%; object-fit: cover; }
 .video-ref-ph { font-size: 10px; color: var(--muted-deep); text-align: center; line-height: 1.1; }
 /* 本镜音色行（跟随 02 人物卡，纯展示） */
-.video-voice-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.video-voice-chip { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--surface-raised); color: var(--text-soft); border: 1px solid var(--border); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.video-voice-more, .video-voice-api-note { font-size: 11px; color: var(--muted); }
+.video-voice-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.video-voice-chip { flex: 0 1 auto; min-width: 0; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--surface-raised); color: var(--text-soft); border: 1px solid var(--border); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.video-voice-more, .video-voice-api-note { flex: 0 0 auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .video-ref-label { position: absolute; left: 2px; bottom: 2px; font: 600 9px/1 var(--font-latin); color: #fff; background: rgba(16, 14, 20, 0.6); padding: 1px 4px; border-radius: 5px; }
 .video-ref-rm { position: absolute; top: 1px; right: 1px; width: 16px; height: 16px; line-height: 14px; text-align: center; padding: 0; font-size: 12px; color: #fff; background: rgba(16, 14, 20, 0.6); border: none; border-radius: 5px; cursor: pointer; }
 .video-ref-rm:hover { background: var(--danger); }
-.video-ref-add, .video-ref-rematch { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
-.video-ref-pick { min-width: 130px; }
 /* 提示词弹窗：左英文（可编辑）右中文对照（只读） */
 .prompt-modal { width: min(1080px, 94vw); max-height: 86vh; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--radius-lg); background: var(--surface); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45); }
 .prompt-modal-head { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text); }
