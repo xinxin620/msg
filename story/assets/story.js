@@ -112,27 +112,35 @@
     return sec ? ASSET_TYPES.find((t) => t.headRe.test(sec)) || null : null;
   }
 
-  /* ---- 资产启用/禁用：一张 sidecar 存被禁 ID，两个 tab 各管一段 ---- */
-  // 启用/禁用切换按钮：两个 tab 各管一段、互不联动，一律精确匹配自身 ID。
+  /* ---- 资产启用/禁用：一张 sidecar 存被禁 ID，各 tab/各档各管一段 ---- */
+  // 启用/禁用切换按钮：各档各管一段、互不联动，一律精确匹配自身 ID。
   // scope="visual"＝禁用只作用于「生图提示词文本生成」（过滤喂 AI 的 视觉设定.md）；
-  // scope="prompts"＝禁用只作用于「资产确认台出图」。
+  // scope="prompts"＝禁用只作用于「资产确认台出图」（该条不进确认台）；
+  // scope="export"＝禁用只作用于「03 出片」（不进 03 选资产/自动匹配、已挂槽位不投喂）。
   function assetToggleBtn(epName, item, disabled, reload, scope) {
     const id = item.id;
     const off = disabled.has(id);
-    const btn = el("button", "pi-act pi-toggle" + (off ? " is-off" : ""), off ? "启用" : "禁用");
+    const exportScope = scope === "export";
+    const btn = el("button",
+      (exportScope ? "btn-ghost confirm-export-toggle" : "pi-act pi-toggle") + (off ? " is-off" : ""),
+      exportScope ? (off ? "启用出片" : "禁用出片") : (off ? "启用" : "禁用"));
     btn.type = "button";
     btn.title = scope === "visual"
       ? (off
         ? "重新启用：跑「生图提示词」文本生成时，这条会重新喂给 AI"
         : "禁用：跑「生图提示词」文本生成时，这条不喂给 AI（不影响确认台出图）")
-      : (off
-        ? "重新启用：这条资产回到「资产确认台」参与出图"
-        : "禁用：这条资产不进「资产确认台」、不参与批量出图（已生成的图不删）");
+      : exportScope
+        ? (off
+          ? "重新启用：这条资产回到「03 出片」参与参考图/挂图"
+          : "禁用出片：这条资产不进「03 出片」（不自动匹配、不出现在选资产下拉、已挂槽位不投喂）。与生图提示词禁用无关，不影响本卡出图。")
+        : (off
+          ? "重新启用：这条资产回到「资产确认台」参与出图"
+          : "禁用：这条资产不进「资产确认台」、不参与批量出图（已生成的图不删）");
     btn.addEventListener("click", async (event) => {
       event.stopPropagation(); // 别触发 head 的展开/收起
       btn.disabled = true;
       try {
-        await toggleDisabledAsset(epName, id, disabled);
+        await toggleDisabledAsset(epName, id, disabled, exportScope ? DISABLED_EXPORT_FILE : DISABLED_ASSETS_FILE);
         reload();
       } catch (error) {
         toast("切换失败：" + (error?.message || error), true);
@@ -3247,9 +3255,12 @@
     await FS.writeText(state.token, `剧集/${epName}/${MANUAL_ASSETS_FILE}`, serializeManualAssets(arr));
   }
 
-  /* ---- 资产启用/禁用：禁用集落盘 剧集/<EP>/禁用资产.md（一行一个被禁 ID，原样存）---- */
-  // 视觉设定与生图提示词共用这一张表；确认台读它过滤。禁用源头可以是视觉条目 ID（联动去图）或 IMG 条目 ID（只去那条）。
+  /* ---- 资产启用/禁用：禁用集落盘每集一张 sidecar（一行一个被禁 ID，原样存）---- */
+  // 两张表，语义各管一段、互不关联：
+  //   禁用资产.md（scope visual/prompts）——视觉条目禁→过滤生图提示词文本输入；IMG 条目禁→不进 02 确认台出图。
+  //   禁用出片.md（scope export）——本集该资产不进「03 出片」（不参与自动匹配、不出现在选资产下拉、已挂槽位置灰不投喂）。
   const DISABLED_ASSETS_FILE = "禁用资产.md";
+  const DISABLED_EXPORT_FILE = "禁用出片.md";
   function parseDisabledAssets(text) {
     const seen = new Set();
     String(text || "").split("\n").forEach((line) => {
@@ -3259,8 +3270,15 @@
     });
     return [...seen];
   }
-  function serializeDisabledAssets(ids) {
-    const head = [
+  function serializeDisabledAssets(ids, file) {
+    const head = file === DISABLED_EXPORT_FILE ? [
+      "# 禁用出片",
+      "",
+      "> 由「02 资产确认台」卡上的「禁用出片」按钮维护：一行一个被禁的资产 ID（IMG-… 或手动卡 ID）。",
+      "> 被禁资产不进「03 出片」：不参与自动匹配、不出现在「从资产选」下拉、已挂进单元的参考图槽位置灰不投喂。",
+      "> 与「生图提示词禁用」（禁用资产.md）无关，只影响出片这一路。删掉整行＝重新启用。",
+      "",
+    ] : [
       "# 禁用资产",
       "",
       "> 由「02 视觉设定 / 生图提示词」卡上的「启用/禁用」按钮维护：一行一个被禁的资产 ID。",
@@ -3271,18 +3289,18 @@
     const uniq = [...new Set(ids.map((s) => String(s).trim()).filter(Boolean))];
     return head.join("\n") + (uniq.length ? "\n" : "") + uniq.map((id) => `- ${id}`).join("\n") + "\n";
   }
-  async function readDisabledAssets(epName) {
+  async function readDisabledAssets(epName, file = DISABLED_ASSETS_FILE) {
     // 读失败退空集＝全部启用，绝不因禁用文件损坏拦掉整个查看区渲染（同 readVoiceBinds）。
     try {
-      const data = await FS.readText(state.token, `剧集/${epName}/${DISABLED_ASSETS_FILE}`);
+      const data = await FS.readText(state.token, `剧集/${epName}/${file}`);
       return new Set(parseDisabledAssets(data.text));
     } catch (_) { return new Set(); }
   }
-  // 切换某 ID 的禁用态：在集合里就删、不在就加，写回文件并返回新集合。
-  async function toggleDisabledAsset(epName, id, disabledSet) {
+  // 切换某 ID 的禁用态：在集合里就删、不在就加，写回对应文件并返回新集合。
+  async function toggleDisabledAsset(epName, id, disabledSet, file = DISABLED_ASSETS_FILE) {
     const next = new Set(disabledSet);
     if (next.has(id)) next.delete(id); else next.add(id);
-    await FS.writeText(state.token, `剧集/${epName}/${DISABLED_ASSETS_FILE}`, serializeDisabledAssets([...next]));
+    await FS.writeText(state.token, `剧集/${epName}/${file}`, serializeDisabledAssets([...next], file));
     return next;
   }
 
@@ -3769,6 +3787,8 @@
     }
     const parsed = RENDER.parseAssetPrompts(text);
     const disabled = await readDisabledAssets(ep.name);
+    // 「禁用出片」另一张表：只影响 03 出片，卡保留可见+置灰标禁用态（与本卡出图/生图提示词禁用无关）。
+    const exportOff = await readDisabledAssets(ep.name, DISABLED_EXPORT_FILE);
     const seen = new Set();
     // 禁用集过滤：被禁的 IMG 条目不进确认台、不参与批量出图（精确匹配自身 ID；视觉 tab 禁的 CHAR-/SCENE- 等与这无关）。
     const items = parsed.items.filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)) && !disabled.has(i.id));
@@ -4109,7 +4129,7 @@
     else { try { loadApiTransits(); } catch (e) { toast("读图片 API 中转失败：" + (e?.message || e), true); } }
 
     const grid = el("div", "confirm-grid");
-    items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, ratioOf, setGenActive, voiceByItem, host })));
+    items.forEach((item) => grid.appendChild(confirmCard(item, { ep, adopted, ratioOf, setGenActive, voiceByItem, host, exportOff })));
     host.appendChild(grid);
 
     // 全勾 / 全不勾：grid 建好后再绑，作用到**每张**带勾选框的卡（含已采用——之前跳过
@@ -4481,9 +4501,10 @@
 
   // 单卡：占位图 + ID/名 + 状态 + 操作（生成 / 上传并采用 / 编辑）。
   function confirmCard(item, ctx) {
-    const { ep, adopted, ratioOf, setGenActive, voiceByItem, host } = ctx;
+    const { ep, adopted, ratioOf, setGenActive, voiceByItem, host, exportOff } = ctx;
     const isChar = classifyAssetItem(item)?.id === "char";
-    const card = el("div", "confirm-card" + (item.isManual ? " is-manual" : "") + (adopted[item.id] ? " is-adopted" : ""));
+    const exportDisabled = !!exportOff && exportOff.has(item.id);
+    const card = el("div", "confirm-card" + (item.isManual ? " is-manual" : "") + (adopted[item.id] ? " is-adopted" : "") + (exportDisabled ? " is-export-off" : ""));
     card.dataset.imgId = item.id;
 
     const imgWrapOuter = el("div", "confirm-img-wrap");
@@ -4521,6 +4542,12 @@
     }
     meta.appendChild(el("span", "ai-name", escapeHtml(item.name || "")));
     meta.appendChild(el("span", "confirm-status", adopted[item.id] ? "已采用" : item.body ? "待出图" : "缺正文"));
+    // 「已禁用出片」徽标：仅禁用出片时显（不进 03 出片，本卡出图不受影响）。
+    if (exportDisabled) {
+      const eb = el("span", "confirm-tag confirm-tag-export", "已禁用出片");
+      eb.title = "该资产已禁用出片：不进「03 出片」的参考图/挂图（不影响本卡在 02 的出图）。点「启用出片」恢复。";
+      meta.appendChild(eb);
+    }
     // 人物卡音色徽章（textContent：文件名/voice_id 来自磁盘/用户＝不可信）。非人物卡不显。
     let voiceBadge = null;
     if (isChar) {
@@ -4579,6 +4606,8 @@
       });
       actions.appendChild(voiceBtn);
     }
+    // 「禁用出片」开关：另一张表 禁用出片.md，只作用 03 出片；与生图提示词禁用无关、不影响本卡出图。
+    if (exportOff) actions.appendChild(assetToggleBtn(ep.name, item, exportOff, () => loadView(host), "export"));
     actions.appendChild(delBtn);
     card.appendChild(actions);
     // 点缩略图也可开预览（没图时提示）。
@@ -5081,7 +5110,15 @@
     }
   }
   // 记录条目 → 槽位。空 id＝占位槽（没资产，不喂图）；缺文件的 LOCAL 槽保留占位，让用户看得见并手动处理。
-  async function slotsFromRecord(ep, entries, assetItems) {
+  // 03 出片「禁用出片」命中判据：只看 02 资产槽（imgId 非空；LOCAL 槽 imgId="" 天然豁免），大小写归一。
+  const isExportOff = (slot, exportOff) =>
+    !!exportOff && !!slot && !!slot.imgId && exportOff.has(String(slot.imgId).toUpperCase());
+  // 禁用出片槽＝置灰不投喂：清 dataUrl/blob（buildUnitImages 只喂 dataUrl），保留 thumbUrl/fileName/imgId（卡面仍可见、slotsToRefs 记录不丢、可逆）。
+  function markExportOff(slots, exportOff) {
+    (slots || []).forEach((s) => { if (isExportOff(s, exportOff)) { s.exportOff = true; s.dataUrl = ""; s.blob = null; } });
+    return slots;
+  }
+  async function slotsFromRecord(ep, entries, assetItems, exportOff) {
     const out = [];
     for (const s of entries || []) {
       const picture = s.picture || out.length + 1;
@@ -5089,17 +5126,21 @@
       const asset = !isLocalRefId(s.id) && (assetItems || []).find((a) => String(a.id).toUpperCase() === String(s.id).toUpperCase());
       out.push(await resolveSlotFile(ep, s.id, out.length + 1, picture, asset ? (asset.name || s.id) : ""));
     }
-    return out;
+    return markExportOff(out, exportOff);
   }
-  async function resolveUnitReferences(unit, assetItems, ep) {
+  async function resolveUnitReferences(unit, assetItems, ep, exportOff) {
     const parsed = parsePictureSlots(unit);
     const out = [];
     for (const p of parsed) {
+      // 分镜正文已点名 IMG-ID 且该资产禁用出片＝直接落「未匹配」占位，绝不退落到同名模糊匹到别的启用资产（落错图比缺图更坏）。
+      if (exportOff && p.imgId && exportOff.has(String(p.imgId).toUpperCase())) {
+        out.push({ order: out.length + 1, picture: p.picture, charName: p.charName, refId: "", imgId: "", fileName: "", dataUrl: "", blob: null, thumbUrl: "", status: "unmatched" }); continue;
+      }
       const asset = matchAsset(p.charName, p.refKey, assetItems, p.imgId);
       if (!asset) { out.push({ order: out.length + 1, picture: p.picture, charName: p.charName, refId: "", imgId: "", fileName: "", dataUrl: "", blob: null, thumbUrl: "", status: "unmatched" }); continue; }
       out.push(await resolveSlotFile(ep, asset.id, out.length + 1, p.picture, p.charName || asset.name));
     }
-    return out;
+    return markExportOff(out, exportOff);
   }
 
   /* ---- 出片确认台 ---- */
@@ -5114,6 +5155,9 @@
       host.replaceChildren(el("div", "file-note", "<strong>没解析出 H3-UNIT 单元</strong>先用「剧本转分镜」生成 H3分镜.md。"));
       return;
     }
+    // 「禁用出片」（02 确认台维护的另一张表）：被禁资产不进 03 出片——先过滤匹配池
+    // （下拉/自动匹配/音色候选都吃这个池），已挂槽位再按 imgId 单独置灰不投喂。
+    const exportOff = await readDisabledAssets(ep.name, DISABLED_EXPORT_FILE);
     let assetItems = [];
     try {
       const md = await FS.readText(state.token, `剧集/${ep.name}/资产生图提示词.md`);
@@ -5127,6 +5171,9 @@
         }
       });
     } catch (_) { /* 手动卡读失败不硬拦出片 */ }
+    if (exportOff.size) {
+      assetItems = assetItems.filter((a) => !exportOff.has(String(a.id).toUpperCase()));
+    }
 
     // 槽位记录（出片参考图.md）：有记录的单元按记录还原（含本地上传图与手动删槽），没有＝自动匹配。
     const refsRecord = await readUnitRefs(ep.name);
@@ -5134,8 +5181,8 @@
     const adoptedVideo = {};
     await Promise.all(units.map(async (u) => {
       refsByUnit[u.id] = Array.isArray(refsRecord[u.id])
-        ? await slotsFromRecord(ep, refsRecord[u.id], assetItems)
-        : await resolveUnitReferences(u, assetItems, ep);
+        ? await slotsFromRecord(ep, refsRecord[u.id], assetItems, exportOff)
+        : await resolveUnitReferences(u, assetItems, ep, exportOff);
       adoptedVideo[u.id] = await latestAdoptedVideo(ep.name, u.id);
     }));
 
@@ -5150,7 +5197,8 @@
       const seenId = new Set();
       (refsByUnit[u.id] || []).slice().sort((a, b) => (a.picture || 0) - (b.picture || 0)).forEach((slot) => {
         const id = slot.imgId;
-        if (!id || seenId.has(id)) return;
+        // 禁用出片的槽不投喂，其音色也不进 <Audio>（池子已滤掉该 ID，这里显式跳过更稳）。
+        if (!id || slot.exportOff || seenId.has(id)) return;
         const v = voiceByItem[id];
         if (!v || (!v.audioFile && !v.voiceId)) return;
         seenId.add(id);
@@ -5329,7 +5377,7 @@
     else { try { loadVideoTransits(); } catch (e) { toast("读视频 API 中转失败：" + (e?.message || e), true); } }
 
     const grid = el("div", "confirm-grid");
-    units.forEach((u) => grid.appendChild(videoCard(u, { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive, persistRefs, hasRefsRecord, voicesByUnit })));
+    units.forEach((u) => grid.appendChild(videoCard(u, { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive, persistRefs, hasRefsRecord, voicesByUnit, exportOff })));
     host.appendChild(grid);
 
     // 回显已出片视频。
@@ -5462,8 +5510,8 @@
       const mode = String(unit.meta?.["模式"] || "reference").toLowerCase();
       if (mode === "base") { refsZone.appendChild(el("span", "video-refs-hint", "纯文生视频（模式 base）：不喂参考图。")); return; }
       (refsByUnit[unit.id] || []).forEach((slot, i) => {
-        const chip = el("div", "video-ref-chip is-" + slot.status);
-        chip.title = `Picture ${slot.picture}${slot.charName ? " · " + slot.charName : ""}${slot.imgId ? "（" + slot.imgId + "）" : ""}｜${slot.status}${slot.fileName ? "｜" + slot.fileName : ""}`;
+        const chip = el("div", "video-ref-chip is-" + slot.status + (slot.exportOff ? " is-disabled" : ""));
+        chip.title = `Picture ${slot.picture}${slot.charName ? " · " + slot.charName : ""}${slot.imgId ? "（" + slot.imgId + "）" : ""}｜${slot.status}${slot.fileName ? "｜" + slot.fileName : ""}${slot.exportOff ? "｜已禁用出片·不投喂（回 02 资产确认台启用出片）" : ""}`;
         if (slot.thumbUrl) { const im = el("img", "video-ref-thumb"); im.src = slot.thumbUrl; chip.appendChild(im); }
         else chip.appendChild(el("span", "video-ref-ph", slot.status === "unmatched" ? "未匹配" : slot.status === "no-adoption" ? "未出图" : "?"));
         chip.appendChild(el("span", "video-ref-label", "P" + slot.picture));
@@ -5521,7 +5569,7 @@
         if (ctx.hasRefsRecord(unit.id) &&
           !window.confirm(`重新自动匹配 ${unit.id}？\n\n这会清掉本单元的手动参考图记录（出片参考图.md 里那一行），\n槽位改回按分镜「主体映射/参考图」重算：\n· 你删掉的槽会回来\n· 你手选/手传的图会被替换\n\n只影响这一镜，不可撤销；已落盘的图片文件不删。`)) return;
         (refsByUnit[unit.id] || []).forEach((s) => s.thumbUrl && String(s.thumbUrl).startsWith("blob:") && URL.revokeObjectURL(s.thumbUrl));
-        refsByUnit[unit.id] = await resolveUnitReferences(unit, assetItems, ep);
+        refsByUnit[unit.id] = await resolveUnitReferences(unit, assetItems, ep, ctx.exportOff);
         renderRefs();
         await saveRefs(true); // 清掉本单元手动记录，回到「按分镜自动匹配」
       });
