@@ -5855,14 +5855,14 @@
     const inferRow = el("div", "prompt-infer-row");
     const inferBtn = el("button", "btn-primary prompt-infer", "重新推理");
     inferBtn.type = "button";
-    inferBtn.title = "用附图+本单元挂图+已绑音色+上面的诉求，重写这一单元的英文正文与中文对照（只影响这张卡）。需所选文本模型支持视觉。";
+    inferBtn.title = "以框内现稿为底稿，按附图+本单元挂图+已绑音色+上面的诉求做最小修改（未被要求的地方逐字保留；只影响这张卡）。需所选文本模型支持视觉。";
     const stopBtn = el("button", "btn-ghost btn-danger prompt-stop", "停止");
     stopBtn.type = "button";
     stopBtn.hidden = true;
     const saveBtn = el("button", "btn-ghost prompt-save", "保存到分镜.md");
     saveBtn.type = "button";
     saveBtn.title = "把手工修改的英文/中文写回 H3分镜.md 本单元（重新推理成功后已自动写回，无需再点）。";
-    const inferNote = el("span", "prompt-infer-note", "推理只改这一张卡；附图与诉求仅本次有效。");
+    const inferNote = el("span", "prompt-infer-note", "以左侧现稿为底稿微调，只改这一张卡；附图与诉求仅本次有效。");
     inferRow.append(inferBtn, stopBtn, saveBtn, inferNote);
     extra.appendChild(inferRow);
     box.appendChild(extra);
@@ -5879,7 +5879,7 @@
       if (!reqText && !extraImgs.length) { toast("写一句诉求或至少附一张图再推理", true); return; }
       const tpl = GEN.templateById("builtin-h3-continue");
       if (!tpl) { toast("续写骨架模板缺失", true); return; }
-      // 读最新 H3分镜.md 切本单元块当「现状」。
+      // 读最新 H3分镜.md 切本单元块，只取元数据行；正文底稿用框内当前内容（含未保存的手工改动）。
       let block, oldText;
       try {
         oldText = (await FS.readText(state.token, `剧集/${ep.name}/H3分镜.md`)).text;
@@ -5887,7 +5887,8 @@
         const i = oldText.search(new RegExp("^##\\s+" + esc + "\\b", "m"));
         if (i < 0) { toast("文件里找不到该单元", true); return; }
         const n = oldText.slice(i + 1).search(/^##\s+H3-UNIT-/m);
-        block = oldText.slice(i, n < 0 ? oldText.length : i + 1 + n).replace(/\s+$/, "");
+        block = oldText.slice(i, n < 0 ? oldText.length : i + 1 + n).replace(/\s+$/, "")
+          .replace(/```[a-zA-Z]*\r?\n[\s\S]*?```/g, "（正文见下方现稿）");
       } catch (error) { toast("读取失败：" + (error?.message || error), true); return; }
 
       // 本单元真实挂图（<Picture N> 顺序，与喂图严格同源）。
@@ -5899,14 +5900,18 @@
         : "（本单元无挂图：base 模式或图未出——正文不要写 <Picture N>，纯文字描述）";
       const ids = real.map((s) => s.imgId).filter(Boolean);
 
-      let user = "只重写下面这个 H3-UNIT 的英文正文块与中文对照块，单元元数据（`- 时长/- 模式/- 主体映射/- 来源/- 镜头边界` 等行）原样保留、不要输出元数据。"
-        + "只输出两个 ```text 代码块：第一个是英文六段正文，第二个是逐段中文对照；代码块外不要任何解释、不要输出 `## H3-UNIT` 标题、不要输出第二个单元。\n\n"
-        + "【本单元现状（只换正文块，元数据别动）】\n" + block + "\n\n"
+      let user = "下面这个 H3-UNIT 的提示词**已有成稿**（框内当前文本），请**在它基础上做最小修改**：只改【创作者的修改要求】要求的地方，未被要求涉及的句子逐字保留（措辞、语序、换行、段落结构都不动），不整体重写、不顺手扩写润色。"
+        + "单元元数据（`- 时长/- 模式/- 主体映射` 等行）与 `## H3-UNIT` 标题仅供你理解，不要输出。"
+        + "只输出两个 ```text 代码块：第一个是修改后的英文正文（完整全文），第二个是逐段中文对照（同样只在与英文改动处对应修改，其余逐字沿用现稿）；代码块外不要任何解释、不要输出第二个单元。\n\n"
+        + "【本单元原始块（正文以下面现稿为准，只看元数据/镜头结构）】\n" + block + "\n\n"
+        + "【英文正文现稿（修改底稿）】\n```text\n" + (en.value || "").trim() + "\n```\n\n"
+        + "【中文对照现稿（修改底稿）】\n```text\n" + ((zh.value || "").trim() || "（无中文对照现稿：按英文现稿逐段新写一份）") + "\n```\n\n"
         + "【本单元实际挂图（<Picture N> 顺序；正文引用的最大 <Picture N> 不得超过上面 " + real.length + " 张，道具/服装没挂图就纯文字写，绝不编越界编号）】\n" + realList;
       if (extraImgs.length) user += "\n\n【补充参考图（仅供你理解画面，排在挂图之后，不占 <Picture N> 编号，正文里不得用 <Picture> 引用它们）】另附 " + extraImgs.length + " 张";
       const vb = await voiceBindingBlock(ep.name, ids).catch(() => "");
       if (vb) user += "\n\n" + vb;
-      if (reqText) user += "\n\n【创作者的重新推理要求（优先满足，但不得违反上面格式、不得让 <Picture N> 越界、台词非明确要求不擅改）】\n" + reqText;
+      if (reqText) user += "\n\n【创作者的修改要求（优先满足，但只允许改动与此要求直接相关的句子，不得违反上面格式、不得让 <Picture N> 越界、台词非明确要求不擅改）】\n" + reqText;
+      else user += "\n\n【创作者的修改要求】本次未填具体要求：只做硬性纠偏（如正文引用了越界的 <Picture N>、或提到附图里明显没有的画面元素），其余逐字不动。";
 
       const ctrl = new AbortController();
       activePromptInferCtrl = ctrl;
@@ -5926,9 +5931,9 @@
         await writeBackH3Unit(unit.id, newEn, newZh);
         markSynced();
         inferNote.textContent = result.finishReason === "length"
-          ? "已重写并写回，但可能被输出上限截断——如不完整再点一次或手工补。"
-          : "已重写本单元并写回 H3分镜.md。";
-        toast(`已重新推理 ${unit.id}（仅本卡）`);
+          ? "已微调并写回，但可能被输出上限截断——如不完整再点一次或手工补。"
+          : "已按诉求微调本单元并写回 H3分镜.md。";
+        toast(`已按诉求微调 ${unit.id}（仅本卡）`);
       } catch (error) {
         if (error?.name === "AbortError") inferNote.textContent = "已停止，未改动。";
         else { inferNote.textContent = "推理失败，正文未改动。"; toast("重推理失败：" + (error?.message || error), true); }
