@@ -5537,10 +5537,12 @@
       const vrow = el("div", "video-voice-row");
       voiceInfo.voices.forEach((v) => {
         const chip = el("span", "video-voice-chip");
-        chip.textContent = v.audioFile ? `🎵 ${v.name} · ${v.audioFile}` : `🎙 ${v.name} · ${v.voiceId}`;
-        chip.title = v.audioFile
+        const shown = v.audioFile ? `🎵 ${v.name} · ${v.audioFile}` : `🎙 ${v.name} · ${v.voiceId}`;
+        chip.textContent = shown;
+        // 卡窄时 chip 文本会被 ellipsis 截断，悬浮先给整行原文，再补来源说明。
+        chip.title = shown + "\n" + (v.audioFile
           ? `参考音色 ${v.audioFile}：ComfyUI 出片时喂进工作流音频槽（跟随 02 人物卡绑定，改绑去 02）`
-          : `voice_id ${v.voiceId}：配音备注，暂不参与生成`;
+          : `voice_id ${v.voiceId}：配音备注，暂不参与生成`);
         vrow.appendChild(chip);
       });
       if (voiceInfo.overflow > 0) {
@@ -5885,7 +5887,9 @@
       vrow.appendChild(el("span", "prompt-extra-label", "本单元已绑音色（供模型写 <Audio>，改绑去 02）"));
       voiceInfo.voices.forEach((v) => {
         const chip = el("span", "video-voice-chip");
-        chip.textContent = v.audioFile ? `🎵 ${v.name} · ${v.audioFile}` : `🎙 ${v.name} · ${v.voiceId}`;
+        const shown = v.audioFile ? `🎵 ${v.name} · ${v.audioFile}` : `🎙 ${v.name} · ${v.voiceId}`;
+        chip.textContent = shown;
+        chip.title = shown + (v.audioFile ? "｜参考音色文件，ComfyUI 出片喂进音频槽" : "｜voice_id 配音备注，暂不参与生成");
         vrow.appendChild(chip);
       });
       extra.appendChild(vrow);
