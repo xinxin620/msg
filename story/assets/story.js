@@ -5783,7 +5783,7 @@
     const extra = el("div", "prompt-extra");
 
     const imgRow = el("div", "prompt-imgrow");
-    imgRow.appendChild(el("span", "prompt-extra-label", "附图（可选：卡片上的 P 挂图已自动随推理带上，这里只加挂图之外的参考）"));
+    imgRow.appendChild(el("span", "prompt-extra-label", "附图（卡片 P 挂图已自动带上；这里加的多看一眼，点图下「挂」才真挂进本单元参考图）"));
     const pickBtn = el("button", "btn-ghost prompt-img-add", "＋ 传本地图");
     pickBtn.type = "button";
     pickBtn.title = "上传一张构图/站位/光线参考；只喂给模型帮助重写，不进 出片参考图.md、不出片时不投喂。需所选文本模型支持视觉。";
@@ -5792,20 +5792,64 @@
     const assetCombo = comboSelect([{ value: "", label: "或从资产选…" }, ...(((ctx && ctx.assetItems) || []).map((a) => ({ value: a.id, label: (a.name || a.id) })))]);
     assetCombo.el.classList.add("prompt-asset-pick");
     const imgsHost = el("div", "task-imgs");
+    // 附图「挂为参考图」：写进本单元挂图槽 + 出片参考图.md（与卡上「＋ 加参考图」同一口径），
+    // 于是它拿到 <Picture N> 编号、出片真的投喂。上限按模式截断（reference 只喂前 3 张）。
+    const modeNow = String(unit.meta?.["模式"] || "reference").toLowerCase();
+    const capNow = modeNow === "base" ? 0 : modeNow === "first_frame" ? 1 : modeNow === "first_last_frame" ? 2 : 3;
+    const dataUrlToBlob = (du) => {
+      const m = /^data:([^;]+);base64,(.*)$/.exec(du) || [];
+      const bin = atob(m[2] || "");
+      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      return new Blob([bytes], { type: m[1] || "image/png" });
+    };
+    async function attachAsRef(im) {
+      if (im.attached) { toast("这张已经挂上了", true); return; }
+      if (!ctx || !ctx.refsByUnit || !ctx.persistRefs) { toast("缺少本单元挂图上下文，去卡片上加", true); return; }
+      const slots = ctx.refsByUnit[unit.id] || (ctx.refsByUnit[unit.id] = slotsAll);
+      const withImg = slots.filter((s) => s.dataUrl);
+      if (!capNow) { toast("本单元是 base 模式（纯文生视频），不挂参考图；要挂图先把分镜模式改成 reference/首帧类", true); return; }
+      if (withImg.length >= capNow) { toast(`本模式最多投喂 ${capNow} 张参考图，先在卡片上删一张`, true); return; }
+      const n = slots.length + 1;
+      let slot;
+      if (im.assetId) {
+        if (slots.some((s) => String(s.imgId || s.refId || "").toUpperCase() === String(im.assetId).toUpperCase())) { toast("该资产已在本单元挂图里", true); return; }
+        slot = await resolveSlotFile(ep, im.assetId, n, nextPicture(slots), im.name || "");
+        if (!slot.dataUrl) { toast("该资产没有已采用图，先回 02 出图", true); return; }
+      } else {
+        const blob = im.blob || dataUrlToBlob(im.dataUrl);
+        const name = await nextLocalRefName(ep.name, unit.id, blob.type);
+        await FS.writeBinary(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${name}`, blob, blob.type);
+        slot = { order: n, picture: nextPicture(slots), charName: im.name || "本地", refId: name, imgId: "", fileName: name, dataUrl: im.dataUrl, blob, thumbUrl: URL.createObjectURL(blob), status: "manual" };
+      }
+      slots.push(slot);
+      await ctx.persistRefs(unit.id);
+      // 挂图要 loadView 重建卡片（unit 脱离渲染列表），先把框内文本落盘再重建，手工改动不丢。
+      await writeBackH3Unit(unit.id, en.value.trim(), zh.value.trim()).catch(() => {});
+      markSynced();
+      im.attached = true;
+      if (im.attachBtn) { im.attachBtn.textContent = "已挂"; im.attachBtn.disabled = true; }
+      const host = document.querySelector(".view-host");
+      if (host) await loadView(host);
+      toast(`已挂为 <Picture ${slot.picture}>，出片会投喂；再点「重新推理」即可写进正文`);
+    }
     function removeImg(im) {
       const i = extraImgs.indexOf(im);
       if (i >= 0) extraImgs.splice(i, 1);
       im.chip.remove();
     }
-    function pushImg(name, dataUrl) {
+    function pushImg(name, dataUrl, opt) {
       if (extraImgs.length >= MAX_EXTRA) { toast(`最多 ${MAX_EXTRA} 张附图，多余的已忽略`, true); return; }
       if (totalExtra() + dataUrl.length > MAX_EXTRA_B64) { toast("附图总量接近上限（约 3.5MB），这张未加入", true); return; }
       const chip = el("div", "task-img-chip");
       const thumb = el("img"); thumb.src = dataUrl; thumb.alt = name; thumb.title = name;
       const del = el("button", "task-img-del", "×"); del.type = "button"; del.title = "移除";
-      const im = { name, dataUrl, chip };
+      const im = { name, dataUrl, chip, assetId: (opt && opt.assetId) || "", blob: (opt && opt.blob) || null, attached: false };
       del.addEventListener("click", () => removeImg(im));
-      chip.append(thumb, del);
+      const attachBtn = el("button", "task-img-attach", "挂"); attachBtn.type = "button";
+      attachBtn.title = "挂为本单元参考图（写进 出片参考图.md、拿到 <Picture N> 编号、出片真的投喂）；不点就只是本次推理看一眼";
+      attachBtn.addEventListener("click", () => attachAsRef(im).catch((e) => toast("挂参考图失败：" + (e?.message || e), true)));
+      im.attachBtn = attachBtn;
+      chip.append(thumb, del, attachBtn);
       im.chip = chip;
       imgsHost.appendChild(chip);
       extraImgs.push(im);
@@ -5814,7 +5858,7 @@
       const file = fileInput.files?.[0];
       fileInput.value = "";
       if (!file) return;
-      try { pushImg(file.name, await GEN.downscaleToDataUrl(file, 1024, 0.8)); }
+      try { pushImg(file.name, await GEN.downscaleToDataUrl(file, 1024, 0.8), { blob: file }); }
       catch (error) { toast("图片处理失败：" + (error?.message || error), true); }
     });
     pickBtn.addEventListener("click", () => fileInput.click());
@@ -5826,7 +5870,7 @@
         const slot = await resolveSlotFile(ep, id, 1, 1, (item && item.name) || "");
         if (slot.thumbUrl && String(slot.thumbUrl).startsWith("blob:")) URL.revokeObjectURL(slot.thumbUrl);
         if (!slot.dataUrl) { toast("该资产还没有已采用图，先回 02 出图", true); return; }
-        pushImg(slot.charName || id, slot.dataUrl);
+        pushImg(slot.charName || id, slot.dataUrl, { assetId: id });
       } catch (error) { toast("读取资产图失败：" + (error?.message || error), true); }
     });
     imgRow.append(pickBtn, assetCombo.el, fileInput);
