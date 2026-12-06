@@ -5478,6 +5478,7 @@
         chip.appendChild(rm);
         refsZone.appendChild(chip);
       });
+      const actions = el("div", "video-ref-actions");
       const addBtn = el("button", "btn-ghost video-ref-add", "＋ 加参考图");
       addBtn.type = "button"; addBtn.title = "从 02 已生成的资产里选，或直接传一张本地图";
       const pickCombo = comboSelect([{ value: "", label: "从资产选…" }, ...assetItems.map((a) => ({ value: a.id, label: (a.name || a.id) }))]);
@@ -5511,7 +5512,7 @@
         } catch (error) { toast("图片处理失败：" + (error?.message || error), true); }
       });
       addBtn.addEventListener("click", () => { pickCombo.el.hidden = !pickCombo.el.hidden; if (!pickCombo.el.hidden) fileInput.click(); });
-      refsZone.append(addBtn, pickCombo.el, fileInput);
+      actions.append(addBtn, pickCombo.el, fileInput);
       const rematch = el("button", "btn-ghost video-ref-rematch", "重新自动匹配");
       rematch.type = "button";
       rematch.title = "按分镜「主体映射/参考图」重算；本单元在 出片参考图.md 里的手动记录会被清掉（会先确认）";
@@ -5524,7 +5525,8 @@
         renderRefs();
         await saveRefs(true); // 清掉本单元手动记录，回到「按分镜自动匹配」
       });
-      refsZone.appendChild(rematch);
+      actions.appendChild(rematch);
+      refsZone.appendChild(actions);
     }
     renderRefs();
 
