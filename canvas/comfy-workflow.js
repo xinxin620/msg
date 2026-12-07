@@ -378,8 +378,8 @@
     const links = Array.isArray(workflow?.links) ? workflow.links : [];
     // 分组开关：画布说了算。offGroups 是被关闭的组名。
     // 归属用「节点中心点落在 group.bounding 内」判定（与 rgthree 一致）。
-    // 关键：节点在「启用」的组里时，即使它在工作流文件里被旁路(mode=4)也强制纳入本次生成
-    //（画布开关盖过工作流自带的 rgthree 旁路）；在「关闭」的组里则整体排除。
+    // 救活只针对「整组旁路」（rgthree 组开关特征）：节点在「启用」的整组旁路分组里才强制纳入本次生成；
+    // 组内混有启用节点＝单点旁路，尊重原样不救活（见下方 isBypassed）。
     const offGroups = Array.isArray(options?.offGroups) ? options.offGroups : [];
     const groups = Array.isArray(workflow?.groups) ? workflow.groups : [];
     const offSet = new Set(offGroups.map(String));
@@ -394,12 +394,27 @@
       return null;
     };
     const inOffGroup = node => { const t = groupTitleOf(node); return !!t && offSet.has(t); };
-    // mode=4 是否算「旁路」：在未关闭的分组里 → 画布已启用，不算旁路（救活）；
-    // 无分组或在被关闭的分组里 → 按原样（后者反正会被整体排除）。mute(2) 始终尊重。
+    // 「整组旁路」的组名：组内除静音外全部 mode=4——这才是 rgthree 组开关关掉的特征，才允许被画布救活。
+    // 判定口径与 seedOffGroups 一致（中心点落 bounding、排除 mute=2）。
+    const allBypassedGroups = new Set();
+    for (const g of groups) {
+      const b = g?.bounding; if (!b) continue;
+      const title = String(g.title || "");
+      const members = nodes.filter(n => {
+        const p = n?.pos || [0, 0], s = n?.size || [0, 0];
+        const cx = p[0] + s[0] / 2, cy = p[1] + s[1] / 2;
+        return cx >= b[0] && cx <= b[0] + b[2] && cy >= b[1] && cy <= b[1] + b[3] && Number(n?.mode || 0) !== 2;
+      });
+      if (members.length && members.every(n => Number(n?.mode || 0) === 4)) allBypassedGroups.add(title);
+    }
+    // mode=4 是否算「旁路」：仅当它在「启用」的整组旁路分组里（画布开关盖过组开关）才救活。
+    // 组内混有启用节点＝单点旁路（用户在 ComfyUI 里单独关掉某个节点，如关掉未装的 SageAttention），
+    // 必须尊重原样、不救活——否则会把用户刻意跳过的节点强塞回 prompt 触发运行时报错。无组/关组同理不救活。mute(2) 始终尊重。
     const isBypassed = node => {
       if (Number(node?.mode || 0) !== 4) return false;
       const t = groupTitleOf(node);
-      return !(t && !offSet.has(t));
+      if (t && !offSet.has(t) && allBypassedGroups.has(t)) return false; // 整组旁路且画布启用＝救活
+      return true; // 单点旁路 / 无组 / 关组＝尊重旁路（关组另有 inOffGroup 整体排除）
     };
     const byId = new Map();
     for (const node of nodes) if (Number.isFinite(node?.id)) byId.set(node.id, node);
@@ -420,7 +435,7 @@
     }
 
     // 某节点最终是否进 API 格式（关组/静音/旁路/前端节点都不进）。
-    // 画布开关优先：节点在「启用」的组里时，工作流里的旁路(mode=4)被无视（救活）。
+    // 画布开关优先仅对「整组旁路」生效（救活）；单点旁路尊重原样（见 isBypassed）。
     // resolve 用它判断上游是否还在：上游被关，下游对该上游的连线必须丢弃，
     // 否则引用一个不在 prompt 里的节点 id，ComfyUI 校验直接报错。
     function nodeKept(node) {
@@ -454,7 +469,8 @@
       // 连线作废返回 null（调用方保留自身 widget 默认值）。绝不退化去钻第一个有连线的输入——
       // 那样会把旁路节点 LATENT 上游的 INT（如 ResolutionSelector.width）当成 IMAGE 吐给
       // SaveImage，运行时报 'int' object is not subscriptable（liang-moss 文生图实测踩中）。
-      // 注意：在「启用」组里的 mode=4 节点已被画布救活，不走这里（isBypassed=false → 落到 nodeKept）。
+      // 单点旁路节点（含「启用」组里被单独关掉的那个，如未装的 SageAttention）走此路：
+      // 按同类型连线透传，下游直接接它的上游、跳过它本身。整组旁路且画布启用＝已救活，不走这里。
       if (isBypassed(source)) {
         const wanted = String(link[5] || "").toUpperCase();
         const matched = (source.inputs || []).find(item => item?.link != null && String(item.type || "").toUpperCase() === wanted);
