@@ -84,7 +84,7 @@ COMFY_MAX_BODY_BYTES = 64 * 1024 * 1024
 COMFY_TIMEOUT_SECONDS = 60
 COMFY_ALLOWED_SCHEMES = {"http", "https"}
 # ComfyUI 生成物「剪切清理」：POST /__comfy_cleanup/，把已落盘到项目/资产目录的原文件
-# 移进 ComfyUI 输出目录的 .trash（与素材管理「删除」同口径，可还原；ComfyUI 无移动 API，
+# 从 ComfyUI 输出目录直接删除（项目里已存一份，不留双份；ComfyUI 无移动/删除 API，
 # 盘上绝对路径只能由本机服务从 /api/assets 的 metadata.file_path 解析后代做）。
 COMFY_CLEANUP_PREFIX = "/__comfy_cleanup/"
 COMFY_CLEANUP_MAX_FILES = 32
@@ -622,7 +622,7 @@ class ManshiguangHandler(SimpleHTTPRequestHandler):
 
     def handle_comfy_cleanup_post(self, body: bytes):
         """POST /__comfy_cleanup/ {base, files:[{name,subfolder,type}]}：
-        把已入库到项目/资产目录的 ComfyUI 原文件移进其输出目录的 .trash（可还原）。
+        把已入库到项目/资产目录的 ComfyUI 原文件从其输出目录直接删除（项目里已存一份，不留双份）。
         只动 type=output；单文件失败不影响其余；找不到路径就跳过（宁留双份不误删）。
         """
         if not self.is_loopback_client():
@@ -646,7 +646,7 @@ class ManshiguangHandler(SimpleHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "files 参数无效"})
             return
         roots = comfy_output_roots(base)
-        moved = []
+        deleted = []
         skipped = []
         for item in files:
             name = str((item or {}).get("name") or "").strip()
@@ -665,23 +665,14 @@ class ManshiguangHandler(SimpleHTTPRequestHandler):
             if source is None:
                 skipped.append({"name": name, "reason": "未找到原文件"})
                 continue
-            # 落 .trash 的根：优先登记的输出根；兜底路径在根外时以文件所在目录为根
-            root = next((r for r in roots if is_path_within(source, r)), source.parent)
-            trash_dir = root / ".trash"
-            rel = source.relative_to(root)
+            # find_comfy_output_file 只返回 ComfyUI 自己登记为 output 的文件（输出根直拼或 /api/assets 带 output 标签），
+            # 项目已存一份，直接删；单文件失败不影响其余。
             try:
-                (trash_dir / rel.parent).mkdir(parents=True, exist_ok=True)
-                stamp = int(source.stat().st_mtime)
-                final = trash_dir / rel.parent / f"{stamp}-{rel.name}"
-                counter = 0
-                while final.exists():
-                    counter += 1
-                    final = trash_dir / rel.parent / f"{stamp}-{counter}-{rel.name}"
-                shutil.move(str(source), str(final))
-                moved.append({"name": name, "to": str(final)})
+                source.unlink()
+                deleted.append({"name": name, "from": str(source)})
             except OSError as exc:
                 skipped.append({"name": name, "reason": str(exc)})
-        self.send_json(HTTPStatus.OK, {"ok": True, "moved": len(moved), "details": moved, "skipped": skipped})
+        self.send_json(HTTPStatus.OK, {"ok": True, "moved": len(deleted), "details": deleted, "skipped": skipped})
 
     def handle_comfy_proxy(self, request_path: str, method: str):
         """转发 ComfyUI 请求。

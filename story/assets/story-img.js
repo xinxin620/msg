@@ -1129,7 +1129,7 @@
       if (image) {
         const viewUrl = comfyViewUrl(base, image);
         const blob = await comfyDownload(viewUrl, signal);
-        // comfySource：ComfyUI 输出目录里的原文件定位（存盘成功后由 story.js 移交 .trash，防双份）
+        // comfySource：ComfyUI 输出目录里的原文件定位（存盘成功后由 story.js 删除原件，防双份）
         return {
           blob, mime: blob.type || "image/png",
           comfySource: { base, name: String(image.filename || ""), subfolder: String(image.subfolder || ""), type: String(image.type || "output") },

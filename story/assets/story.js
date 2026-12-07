@@ -2918,8 +2918,8 @@
   try { videoComfyAuth = localStorage.getItem(VIDEO_AUTH_KEY) !== "0"; } catch (_) {}
   function persistComfyAuth(key, on) { try { localStorage.setItem(key, on ? "1" : "0"); } catch (_) {} }
 
-  // ComfyUI 生成物「存盘后把原文件移进输出目录 .trash」：防项目 assets 与 ComfyUI output 双份。
-  // 图片/出片各一个开关（默认开）；移交失败只 toast 不拦生成——宁留双份不误伤。
+  // ComfyUI 生成物「存盘后删除输出目录原件」：项目 assets 已存一份，不再留双份（删除不可还原）。
+  // 图片/出片各一个开关（默认开）；清理失败只 toast 不拦生成——宁留双份不误伤。
   const CONFIRM_TAKEOVER_KEY = "manshiguang:story:confirm-comfy-takeover";
   const VIDEO_TAKEOVER_KEY = "manshiguang:story:video-comfy-takeover";
   let comfyTakeoverImage = true;
@@ -2938,7 +2938,7 @@
       if (!resp.ok || !data?.ok) throw new Error((data && data.error) || `HTTP ${resp.status}`);
       if (!data.moved) {
         const why = (data.skipped && data.skipped[0] && data.skipped[0].reason) || "未知";
-        toast(`ComfyUI 原文件未移走（${why}）：${src.name}`, true);
+        toast(`ComfyUI 原文件未删除（${why}）：${src.name}`, true);
       }
     } catch (error) {
       toast(`ComfyUI 原文件清理失败（不影响已采用结果）：${error?.message || error}`, true);
@@ -3420,7 +3420,7 @@
         signal,
       });
       const blob = await IMG.resultToBlob(result, signal);
-      if (result.comfySource) blob.comfySource = result.comfySource; // 存盘成功后据此把 ComfyUI 原文件移进 .trash
+      if (result.comfySource) blob.comfySource = result.comfySource; // 存盘成功后据此删除 ComfyUI 输出目录原件
       return blob;
     }
     const result = await IMG.generateImage({
@@ -3895,12 +3895,12 @@
     wfRow.appendChild(wfCombo.el);
     const wfNote = el("span", "task-hint confirm-wf-note", "");
     wfRow.appendChild(wfNote);
-    // 存后搬走：图落盘成功后把 ComfyUI 输出目录原文件移进同目录 .trash（可还原），防双份。
+    // 存后删除原件：图落盘成功后直接删 ComfyUI 输出目录原件（项目已存一份），防双份。
     const toLabel = el("label", "wp-auth");
     const toChk = el("input", "wp-check"); toChk.type = "checkbox"; toChk.checked = comfyTakeoverImage;
     toChk.addEventListener("change", () => { comfyTakeoverImage = toChk.checked; persistComfyTakeover(CONFIRM_TAKEOVER_KEY, toChk.checked); });
-    toLabel.append(toChk, el("span", "task-label", "存后搬走原文件"), el("span", "task-hint", "移进输出目录 .trash"));
-    toLabel.title = "开：图片成功存进项目后，把 ComfyUI 输出目录里的原文件移进其 .trash（素材管理可还原，不再存两份）。关：两边都留。";
+    toLabel.append(toChk, el("span", "task-label", "存后删除原文件"), el("span", "task-hint", "删输出目录原件·不可还原"));
+    toLabel.title = "开：图片成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
     wfRow.appendChild(toLabel);
     batch.appendChild(wfRow);
 
@@ -4799,7 +4799,7 @@
   }
 
   // 存 Blob 到 剧集/<EP>/assets/，返回落盘文件名（nextAssetName 去重）。
-  // ComfyUI 生成的（blob.comfySource，手动上传没有该字段）落盘成功后把原文件移进输出目录 .trash，防双份。
+  // ComfyUI 生成的（blob.comfySource，手动上传没有该字段）落盘成功后删除输出目录原件，防双份。
   async function saveAssetBlob(ep, imgId, blob, mime) {
     const name = await nextAssetName(ep.name, imgId);
     await FS.writeBinary(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${name}`, blob, mime);
@@ -5272,8 +5272,8 @@
     const toLabel = el("label", "wp-auth");
     const toChk = el("input", "wp-check"); toChk.type = "checkbox"; toChk.checked = comfyTakeoverVideo;
     toChk.addEventListener("change", () => { comfyTakeoverVideo = toChk.checked; persistComfyTakeover(VIDEO_TAKEOVER_KEY, toChk.checked); });
-    toLabel.append(toChk, el("span", "task-label", "存后搬走原文件"), el("span", "task-hint", "移进输出目录 .trash"));
-    toLabel.title = "开：视频成功存进项目后，把 ComfyUI 输出目录里的原文件移进其 .trash（素材管理可还原，不再存两份）。关：两边都留。";
+    toLabel.append(toChk, el("span", "task-label", "存后删除原文件"), el("span", "task-hint", "删输出目录原件·不可还原"));
+    toLabel.title = "开：视频成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
     wfRow.appendChild(toLabel);
     batch.appendChild(wfRow);
 

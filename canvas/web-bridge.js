@@ -1091,8 +1091,8 @@
       `网页版无法访问本地绝对路径“${value}”。请通过画布上传文件，或先选择浏览器素材目录。`,
     );
   }
-  // ComfyUI 生成物「存后搬走」：payload.sourceUrl 是 comfy 的 /view?（bundle 自动入库链的 mediaUrl
-  // 就是这个形态）时，落盘成功后让 server.py 把输出目录原文件移进 .trash（可还原），
+  // ComfyUI 生成物「存后删除原件」：payload.sourceUrl 是 comfy 的 /view?（bundle 自动入库链的 mediaUrl
+  // 就是这个形态）时，落盘成功后让 server.py 直接删除输出目录里的原件（项目已存一份，不可还原），
   // 防 画布/images 与 ComfyUI output 双份。失败静默——宁留双份不误伤。
   function comfySourceFromUrl(sourceUrl) {
     const raw = typeof sourceUrl === "string" ? sourceUrl : "";

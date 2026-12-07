@@ -4,7 +4,7 @@
   // ComfyUI 设置：作为「模型与接口设置」里的独立侧栏 tab，插在「图片API来源设置」之后。
   // 不修改压缩 bundle；React 切换 tab 会重渲染 body，所以这里用 Observer 持续校正挂载状态。
   const COMFY_KEY = "manshiguang:canvas-comfyui";
-  // 「存后搬走原文件」开关：web-bridge.js 落盘后读同一个键决定是否调 /__comfy_cleanup/。
+  // 「存后删除原文件」开关：web-bridge.js 落盘后读同一个键决定是否调 /__comfy_cleanup/。
   const TAKEOVER_KEY = "manshiguang:canvas-comfy-takeover";
   const readTakeoverPref = () => { try { return window.localStorage.getItem(TAKEOVER_KEY) !== "0"; } catch (_) { return true; } };
   const writeTakeoverPref = (on) => { try { window.localStorage.setItem(TAKEOVER_KEY, on ? "1" : "0"); } catch (_) {} };
@@ -476,7 +476,7 @@
         </p>
         <label class="ms-comfy__note" style="display:flex;align-items:center;gap:8px;cursor:pointer">
           <input type="checkbox" data-ms-comfy-takeover${readTakeoverPref() ? " checked" : ""} />
-          存后搬走原文件（生成图自动入库后，把 ComfyUI 输出目录里的原件移进 .trash，不再存两份）
+          存后删除原文件（生成图自动入库后，直接删除 ComfyUI 输出目录里的原件，不再存两份·不可还原）
         </label>
         <div class="ms-comfy__list">
           ${(comfyState?.profiles || []).map(p => renderComfyCard(p, profileMeta(p.id), p.id === comfyState.activeId)).join("")}
