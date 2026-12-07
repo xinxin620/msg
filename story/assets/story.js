@@ -4860,11 +4860,22 @@
     return VID.resolveVideoConfig(videoApiTransit || "", "").ready;
   }
 
+  // 各模式可投喂参考图上限：base=0（纯文生）/ first_frame=1 / first_last_frame=2 /
+  // reference 按出片后端分流——ComfyUI（H3 ref_images.ref_image_N autogrow 槽）实测最多 9 张，
+  // 视频 API 后端仍 3 张（story-video buildVideoBody 只 slice(0,3)）。旧值一律 3 是 story 层
+  // 照搬 API 限制的错判：H3 下把第 4 张及以后静默截掉，既不进重新推理喂图、也不写 <Subject N>。
+  // 推理/挂图/出片三处统一走此函数，别再各写各的。
+  function refImageCap(mode) {
+    const m = String(mode || "reference").toLowerCase();
+    if (m === "base") return 0;
+    if (m === "first_frame") return 1;
+    if (m === "first_last_frame") return 2;
+    return videoBackend === "comfy" ? 9 : 3;
+  }
+
   // 单元 → 喂给视频接口的参考图（dataURL 给 API、Blob 给 ComfyUI 上传），按模式截断。
-  // reference≤3 / first_last_frame=2 / first_frame=1 / base=0（纯文生不喂图）。
   function buildUnitImages(unit, slots) {
-    const mode = String(unit.meta?.["模式"] || "reference").toLowerCase();
-    const cap = mode === "base" ? 0 : mode === "first_frame" ? 1 : mode === "first_last_frame" ? 2 : 3;
+    const cap = refImageCap(unit.meta?.["模式"]);
     const list = (slots || []).filter((s) => s.dataUrl).slice().sort((a, b) => a.order - b.order).slice(0, cap);
     return { dataUrls: list.map((s) => s.dataUrl), blobs: list.map((s) => s.blob).filter(Boolean) };
   }
@@ -5543,6 +5554,14 @@
         refsZone.appendChild(chip);
       });
       const actions = el("div", "video-ref-actions");
+      // 卡上「＋ 参考图」也要按模式下限拦：超了直接提示，别塞进一个静默失效的槽
+      // （旧版无校验，reference 下加到第 4 张既不进推理喂图也不写 <Subject N>，表现成「加了图却没推理出来」）。
+      const cap = refImageCap(mode);
+      const overCap = () => {
+        const withImg = (refsByUnit[unit.id] || []).filter((s) => s.dataUrl).length;
+        if (withImg >= cap) { toast(`本模式最多投喂 ${cap} 张参考图，先删一张再挂`, true); return true; }
+        return false;
+      };
       const addBtn = el("button", "btn-ghost video-ref-add", "＋ 参考图");
       addBtn.type = "button"; addBtn.title = "从 02 已生成的资产里选，或直接传一张本地图";
       const pickCombo = comboSelect([{ value: "", label: "从资产选…" }, ...assetItems.map((a) => ({ value: a.id, label: (a.name || a.id) }))]);
@@ -5550,6 +5569,7 @@
       pickCombo.el.hidden = true;
       pickCombo.onChange(async (id) => {
         if (!id) return;
+        if (overCap()) { pickCombo.el.hidden = true; return; }
         const item = assetItems.find((a) => a.id === id);
         const pic = nextPicture(refsByUnit[unit.id]);
         const resolved = await resolveSlotFile(ep, id, (refsByUnit[unit.id]?.length || 0) + 1, pic, item?.name || "");
@@ -5564,6 +5584,7 @@
         const file = fileInput.files?.[0];
         fileInput.value = "";
         if (!file) return;
+        if (overCap()) return;
         try {
           // 本地图先落盘 assets/（LOCAL-<单元>-n.<ext>）再进槽：槽里只记文件名，刷新才能读回来。
           const name = await nextLocalRefName(ep.name, unit.id, file.type);
@@ -5861,9 +5882,8 @@
     assetCombo.el.classList.add("prompt-asset-pick");
     const imgsHost = el("div", "task-imgs");
     // 附图「挂为参考图」：写进本单元挂图槽 + 出片参考图.md（与卡上「＋ 参考图」同一口径），
-    // 于是它拿到 <Picture N> 编号、出片真的投喂。上限按模式截断（reference 只喂前 3 张）。
-    const modeNow = String(unit.meta?.["模式"] || "reference").toLowerCase();
-    const capNow = modeNow === "base" ? 0 : modeNow === "first_frame" ? 1 : modeNow === "first_last_frame" ? 2 : 3;
+    // 于是它拿到 <Picture N> 编号、出片真的投喂。上限按模式截断（见 refImageCap：reference 最多 9 张）。
+    const capNow = refImageCap(unit.meta?.["模式"]);
     const dataUrlToBlob = (du) => {
       const m = /^data:([^;]+);base64,(.*)$/.exec(du) || [];
       const bin = atob(m[2] || "");
@@ -6008,7 +6028,7 @@
 
       // 本单元真实挂图（<Picture N> 顺序，与喂图严格同源）。
       const mode = String(unit.meta?.["模式"] || "reference").toLowerCase();
-      const cap = mode === "base" ? 0 : mode === "first_frame" ? 1 : mode === "first_last_frame" ? 2 : 3;
+      const cap = refImageCap(mode);
       const real = slotsAll.filter((s) => s.dataUrl).slice().sort((a, b) => a.order - b.order).slice(0, cap);
       const realList = real.length
         ? real.map((s, k) => `<Picture ${k + 1}> = ${s.charName || s.imgId || "参考图"}${s.imgId ? "（" + s.imgId + "）" : ""}`
