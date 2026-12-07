@@ -3899,7 +3899,7 @@
     const toLabel = el("label", "wp-auth");
     const toChk = el("input", "wp-check"); toChk.type = "checkbox"; toChk.checked = comfyTakeoverImage;
     toChk.addEventListener("change", () => { comfyTakeoverImage = toChk.checked; persistComfyTakeover(CONFIRM_TAKEOVER_KEY, toChk.checked); });
-    toLabel.append(toChk, el("span", "task-label", "存后删除原文件"), el("span", "task-hint", "删输出目录原件·不可还原"));
+    toLabel.append(toChk, el("span", "task-label", "存后删除原文件"), el("span", "task-hint", "（删输出目录原件·不可还原）"));
     toLabel.title = "开：图片成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
     wfRow.appendChild(toLabel);
     batch.appendChild(wfRow);
@@ -5272,7 +5272,7 @@
     const toLabel = el("label", "wp-auth");
     const toChk = el("input", "wp-check"); toChk.type = "checkbox"; toChk.checked = comfyTakeoverVideo;
     toChk.addEventListener("change", () => { comfyTakeoverVideo = toChk.checked; persistComfyTakeover(VIDEO_TAKEOVER_KEY, toChk.checked); });
-    toLabel.append(toChk, el("span", "task-label", "存后删除原文件"), el("span", "task-hint", "删输出目录原件·不可还原"));
+    toLabel.append(toChk, el("span", "task-label", "存后删除原文件"), el("span", "task-hint", "（删输出目录原件·不可还原）"));
     toLabel.title = "开：视频成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
     wfRow.appendChild(toLabel);
     batch.appendChild(wfRow);
