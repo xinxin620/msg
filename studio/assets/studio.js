@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261202-25";
+  const VERSION = "20261207-2";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -103,25 +103,12 @@
     {
       id: "tasks",
       label: "任务与成片",
-      tagline: "队列、历史、导出",
+      tagline: "汇总、队列、清单",
       kicker: "PIPELINE",
       icon: "icon-task",
-      type: "soon",
-      state: "规划中",
-      purpose:
-        "跨工作区的总控：查看正在跑与排队的生成任务，回溯历史产出，按集汇总素材与镜头，导出成片与发布物料。",
-      inputs: [
-        "各工作区提交的生成任务",
-        "画布的历史记录与产物",
-        "资产目录里的落盘文件",
-      ],
-      outputs: [
-        "任务队列与状态总览",
-        "按集归档的产出清单",
-        "成片导出与发布物料",
-      ],
-      relation:
-        "只读汇总为主，不接管生成过程；失败任务给出可定位的原因而不是笼统报错。",
+      type: "frame",
+      url: "../tasks/index.html?v=" + VERSION + "&host=studio",
+      state: "在线",
     },
     {
       id: "settings",
@@ -214,7 +201,7 @@
     // 画布/设置/剧情导演台自带整页标题栏，外壳这一行是重复信息：整行收起，
     // 舞台区用 flex:1 自动占满，其它 tab（图片工坊/占位区）保持原样。
     // story 顶栏自带「返回项目列表 + 首页」，重载走 Ctrl+R，与 settings 同口径。
-    if (studioBar) studioBar.hidden = workspace.id === "canvas" || workspace.id === "settings" || workspace.id === "story";
+    if (studioBar) studioBar.hidden = workspace.id === "canvas" || workspace.id === "settings" || workspace.id === "story" || workspace.id === "tasks";
     barKicker.textContent = workspace.kicker;
     barTitle.textContent = workspace.label;
     barDesc.textContent = workspace.tagline;
