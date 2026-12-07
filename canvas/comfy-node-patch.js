@@ -1354,17 +1354,25 @@
       // 2) 素材包：连线为准整组重写为画布剩余（清掉烧死的旧文件）；非连线为准则在原列表后追加去重
       if (hasBundle) {
         const bundleTarget = bundleNodes[0][1];
+        const cap = DT_BUNDLE_MAX[kind];
+        // 先算素材包还能塞几个，只上传塞得下的：超上限的既不白传几 MB（音频/视频尤其），
+        // 也不再静默丢（旧版全上传后 slice 截断、无任何提示，与「画布显示 N 个、实喂 cap 个」同坑）。
+        // authoritative＝整组重写，可用槽＝cap；否则沿用既有 media_state，可用槽＝cap − 已占。
+        const prev = authoritative ? [] : parseMediaState(bundleTarget.inputs && bundleTarget.inputs.media_state)[kind];
+        const room = Math.max(0, cap - prev.length);
+        const toUpload = bundleImages.slice(0, room);
+        const dropped = bundleImages.length - toUpload.length;
         const names = [];
-        for (let j = 0; j < bundleImages.length; j++) {
-          const name = await uploadMedia(profile, url, bundleImages[j], primaryCount + j, kind, warnings);
+        for (let j = 0; j < toUpload.length; j++) {
+          const name = await uploadMedia(profile, url, toUpload[j], primaryCount + j, kind, warnings);
           if (name) names.push(name);
         }
+        if (dropped > 0) warnings.push(`素材包${label}槽上限 ${cap} 个，画布传了 ${bundleImages.length} 个，多余的 ${dropped} 个未注入`);
         if (authoritative) {
-          writeMediaState(bundleTarget, kind, names.slice(0, DT_BUNDLE_MAX[kind]));
+          writeMediaState(bundleTarget, kind, names);
         } else {
-          const prev = parseMediaState(bundleTarget.inputs && bundleTarget.inputs.media_state)[kind];
           const merged = [...prev];
-          for (const nm of names) if (!merged.includes(nm) && merged.length < DT_BUNDLE_MAX[kind]) merged.push(nm);
+          for (const nm of names) if (!merged.includes(nm) && merged.length < cap) merged.push(nm);
           writeMediaState(bundleTarget, kind, merged);
         }
       }
