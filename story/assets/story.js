@@ -6198,6 +6198,23 @@
     modeRow.append(el("span", "prompt-extra-label", "本卡模式"), ...modeBtns);
     extra.appendChild(modeRow);
 
+    // 骨架下拉（与生成卡同口径）：只列 H3 相关内置（整篇/续写）+ 用户自定义模板，
+    // 默认续写骨架；整篇版＝SKILL 全文（六段规则更全），自定义＝设置页「另存为自定义」改过的写法。
+    const H3_TPL_IDS = new Set(["builtin-h3-storyboard", "builtin-h3-continue"]);
+    const tplOpts = (GEN ? GEN.templates() : [])
+      .filter((t) => !t.builtin || H3_TPL_IDS.has(t.id))
+      .map((t) => ({ value: t.id, label: t.builtin ? t.name : t.name + "（自定义）" }));
+    let tplSel = null;
+    if (ctx && ctx.manual && tplOpts.length) {
+      const tplRow = el("div", "prompt-mode-row");
+      tplRow.appendChild(el("span", "prompt-extra-label", "骨架"));
+      tplSel = comboSelect(tplOpts);
+      if (tplSel.hasOption("builtin-h3-continue")) tplSel.value = "builtin-h3-continue";
+      tplSel.el.title = "生成/微调时当 system 的写法骨架。默认「续写」版；要更完整的六段规则选「整篇」版，自定义模板来自设置页。";
+      tplRow.appendChild(tplSel.el);
+      extra.appendChild(tplRow);
+    }
+
     const req = document.createElement("textarea");
     req.className = "prompt-req";
     req.rows = 2;
@@ -6250,8 +6267,9 @@
       const info = GEN.previewConfig();
       if (!info.ready) { toast("文本 API 未就绪：" + (info.missing[0] || "") + "（重推理要用支持视觉的文本模型）", true); return; }
       const reqText = req.value.trim();
-      const tpl = GEN.templateById("builtin-h3-continue");
-      if (!tpl) { toast("续写骨架模板缺失", true); return; }
+      // 骨架：手动出片弹窗有下拉（默认续写版），出片弹窗无下拉＝固定续写版（旧行为）。
+      const tpl = GEN.templateById(tplSel ? tplSel.value : "builtin-h3-continue");
+      if (!tpl) { toast("骨架模板缺失", true); return; }
       // 读最新分镜文件切本单元块，只取元数据行；正文底稿用框内当前内容（含未保存的手工改动）。
       // 生成模式＝从零写，元数据块只是参考：读不到文件/找不到块都不拦（新幕可能还没落盘）。
       const isGen = inferMode === "generate";
