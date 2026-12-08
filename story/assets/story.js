@@ -5050,18 +5050,22 @@
   }
 
   /* ---- 采用状态：文件系统为准（镜像 assets 那套，目录 videos/、扩展名 mp4/webm/mov…） ---- */
-  async function listUnitVideos(epName, unitId) {
+  // 视频落盘目录：出片＝videos/，手动出片＝videos/manual/（物理分开，资源管理器一眼区分）。
+  // 靠 manual 参传，不靠 unit.id 前缀猜——用户可自改手动幕 ID，前缀不保证是 -M-。
+  // writeBinary 会自动建父目录、listDir 缺目录返回空，首版命名天然正确。
+  const videosDir = (epName, manual) => `剧集/${epName}/${VIDEOS_DIR}${manual ? "/manual" : ""}`;
+  async function listUnitVideos(epName, unitId, manual) {
     let files = [];
-    try { files = (await FS.listDir(state.token, `剧集/${epName}/${VIDEOS_DIR}`)).files.map((f) => f.name); } catch (_) { return []; }
+    try { files = (await FS.listDir(state.token, videosDir(epName, manual))).files.map((f) => f.name); } catch (_) { return []; }
     return files.filter((n) => new RegExp(`^${escapeRegExp(unitId)}(-\\d+)?${VIDEO_EXT_RE.source}$`, "i").test(n));
   }
   // 与 latestAdopted 同口径：先比 mtime 再比 -N 序号（删中间版本后重出片会补空位落回小序号）。
-  async function latestAdoptedVideo(epName, unitId) {
-    const names = await listUnitVideos(epName, unitId);
+  async function latestAdoptedVideo(epName, unitId, manual) {
+    const names = await listUnitVideos(epName, unitId, manual);
     if (!names.length) return "";
     if (names.length === 1) return names[0];
     const num = (n) => { const m = /-(\d+)\./.exec(n); return m ? Number(m[1]) : 1; };
-    const dir = `剧集/${epName}/${VIDEOS_DIR}`;
+    const dir = videosDir(epName, manual);
     const times = {};
     try {
       for (const f of (await FS.listDirDetail(state.token, dir, names)).files) times[f.name] = f.lastModified || 0;
@@ -5069,21 +5073,21 @@
     names.sort((a, b) => ((times[a] || 0) - (times[b] || 0)) || (num(a) - num(b)) || a.localeCompare(b));
     return names[names.length - 1];
   }
-  async function removeUnitVideos(epName, unitId) {
-    const names = await listUnitVideos(epName, unitId);
-    for (const n of names) await FS.removeFile(state.token, `剧集/${epName}/${VIDEOS_DIR}/${n}`);
+  async function removeUnitVideos(epName, unitId, manual) {
+    const names = await listUnitVideos(epName, unitId, manual);
+    for (const n of names) await FS.removeFile(state.token, `${videosDir(epName, manual)}/${n}`);
     return names.length;
   }
-  async function nextVideoName(epName, unitId, mime) {
+  async function nextVideoName(epName, unitId, mime, manual) {
     const ext = /webm/i.test(String(mime || "")) ? "webm" : /quicktime|mov/i.test(String(mime || "")) ? "mov" : "mp4";
-    const files = await listUnitVideos(epName, unitId);
+    const files = await listUnitVideos(epName, unitId, manual);
     let n = 2;
     while (files.includes(`${unitId}-${n}.${ext}`)) n++;
     return files.length ? `${unitId}-${n}.${ext}` : `${unitId}.${ext}`;
   }
-  async function saveVideoBlob(ep, unitId, blob, mime) {
-    const name = await nextVideoName(ep.name, unitId, mime);
-    await FS.writeBinary(state.token, `剧集/${ep.name}/${VIDEOS_DIR}/${name}`, blob, mime || "video/mp4");
+  async function saveVideoBlob(ep, unitId, blob, mime, manual) {
+    const name = await nextVideoName(ep.name, unitId, mime, manual);
+    await FS.writeBinary(state.token, `${videosDir(ep.name, manual)}/${name}`, blob, mime || "video/mp4");
     if (blob.comfySource && comfyTakeoverVideo) takeOverComfySource(blob.comfySource);
     return name;
   }
@@ -5370,7 +5374,7 @@
       refsByUnit[u.id] = Array.isArray(refsRecord[u.id])
         ? await slotsFromRecord(ep, refsRecord[u.id], assetItems, exportOff)
         : await resolveUnitReferences(u, assetItems, ep, exportOff);
-      adoptedVideo[u.id] = await latestAdoptedVideo(ep.name, u.id);
+      adoptedVideo[u.id] = await latestAdoptedVideo(ep.name, u.id, manual);
     }));
 
     // 本镜音色：顺「单元参考图槽 → slot.imgId（02 资产 ID）」取，不新增映射。
@@ -5585,9 +5589,9 @@
       const file = adoptedVideo[u.id];
       if (!file) return;
       try {
-        const blob = await FS.readBlob(state.token, `剧集/${ep.name}/${VIDEOS_DIR}/${file}`);
+        const blob = await FS.readBlob(state.token, `${videosDir(ep.name, manual)}/${file}`);
         const card = grid.querySelector(`.video-card[data-unit-id="${CSS.escape(u.id)}"]`);
-        if (card) adoptIntoVideoCard(card, ep, file);
+        if (card) adoptIntoVideoCard(card, ep, file, manual);
       } catch (_) { /* 读不到不回显 */ }
     });
 
@@ -5604,10 +5608,10 @@
     };
     selectAll.addEventListener("click", () => toggleAll(true));
     selectNone.addEventListener("click", () => toggleAll(false));
-    all.addEventListener("click", () => runVideoBatch(units, ep, refsByUnit, voicesByUnit, adoptedVideo, setVideoActive));
+    all.addEventListener("click", () => runVideoBatch(units, ep, refsByUnit, voicesByUnit, adoptedVideo, setVideoActive, manual));
   }
 
-  async function runVideoBatch(units, ep, refsByUnit, voicesByUnit, adoptedVideo, setVideoActive) {
+  async function runVideoBatch(units, ep, refsByUnit, voicesByUnit, adoptedVideo, setVideoActive, manual) {
     if (!videoBackendReady()) {
       toast(videoBackend === "comfy" ? "ComfyUI 未就绪（缺已勾选的视频工作流），切「视频 API」或先去 ComfyUI 设置" : "视频 API 未就绪，先去「设置 · 视频API来源设置」", true);
       return;
@@ -5639,12 +5643,12 @@
       prog.start();
       try {
         const blob = await generateOneVideo(unit, refsByUnit[unit.id], voicesByUnit[unit.id], videoAbort.signal);
-        const name = await saveVideoBlob(ep, unit.id, blob, blob.type || "video/mp4");
+        const name = await saveVideoBlob(ep, unit.id, blob, blob.type || "video/mp4", manual);
         adoptedVideo[unit.id] = name;
         card.classList.remove("is-generating");
         card.classList.add("is-adopted");
         setStatus("已出片", "is-adopted");
-        adoptIntoVideoCard(card, ep, name);
+        adoptIntoVideoCard(card, ep, name, manual);
         ok += 1;
         prog.stop(true);
       } catch (error) {
@@ -5857,14 +5861,14 @@
     prevBtn.addEventListener("click", () => previewCardVideo(card, unit));
 
     delBtn.addEventListener("click", async () => {
-      const names = await listUnitVideos(ep.name, unit.id);
+      const names = await listUnitVideos(ep.name, unit.id, manual);
       if (manual) {
         // 自建幕＝整幕删掉：手动分镜.md 切块 + videos 全删，删完重渲（卡片消失）。
         if (!window.confirm(`删除 ${unit.id}${unit.title ? " · " + unit.title : ""}？\n\n· 从 手动分镜.md 切掉这一整幕（提示词正文一并没了）\n· 已出视频 ${names.length} 个文件一并删除\n\n磁盘真删、不可恢复。`)) return;
         delBtn.disabled = true;
         try {
           await removeManualUnit(ep.name, unit.id);
-          if (names.length) await removeUnitVideos(ep.name, unit.id);
+          if (names.length) await removeUnitVideos(ep.name, unit.id, manual);
           const v = card.querySelector(".video-thumb video");
           if (v && String(v.src).startsWith("blob:")) URL.revokeObjectURL(v.src);
           const host = document.querySelector(".view-host");
@@ -5877,7 +5881,7 @@
       if (!window.confirm(`删除 ${unit.id} 已出的视频（${names.length} 个文件）？\n磁盘真删、不可恢复；分镜正文保留，可重新出片。`)) return;
       delBtn.disabled = true;
       try {
-        await removeUnitVideos(ep.name, unit.id);
+        await removeUnitVideos(ep.name, unit.id, manual);
         delete adoptedVideo[unit.id];
         const v = card.querySelector(".video-thumb video");
         if (v && String(v.src).startsWith("blob:")) URL.revokeObjectURL(v.src);
@@ -5907,12 +5911,12 @@
       prog.start();
       try {
         const blob = await generateOneVideo(unit, refsByUnit[unit.id], (voicesByUnit || {})[unit.id], ctrl.signal);
-        const name = await saveVideoBlob(ep, unit.id, blob, blob.type || "video/mp4");
+        const name = await saveVideoBlob(ep, unit.id, blob, blob.type || "video/mp4", manual);
         adoptedVideo[unit.id] = name;
         card.classList.remove("is-generating");
         card.classList.add("is-adopted");
         setStatus("已出片", "is-adopted");
-        adoptIntoVideoCard(card, ep, name);
+        adoptIntoVideoCard(card, ep, name, manual);
         prog.stop(true);
         toast(`已出片并采用 ${unit.id}`);
       } catch (error) {
@@ -5932,8 +5936,8 @@
     return card;
   }
 
-  function adoptIntoVideoCard(card, ep, fileName) {
-    FS.readBlob(state.token, `剧集/${ep.name}/${VIDEOS_DIR}/${fileName}`)
+  function adoptIntoVideoCard(card, ep, fileName, manual) {
+    FS.readBlob(state.token, `${videosDir(ep.name, manual)}/${fileName}`)
       .then((blob) => {
         const wrap = card.querySelector(".video-thumb");
         const old = wrap.querySelector("video");
