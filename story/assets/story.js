@@ -2356,6 +2356,36 @@
     return tail.trim();
   }
 
+  // 外观锚：从《视觉设定.md》挑出本单元涉及的条目（人物/场景/道具），逐字喂给模型当外观唯一依据。
+  // 匹配＝条目名出现在 matchText 里，或条目 ID 末段（如 CHENCHENG）命中（主体映射行的 IMG-CHAR-CHENCHENG 能牵上）。
+  // 被禁条目跳过；无命中/读不到退空串（不拦生成）。
+  async function h3VisualAnchorBlock(epName, matchText, maxChars = 6000) {
+    if (!epName || !RENDER || !RENDER.parseVisualAssets) return "";
+    let raw;
+    try { raw = (await FS.readText(state.token, `剧集/${epName}/视觉设定.md`)).text; } catch (_) { return ""; }
+    if (!raw.trim()) return "";
+    const disabled = await readDisabledAssets(epName);
+    const hay = String(matchText || "");
+    const hayUp = hay.toUpperCase();
+    const picked = [];
+    RENDER.parseVisualAssets(raw).groups.forEach((g) => g.items.forEach((it) => {
+      if (disabled.has(it.id)) return;
+      const nm = String(it.name || "").trim();
+      const tail = it.id.split("-").filter(Boolean).pop() || "";
+      // 整名命中，或条目名前 2 字命中（「公寓客厅」↔正文「公寓门口」；2 字名时前 2 字＝全名，无副作用）。
+      const hit = (nm.length >= 2 && (hay.includes(nm) || hay.includes(nm.slice(0, 2))))
+        || (tail.length >= 3 && hayUp.includes(tail));
+      if (hit) picked.push({ id: it.id, name: nm, cat: g.category, body: (it.bodyLines || []).join("\n").trim() });
+    }));
+    let out = "";
+    for (const p of picked) {
+      const seg = `【${p.cat}】${p.name ? p.name + "（" + p.id + "）" : p.id}\n${p.body}`;
+      if (out && (out + "\n\n" + seg).length > maxChars) break;
+      out = out ? out + "\n\n" + seg : seg;
+    }
+    return out;
+  }
+
   function renderH3Unit(unit, fileText) {
     const card = el("div", "h3-unit");
     const head = el("div", "h3-head");
@@ -6343,6 +6373,13 @@
         });
       const ids = real.map((s) => s.imgId).filter(Boolean);
 
+      // 外观锚：本单元涉及的角色/场景，从《视觉设定.md》逐字挑出来喂给模型（仅「生成全新」档）。
+      // 匹配源＝单元标题 + 元数据块（含主体映射 IMG-ID）+ 实际挂图名 + 创作者描述。
+      // 微调档不喂：它以现稿为锚，喂视觉设定反而诱发擅自重写外观。
+      const visualAnchor = isGen
+        ? await h3VisualAnchorBlock(ep.name, [unit.title, block, realList, reqText].filter(Boolean).join("\n"))
+        : "";
+
       // 两种模式共用「写作纪律」：Picture 不越界、Subject/Audio 编号连续、同一张图只属一个主体。
       // 差别在开头一句——生成＝从零写整幕；微调＝以现稿为底稿最小改。
       const writeDiscipline = "【写作纪律（硬性）】\n"
@@ -6357,6 +6394,7 @@
           + "只输出两个 ```text 代码块：第一个是英文正文（完整全文），第二个是逐段中文对照；代码块外不要任何解释、不要输出第二个单元。\n\n"
           + (prevTail ? "【已有分镜尾部（前文，仅供接戏，勿重复输出）】本幕第 1 刀须承接这里最后一刀结束时的人物姿态、道具状态、屏幕左右与轴线；人物外观/场景以这些单元的正文为准，不要另起一套。\n```text\n" + prevTail + "\n```\n\n" : "")
           + (block ? "【本单元元数据（仅供理解，勿输出）】\n" + block + "\n\n" : "")
+          + (visualAnchor ? "【本单元视觉设定（人物/场景外观的唯一文字依据，逐字采用，不得改写性别/年龄/服装/场景陈设；挂图看得到处以图为准，图上没有的以此为准）】\n```text\n" + visualAnchor + "\n```\n\n" : "")
           + "【本单元实际挂图（<Picture N> 按下面顺序编号，共 " + real.length + " 张）】\n" + realList + "\n\n"
           + writeDiscipline
         : "下面这个 H3-UNIT 的提示词**已有成稿**（框内当前文本），请**在它基础上做最小修改**：只改【创作者的修改要求】要求的地方，未被要求涉及的句子逐字保留（措辞、语序、换行、段落结构都不动），不整体重写、不顺手扩写润色。"
