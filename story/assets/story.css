@@ -864,6 +864,7 @@ pre.prompt-col-text.is-zh { margin: 0; }
 .prompt-req { padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-raised); color: var(--text); font: 400 12px/1.6 var(--font-body); resize: vertical; min-height: 52px; }
 .prompt-req:focus { outline: none; border-color: var(--primary); }
 .prompt-infer-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.prompt-mode-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .prompt-infer, .prompt-stop, .prompt-save { padding: 7px 14px; font-size: 12px; border-radius: 9px; }
 .prompt-infer-note { font-size: 11px; color: var(--muted); }
 /* 视频缩略 + 预览 */

@@ -6178,29 +6178,64 @@
       extra.appendChild(vrow);
     }
 
+    // —— 本卡模式：空正文默认「生成全新」，有正文默认「微调现稿」，可手动切 ——
+    const INFER_MODES = [
+      { id: "generate", label: "生成全新", hint: "按挂图+附图+下面描述，从零写一份完整正文（有现稿会被覆盖）" },
+      { id: "refine", label: "微调现稿", hint: "以左侧现稿为底稿做最小修改，未被要求处逐字保留" },
+    ];
+    let inferMode = (unit.prompt || "").trim() ? "refine" : "generate";
+    const modeRow = el("div", "prompt-mode-row");
+    const modeBtns = INFER_MODES.map((m) => {
+      const b = el("button", "task-mode-chip" + (m.id === inferMode ? " is-active" : ""), m.label);
+      b.type = "button"; b.title = m.hint;
+      b.addEventListener("click", () => { inferMode = m.id; syncModeUI(); });
+      return b;
+    });
+    modeRow.append(el("span", "prompt-extra-label", "本卡模式"), ...modeBtns);
+    extra.appendChild(modeRow);
+
     const req = document.createElement("textarea");
     req.className = "prompt-req";
     req.rows = 2;
     req.spellcheck = false;
-    req.placeholder = "重新推理诉求，例：上一镜借了走廊站位图，本镜改成客厅近景、人物由右向左走位、删掉越界的 <Picture 4>，台词不动。留空也行＝只做素材对账式硬性纠偏（越界 <Picture N>、素材被删/换用途后悬空的 <Subject N> 环境条目、图里明显没有的画面），其余逐字不动。";
     extra.appendChild(req);
 
     const inferRow = el("div", "prompt-infer-row");
     const inferBtn = el("button", "btn-primary prompt-infer", "重新推理");
     inferBtn.type = "button";
-    inferBtn.title = "以框内现稿为底稿，按附图+本单元挂图+已绑音色+上面的诉求做最小修改（未被要求的地方逐字保留；只影响这张卡）。需所选文本模型支持视觉。";
     const stopBtn = el("button", "btn-ghost btn-danger prompt-stop", "停止");
     stopBtn.type = "button";
     stopBtn.hidden = true;
     const saveBtn = el("button", "btn-ghost prompt-save", "保存到分镜.md");
     saveBtn.type = "button";
-    saveBtn.title = `把手工修改的英文/中文写回 ${boardFile} 本单元（重新推理成功后已自动写回，无需再点）。`;
-    const inferNote = el("span", "prompt-infer-note", "以左侧现稿为底稿微调，只改这一张卡；附图与诉求仅本次有效。");
+    saveBtn.title = `把手工修改的英文/中文写回 ${boardFile} 本单元（生成/微调成功后已自动写回，无需再点）。`;
+    const inferNote = el("span", "prompt-infer-note", "");
     const inferSpin = el("span", "spin prompt-infer-spin");
     inferSpin.hidden = true;
     inferRow.append(inferBtn, stopBtn, saveBtn, inferSpin, inferNote);
     extra.appendChild(inferRow);
     box.appendChild(extra);
+
+    // 模式驱动的文案集中在这里：切模式/开关框都调 syncModeUI，避免多处写死「微调」口径。
+    const REQ_PH = {
+      generate: "这幕要拍什么：场景、人物在做什么、镜头运动、光线氛围、台词（逐字给出就照抄进正文）。挂图/附图会自动作为 <Picture N> 依据。",
+      refine: "重新推理诉求，例：上一镜借了走廊站位图，本镜改成客厅近景、人物由右向左走位、删掉越界的 <Picture 4>，台词不动。留空也行＝只做素材对账式硬性纠偏（越界 <Picture N>、素材被删/换用途后悬空的 <Subject N> 环境条目、图里明显没有的画面），其余逐字不动。",
+    };
+    const INFER_BTN_TXT = { generate: "生成提示词", refine: "重新推理" };
+    const INFER_BTN_TITLE = {
+      generate: "按挂图+附图+已绑音色+下面的描述，从零生成这一幕的完整英文正文与中文对照（现稿会被覆盖）。需所选文本模型支持视觉。",
+      refine: "以框内现稿为底稿，按附图+本单元挂图+已绑音色+上面的诉求做最小修改（未被要求的地方逐字保留；只影响这张卡）。需所选文本模型支持视觉。",
+    };
+    function syncModeUI() {
+      modeBtns.forEach((b, i) => b.classList.toggle("is-active", INFER_MODES[i].id === inferMode));
+      req.placeholder = REQ_PH[inferMode];
+      inferBtn.textContent = INFER_BTN_TXT[inferMode];
+      inferBtn.title = INFER_BTN_TITLE[inferMode];
+      inferNote.textContent = inferMode === "generate"
+        ? "从零生成整幕正文（会覆盖现稿）；附图与描述只本次有效。"
+        : "以左侧现稿为底稿微调，只改这一张卡；附图与诉求仅本次有效。";
+    }
+    syncModeUI();
 
     box.appendChild(el("div", "prompt-modal-note", "出片投喂的就是左侧英文段；改动即时生效，写回后刷新不丢。"));
     overlay.appendChild(box);
@@ -6213,17 +6248,23 @@
       const reqText = req.value.trim();
       const tpl = GEN.templateById("builtin-h3-continue");
       if (!tpl) { toast("续写骨架模板缺失", true); return; }
-      // 读最新 H3分镜.md 切本单元块，只取元数据行；正文底稿用框内当前内容（含未保存的手工改动）。
-      let block, oldText;
+      // 读最新分镜文件切本单元块，只取元数据行；正文底稿用框内当前内容（含未保存的手工改动）。
+      // 生成模式＝从零写，元数据块只是参考：读不到文件/找不到块都不拦（新幕可能还没落盘）。
+      const isGen = inferMode === "generate";
+      let block = "", oldText;
       try {
         oldText = (await FS.readText(state.token, `剧集/${ep.name}/${boardFile}`)).text;
         const esc = unit.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const i = oldText.search(new RegExp("^##\\s+" + esc + "\\b", "m"));
-        if (i < 0) { toast("文件里找不到该单元", true); return; }
-        const n = oldText.slice(i + 1).search(/^##\s+H3-UNIT-/m);
-        block = oldText.slice(i, n < 0 ? oldText.length : i + 1 + n).replace(/\s+$/, "")
-          .replace(/```[a-zA-Z]*\r?\n[\s\S]*?```/g, "（正文见下方现稿）");
-      } catch (error) { toast("读取失败：" + (error?.message || error), true); return; }
+        if (i < 0) { if (!isGen) { toast("文件里找不到该单元", true); return; } }
+        else {
+          const n = oldText.slice(i + 1).search(/^##\s+H3-UNIT-/m);
+          block = oldText.slice(i, n < 0 ? oldText.length : i + 1 + n).replace(/\s+$/, "")
+            .replace(/```[a-zA-Z]*\r?\n[\s\S]*?```/g, "（正文见下方现稿）");
+        }
+      } catch (error) {
+        if (!isGen) { toast("读取失败：" + (error?.message || error), true); return; }
+      }
 
       // 本单元真实挂图（<Picture N> 顺序，与喂图严格同源）。
       const mode = String(unit.meta?.["模式"] || "reference").toLowerCase();
@@ -6250,27 +6291,49 @@
         });
       const ids = real.map((s) => s.imgId).filter(Boolean);
 
-      let user = "下面这个 H3-UNIT 的提示词**已有成稿**（框内当前文本），请**在它基础上做最小修改**：只改【创作者的修改要求】要求的地方，未被要求涉及的句子逐字保留（措辞、语序、换行、段落结构都不动），不整体重写、不顺手扩写润色。"
-        + "单元元数据（`- 时长/- 模式/- 主体映射` 等行）与 `## H3-UNIT` 标题仅供你理解，不要输出。"
-        + "只输出两个 ```text 代码块：第一个是修改后的英文正文（完整全文），第二个是逐段中文对照（同样只在与英文改动处对应修改，其余逐字沿用现稿）；代码块外不要任何解释、不要输出第二个单元。\n\n"
-        + "【本单元原始块（正文以下面现稿为准，只看元数据/镜头结构）】\n" + block + "\n\n"
-        + "【英文正文现稿（修改底稿）】\n```text\n" + (en.value || "").trim() + "\n```\n\n"
-        + "【中文对照现稿（修改底稿）】\n```text\n" + ((zh.value || "").trim() || "（无中文对照现稿：按英文现稿逐段新写一份）") + "\n```\n\n"
-        + "【本单元实际挂图（<Picture N> 按下面顺序编号，共 " + real.length + " 张；道具/服装没挂图就纯文字写，绝不编越界编号）】\n" + realList + "\n\n"
-        + "【素材对账（硬性，与创作者要求同等优先，不受「最小修改」限制约束）】逐条核正文里每个 <Subject N> / <Picture N> / <Audio N>：\n"
-        + "① 正文引用的最大 <Picture N> 不得超过上面 " + real.length + " 张，越界的改号或删除。\n"
-        + "② 现稿的 <Subject N> 定义行逐条对账" + (subjectLines.length ? "：\n" + subjectLines.join("\n") : "（现稿没有）") + "\n"
-        + "   上面每条都要核：它引用的 <Picture N> 必须在实际挂图清单里、且那张图的内容与用途确实匹配这行定义（身份图配角色、地理图配环境、构图图配站位）。"
-        + "标了「越界」或「未引用任何 <Picture N>」而它其实是环境/场景/站位条目的，**整条删掉**，把它承载的几何/材质/光线事实降级成不带 <Picture N> 的文字锁，写进 retention_analysis 与 detailed_description 对应镜头；不许保留悬空条目，也不许只在原句里改个号。\n"
-        + "③ 上面清单里有、正文却没定义的图 → 按它的实际内容补一条定义（身份/构图/起始帧按图判断，别照抄旧稿用途）。\n"
-        + "④ <Audio N> 只允许挂在【本集已绑参考音色】表里查得到、且本单元确实定义了该 <Subject N> 的角色上：主体条目被删或改号，对应 <Audio N> 行与 retention 里的 Audio 条目一起改/一起删；表里没有的 IMG-ID 不凭空加 Audio。\n"
-        + "⑤ 编号连续化：对账后正文用到的 <Picture N>/<Subject N> 从 1 起连续，不跳号；同一张图在全文只属一个主体。\n"
-        + "以上 ①~⑤ 只动标签与指代，剧情、镜头数、逐字台词、时长一律不变。";
+      // 两种模式共用「写作纪律」：Picture 不越界、Subject/Audio 编号连续、同一张图只属一个主体。
+      // 差别在开头一句——生成＝从零写整幕；微调＝以现稿为底稿最小改。
+      const writeDiscipline = "【写作纪律（硬性）】\n"
+        + `① 正文引用的最大 <Picture N> 不得超过上面 ${real.length} 张实际挂图，绝不编越界编号；道具/服装没挂图就纯文字写。\n`
+        + "② 每个 <Subject N> 定义行引用的 <Picture N> 必须在实际挂图清单里、且那张图的内容与用途匹配这行定义（身份图配角色、地理图配环境、构图图配站位）。没有对应图的场景/站位事实，降级成不带 <Picture N> 的文字锁写进 retention_analysis 与 detailed_description，别留悬空条目。\n"
+        + "③ 上面清单里有、正文没定义的图 → 按它的实际内容补一条定义（身份/构图/起始帧按图判断）。\n"
+        + "④ <Audio N> 只允许挂在【本集已绑参考音色】表里查得到、且本单元确实定义了该 <Subject N> 的角色上；表里没有的 IMG-ID 不凭空加 Audio。\n"
+        + "⑤ 编号连续化：正文用到的 <Picture N>/<Subject N>/<Audio N> 从 1 起连续，不跳号；同一张图在全文只属一个主体。";
+
+      let user = isGen
+        ? "这一幕**还没有正文**，请**从零生成**一份完整的 H3 视频提示词：英文正文（六段式：subject_definitions / retention_analysis / detailed_description 等，含逐字台词）+ 逐段中文对照。依据＝下面的实际挂图（每张按 <Picture N> 引用）、已绑音色、以及【创作者的本幕描述】。单元元数据（`- 时长/- 模式` 等）与 `## H3-UNIT` 标题仅供理解，不要输出。\n\n"
+          + "只输出两个 ```text 代码块：第一个是英文正文（完整全文），第二个是逐段中文对照；代码块外不要任何解释、不要输出第二个单元。\n\n"
+          + (block ? "【本单元元数据（仅供理解，勿输出）】\n" + block + "\n\n" : "")
+          + "【本单元实际挂图（<Picture N> 按下面顺序编号，共 " + real.length + " 张）】\n" + realList + "\n\n"
+          + writeDiscipline
+        : "下面这个 H3-UNIT 的提示词**已有成稿**（框内当前文本），请**在它基础上做最小修改**：只改【创作者的修改要求】要求的地方，未被要求涉及的句子逐字保留（措辞、语序、换行、段落结构都不动），不整体重写、不顺手扩写润色。"
+          + "单元元数据（`- 时长/- 模式/- 主体映射` 等行）与 `## H3-UNIT` 标题仅供你理解，不要输出。"
+          + "只输出两个 ```text 代码块：第一个是修改后的英文正文（完整全文），第二个是逐段中文对照（同样只在与英文改动处对应修改，其余逐字沿用现稿）；代码块外不要任何解释、不要输出第二个单元。\n\n"
+          + "【本单元原始块（正文以下面现稿为准，只看元数据/镜头结构）】\n" + block + "\n\n"
+          + "【英文正文现稿（修改底稿）】\n```text\n" + (en.value || "").trim() + "\n```\n\n"
+          + "【中文对照现稿（修改底稿）】\n```text\n" + ((zh.value || "").trim() || "（无中文对照现稿：按英文现稿逐段新写一份）") + "\n```\n\n"
+          + "【本单元实际挂图（<Picture N> 按下面顺序编号，共 " + real.length + " 张；道具/服装没挂图就纯文字写，绝不编越界编号）】\n" + realList + "\n\n"
+          + "【素材对账（硬性，与创作者要求同等优先，不受「最小修改」限制约束）】逐条核正文里每个 <Subject N> / <Picture N> / <Audio N>：\n"
+          + "① 正文引用的最大 <Picture N> 不得超过上面 " + real.length + " 张，越界的改号或删除。\n"
+          + "② 现稿的 <Subject N> 定义行逐条对账" + (subjectLines.length ? "：\n" + subjectLines.join("\n") : "（现稿没有）") + "\n"
+          + "   上面每条都要核：它引用的 <Picture N> 必须在实际挂图清单里、且那张图的内容与用途确实匹配这行定义（身份图配角色、地理图配环境、构图图配站位）。"
+          + "标了「越界」或「未引用任何 <Picture N>」而它其实是环境/场景/站位条目的，**整条删掉**，把它承载的几何/材质/光线事实降级成不带 <Picture N> 的文字锁，写进 retention_analysis 与 detailed_description 对应镜头；不许保留悬空条目，也不许只在原句里改个号。\n"
+          + "③ 上面清单里有、正文却没定义的图 → 按它的实际内容补一条定义（身份/构图/起始帧按图判断，别照抄旧稿用途）。\n"
+          + "④ <Audio N> 只允许挂在【本集已绑参考音色】表里查得到、且本单元确实定义了该 <Subject N> 的角色上：主体条目被删或改号，对应 <Audio N> 行与 retention 里的 Audio 条目一起改/一起删；表里没有的 IMG-ID 不凭空加 Audio。\n"
+          + "⑤ 编号连续化：对账后正文用到的 <Picture N>/<Subject N> 从 1 起连续，不跳号；同一张图在全文只属一个主体。\n"
+          + "以上 ①~⑤ 只动标签与指代，剧情、镜头数、逐字台词、时长一律不变。";
       if (extraImgs.length) user += "\n\n【补充参考图（仅供你理解画面，排在挂图之后，不占 <Picture N> 编号，正文里不得用 <Picture> 引用它们）】另附 " + extraImgs.length + " 张";
       const vb = await voiceBindingBlock(ep.name, ids).catch(() => "");
       if (vb) user += "\n\n" + vb;
-      if (reqText) user += "\n\n【创作者的修改要求（优先满足，但只允许改动与此要求直接相关的句子，不得违反上面格式、不得让 <Picture N> 越界、台词非明确要求不擅改）】\n" + reqText;
-      else user += "\n\n【创作者的修改要求】本次未填具体要求：只做上面【素材对账】①~⑤ 的硬性纠偏（越界 <Picture N>、素材被删或换用途后悬空的 <Subject N> 环境条目、附图里明显没有的画面元素），除此之外逐字不动。";
+      if (isGen) {
+        user += reqText
+          ? "\n\n【创作者的本幕描述（据此从零写整幕，逐字台词照抄）】\n" + reqText
+          : "\n\n【创作者的本幕描述】本次未填：请完全依据上面实际挂图与已绑音色，自行判断这一幕的画面与镜头写一份完整正文。";
+      } else if (reqText) {
+        user += "\n\n【创作者的修改要求（优先满足，但只允许改动与此要求直接相关的句子，不得违反上面格式、不得让 <Picture N> 越界、台词非明确要求不擅改）】\n" + reqText;
+      } else {
+        user += "\n\n【创作者的修改要求】本次未填具体要求：只做上面【素材对账】①~⑤ 的硬性纠偏（越界 <Picture N>、素材被删或换用途后悬空的 <Subject N> 环境条目、附图里明显没有的画面元素），除此之外逐字不动。";
+      }
 
       const ctrl = new AbortController();
       activePromptInferCtrl = ctrl;
@@ -6280,10 +6343,11 @@
       // 用计时器 + 转圈证明「还活着」，跑完再报总耗时。
       const t0 = Date.now();
       const fmtSec = (s) => (s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${String(s % 60).padStart(2, "0")} 秒`);
-      inferNote.textContent = "正在重写本单元…已耗时 0 秒（整段返回后才写回，勿关框）";
+      const VERB = isGen ? "生成" : "重写";
+      inferNote.textContent = `正在${VERB}本幕提示词…已耗时 0 秒（整段返回后才写回，勿关框）`;
       const tick = setInterval(() => {
         const el2 = Math.round((Date.now() - t0) / 1000);
-        inferNote.textContent = `正在重写本单元…已耗时 ${fmtSec(el2)}（整段返回后才写回，勿关框）`;
+        inferNote.textContent = `正在${VERB}本幕提示词…已耗时 ${fmtSec(el2)}（整段返回后才写回，勿关框）`;
       }, 1000);
       try {
         const result = await GEN.generate({
@@ -6300,15 +6364,15 @@
         markSynced();
         const took = fmtSec(Math.round((Date.now() - t0) / 1000));
         inferNote.textContent = result.finishReason === "length"
-          ? `已微调并写回（耗时 ${took}），但可能被输出上限截断——如不完整再点一次或手工补。`
-          : `已完成，耗时 ${took}：已按诉求微调本单元并写回 ${boardFile}。`;
-        toast(`已按诉求微调 ${unit.id}（仅本卡，${took}）`);
+          ? `已${isGen ? "生成" : "微调"}并写回（耗时 ${took}），但可能被输出上限截断——如不完整再点一次或手工补。`
+          : `已完成，耗时 ${took}：已${isGen ? "按图与描述从零生成整幕" : "按诉求微调本单元"}并写回 ${boardFile}。`;
+        toast(`已${isGen ? "生成" : "微调"} ${unit.id}（仅本卡，${took}）`);
       } catch (error) {
         if (error?.name === "AbortError") inferNote.textContent = "已停止，未改动。";
-        else { inferNote.textContent = "推理失败，正文未改动。"; toast("重推理失败：" + (error?.message || error), true); }
+        else { inferNote.textContent = "生成失败，正文未改动。"; toast((isGen ? "生成" : "重推理") + "失败：" + (error?.message || error), true); }
       } finally {
         clearInterval(tick); inferSpin.hidden = true;
-        inferBtn.disabled = false; inferBtn.textContent = "重新推理"; stopBtn.hidden = true;
+        inferBtn.disabled = false; syncModeUI(); stopBtn.hidden = true;
         activePromptInferCtrl = null;
       }
     }
