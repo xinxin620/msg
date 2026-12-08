@@ -274,12 +274,13 @@
     board: [
       { name: "H3分镜.md", render: "h3", label: "H3 分镜工作台" },
       { name: "出片", render: "video", label: "出片" }, // 非文件 tab：把每个 H3-UNIT 出成视频，数据源是 H3分镜.md 的单元
+      { name: "手动出片", render: "videoManual", label: "手动出片" }, // 非文件 tab：自建单元逐幕出片，数据源是 手动分镜.md（H3 块格式，卡片全靠「＋ 新增单元」）
     ],
   };
 
   const EP_FILE_NAMES = ["原文.md", "剧本.md", "视觉设定.md", "资产生图提示词.md", "H3分镜.md"];
-  // 非文件 tab（数据源是别的文件、或纯派生）：不打「· 缺」、不走文件读取路径。confirm=02 资产确认台，video=03 出片。
-  const isNonFileView = (render) => render === "confirm" || render === "video";
+  // 非文件 tab（数据源是别的文件、或纯派生）：不打「· 缺」、不走文件读取路径。confirm=02 资产确认台，video=03 出片，videoManual=03 手动出片。
+  const isNonFileView = (render) => render === "confirm" || render === "video" || render === "videoManual";
   // 「追加·剧本」档的「不读输入」哨兵值：选它＝不按剧本逐场推，纯按本段灵感/图片写全新单元。
   const FREE_INPUT = "__free__";
 
@@ -1993,8 +1994,8 @@
     if (host && state.phase === "assets" && (state.activeView === "资产生图提示词.md" || state.activeView === "资产确认台")) {
       loadView(host);
     }
-    // 出片/H3分镜落盘后重读当前集（采用状态从文件系统派生，重渲即最新）。
-    if (host && state.phase === "board" && (state.activeView === "出片" || state.activeView === "H3分镜.md")) {
+    // 出片/H3分镜/手动出片落盘后重读当前集（采用状态从文件系统派生，重渲即最新）。
+    if (host && state.phase === "board" && (state.activeView === "出片" || state.activeView === "手动出片" || state.activeView === "H3分镜.md")) {
       loadView(host);
     }
   }
@@ -2083,6 +2084,28 @@
         return;
       }
       await renderVideoConfirm(host, data.text);
+      return;
+    }
+
+    // 手动出片：非文件 tab，数据源是本集 手动分镜.md 的自建单元。
+    // 与 video 分支的关键差别＝缺文件不拦：这页必须能从零开始（还没有任何手动卡是常态），
+    // 读不到就传空文，让渲染器显示空态 +「＋ 新增单元」。
+    if (def.render === "videoManual") {
+      if (!ep) {
+        host.replaceChildren(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。"));
+        return;
+      }
+      let manualText = "";
+      try {
+        manualText = (await FS.readText(state.token, `剧集/${ep.name}/${MANUAL_BOARD_FILE}`)).text;
+      } catch (error) {
+        // 缺文件＝正常起点（还没有任何手动卡），传空文走空态；其余读取失败才拦。
+        if (error?.name !== "NotFoundError") {
+          host.replaceChildren(el("div", "file-note", `<strong>读取失败</strong>${escapeHtml(error.message || error)}`));
+          return;
+        }
+      }
+      await renderVideoConfirm(host, manualText, { manual: true });
       return;
     }
 
@@ -4813,6 +4836,9 @@
   // 匹配不上的槽位可手动改（从资产选图 / 传本地图）。结果落 剧集/<EP>/videos/，采用状态从文件系统派生。
   const VIDEOS_DIR = "videos";
   const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|mkv)$/i;
+  // 03「手动出片」数据源：自建单元逐幕出片，内容是标准 H3 块（parseH3 直接解析）。
+  const MANUAL_BOARD_FILE = "手动分镜.md";
+  const MANUAL_UNIT_PREFIX = "H3-UNIT-M-"; // 手动单元 ID 前缀：-M- 段规避 videos 正则「前缀吞并」串片
   let videoAbort = null;
 
   const VIDEO_BACKEND_KEY = "manshiguang:story:video-backend";
@@ -5170,15 +5196,149 @@
     return markExportOff(out, exportOff);
   }
 
-  /* ---- 出片确认台 ---- */
-  async function renderVideoConfirm(host, text) {
+  /* ---- 03 手动出片：自建单元（手动分镜.md，H3 块格式）的读写与新增弹框 ---- */
+  async function readManualBoard(epName) {
+    try {
+      return (await FS.readText(state.token, `剧集/${epName}/${MANUAL_BOARD_FILE}`)).text;
+    } catch (error) {
+      if (error?.name === "NotFoundError") return ""; // 还没有任何手动卡＝正常起点
+      throw error;
+    }
+  }
+
+  // 下一个手动单元 ID：H3-UNIT-M-001 起，取现有（含手改文件里跳号的）最大号 +1。
+  function nextManualUnitId(existingIds) {
+    let max = 0;
+    existingIds.forEach((id) => {
+      const m = /^H3-UNIT-M-(\d+)$/i.exec(String(id || ""));
+      if (m) max = Math.max(max, Number(m[1]));
+    });
+    return MANUAL_UNIT_PREFIX + String(max + 1).padStart(3, "0");
+  }
+
+  // 追加一个手动单元块。撞号拦截：手动分镜.md 与 H3分镜.md 的 id 全集都要查——
+  // id 同时是 出片参考图.md/adoptedVideo/音色 的 map key，跨文件撞号＝两条链路串数据。
+  async function addManualUnit(epName, fields) {
+    const oldText = await readManualBoard(epName);
+    const ids = new Set(RENDER.parseH3(oldText).units.map((u) => u.id));
+    try {
+      const h3 = (await FS.readText(state.token, `剧集/${epName}/H3分镜.md`)).text;
+      RENDER.parseH3(h3).units.forEach((u) => ids.add(u.id));
+    } catch (_) { /* 没有 H3分镜.md 就没得撞 */ }
+    if (ids.has(fields.id)) throw new Error(`单元 ID ${fields.id} 已存在（手动分镜或 H3分镜），换一个再存`);
+    const block = RENDER.serializeH3Unit(fields);
+    const next = oldText.trim() ? oldText.replace(/\s+$/, "") + "\n\n" + block + "\n" : block + "\n";
+    if (RENDER.parseH3(next).units.length <= RENDER.parseH3(oldText).units.length) {
+      throw new Error("新单元存进去解析不回来，已放弃写入");
+    }
+    await FS.writeText(state.token, `剧集/${epName}/${MANUAL_BOARD_FILE}`, next);
+    await rescanEpisodeFiles(epName);
+    return true;
+  }
+
+  // 删整幕：切掉该单元块（其余字节不动），校验只少这一个单元。
+  async function removeManualUnit(epName, unitId) {
+    const oldText = await readManualBoard(epName);
+    const next = RENDER.removeH3UnitBlock(oldText, unitId);
+    const before = RENDER.parseH3(oldText).units.length;
+    const after = RENDER.parseH3(next).units.length;
+    if (after !== before - 1) throw new Error("删除后单元数异常，已放弃写入");
+    await FS.writeText(state.token, `剧集/${epName}/${MANUAL_BOARD_FILE}`, next);
+    await rescanEpisodeFiles(epName);
+    return true;
+  }
+
+  // 新增弹框（仿 02「新增自定义资产卡」openManuDialog 的遮罩/Esc/点遮罩关模式）。
+  async function openManualUnitDialog(ep, reload) {
+    document.querySelectorAll(".confirm-manu-modal").forEach((m) => m.remove());
+    let defaultId = MANUAL_UNIT_PREFIX + "001";
+    try {
+      defaultId = nextManualUnitId(RENDER.parseH3(await readManualBoard(ep.name)).units.map((u) => u.id));
+    } catch (_) { /* 读不到用 001 起步，保存时仍会撞号拦截 */ }
+    const overlay = el("div", "confirm-manu-modal");
+    const box = el("div", "confirm-manu-box");
+    box.innerHTML = "<strong style='display:block;margin:0 0 14px;font-size:15px;'>新增自建单元（一幕）</strong>";
+    const field = (label, cls, val) => {
+      const row = el("div", "confirm-manu-row");
+      row.appendChild(el("label", "confirm-manu-label", label));
+      const inp = el("input", "confirm-manu-input " + cls);
+      inp.type = "text"; inp.autocomplete = "off"; inp.value = val || "";
+      row.appendChild(inp);
+      return inp;
+    };
+    const areaField = (label, cls, ph) => {
+      const row = el("div", "confirm-manu-row");
+      row.appendChild(el("label", "confirm-manu-label", label));
+      const ta = document.createElement("textarea");
+      ta.className = "confirm-manu-input " + cls;
+      ta.rows = 5; ta.spellcheck = false; ta.placeholder = ph;
+      ta.style.cssText = "width:100%;box-sizing:border-box;resize:vertical;font:12.5px/1.55 inherit";
+      row.appendChild(ta);
+      return ta;
+    };
+    const idInp = field("单元 ID（自动排号，可改）", "confirm-manu-id", defaultId);
+    const titleInp = field("标题（可选）", "confirm-manu-name", "");
+    const durInp = field("时长（秒，4–15）", "confirm-manu-dur", "8");
+    const modeRow = el("div", "confirm-manu-row");
+    modeRow.appendChild(el("label", "confirm-manu-label", "分镜模式（决定参考图上限：reference 9 张·首尾帧 2·首帧 1·base 不喂图）"));
+    const modeCombo = comboSelect([
+      { value: "reference", label: "reference（多参考图）" },
+      { value: "first_frame", label: "first_frame（首帧）" },
+      { value: "first_last_frame", label: "first_last_frame（首尾帧）" },
+      { value: "base", label: "base（纯文生视频）" },
+    ]);
+    modeCombo.el.classList.add("confirm-manu-tag");
+    modeRow.appendChild(modeCombo.el);
+    const enTa = areaField("英文提示词正文（出片投喂这段，<Subject>/<Picture>/<Audio> 写法同 H3）", "confirm-manu-en",
+      "<Subject 1> is the young man …\n<Subject 2> is a reference for <Picture 2> …");
+    const zhTa = areaField("中文对照（可选，仅展示/对照用）", "confirm-manu-zh", "");
+    const actionsRow = el("div", "confirm-manu-actions");
+    const saveBtn = el("button", "btn-primary confirm-manu-save", "保存");
+    saveBtn.type = "button";
+    const cancelBtn = el("button", "btn-ghost confirm-manu-cancel", "取消");
+    cancelBtn.type = "button";
+    actionsRow.append(saveBtn, cancelBtn);
+    box.append(idInp.parentElement, titleInp.parentElement, durInp.parentElement, modeRow, enTa.parentElement, zhTa.parentElement, actionsRow);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    enTa.focus();
+    const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => { if (e.key === "Escape" && !openCombo) close(); };
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+    document.addEventListener("keydown", onKey);
+    cancelBtn.addEventListener("click", close);
+    saveBtn.addEventListener("click", async () => {
+      const id = idInp.value.trim().replace(/[^A-Za-z0-9\-_]/g, "");
+      if (!/^H3-UNIT-[A-Za-z0-9\-_]+$/.test(id)) { toast("ID 需以 H3-UNIT- 开头（仅字母数字和 -_），否则解析不回来", true); idInp.focus(); return; }
+      // 正文可留空：先建空幕占位、之后在卡上「提示词」弹窗补写（手动卡没正文时该按钮不禁用）。
+      const durRaw = durInp.value.replace(/[^\d]/g, "");
+      saveBtn.disabled = true;
+      try {
+        await addManualUnit(ep.name, {
+          id, title: titleInp.value.trim().slice(0, 60),
+          dur: durRaw || "", mode: modeCombo.value || "reference",
+          prompt: enTa.value.trim(), contrast: zhTa.value.trim(),
+        });
+        close();
+        toast(`已新增 ${id}`);
+        await reload();
+      } catch (error) {
+        toast("新增失败：" + (error?.message || error), true);
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
+  /* ---- 出片确认台（opts.manual＝「手动出片」：数据源 手动分镜.md、空态不拦、批量栏加「＋ 新增单元」） ---- */
+  async function renderVideoConfirm(host, text, opts = {}) {
+    const manual = !!opts.manual;
     host.replaceChildren(el("div", "confirm-loading", "正在整理分镜单元…"));
     const ep = currentEpisode();
     if (!ep) { host.replaceChildren(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。")); return; }
     const parsed = RENDER.parseH3(text);
     const seen = new Set();
     const units = parsed.units.filter((u) => (seen.has(u.id) ? false : (seen.add(u.id), true)));
-    if (!units.length) {
+    if (!units.length && !manual) {
       host.replaceChildren(el("div", "file-note", "<strong>没解析出 H3-UNIT 单元</strong>先用「剧本转分镜」生成 H3分镜.md。"));
       return;
     }
@@ -5336,6 +5496,14 @@
     selectNone.type = "button";
     const actions = el("div", "confirm-actions-row");
     actions.append(all, selectAll, selectNone, abortBtn);
+    if (manual) {
+      // 「＋ 新增单元」常驻批量栏（空态也要有，否则新 tab 加不了第一张卡）。
+      const addBtn = el("button", "btn-primary confirm-add-unit", "＋ 新增单元");
+      addBtn.type = "button";
+      addBtn.title = "自建一幕：填标题/时长/模式/提示词，存进 手动分镜.md（与 H3分镜.md 互不干扰），出片链路与上方卡片完全相同。";
+      addBtn.addEventListener("click", () => openManualUnitDialog(ep, () => loadView(host)));
+      actions.prepend(addBtn);
+    }
     batch.appendChild(actions);
     host.appendChild(batch);
 
@@ -5404,7 +5572,12 @@
     else { try { loadVideoTransits(); } catch (e) { toast("读视频 API 中转失败：" + (e?.message || e), true); } }
 
     const grid = el("div", "confirm-grid");
-    units.forEach((u) => grid.appendChild(videoCard(u, { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive, persistRefs, hasRefsRecord, voicesByUnit, exportOff })));
+    const cardCtx = { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive, persistRefs, hasRefsRecord, voicesByUnit, exportOff,
+      manual, boardFile: manual ? MANUAL_BOARD_FILE : "H3分镜.md" };
+    units.forEach((u) => grid.appendChild(videoCard(u, cardCtx)));
+    if (manual && !units.length) {
+      grid.appendChild(el("div", "file-note", "<strong>还没有自建单元</strong>点上方「＋ 新增单元」一幕一幕来做：填标题/时长/模式/提示词即可出片，参考图、音色、批量出片与「出片」页完全一样。"));
+    }
     host.appendChild(grid);
 
     // 回显已出片视频。
@@ -5491,7 +5664,7 @@
 
   // 单卡：单元信息 + 参考图槽（可手动改）+ 提示词折叠 + 视频缩略 + 操作。
   function videoCard(unit, ctx) {
-    const { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive, voicesByUnit } = ctx;
+    const { ep, assetItems, refsByUnit, adoptedVideo, setVideoActive, voicesByUnit, manual } = ctx;
     const slots = refsByUnit[unit.id] || [];
     const card = el("div", "video-card" + (adoptedVideo[unit.id] ? " is-adopted" : ""));
     card.dataset.unitId = unit.id;
@@ -5652,19 +5825,27 @@
     const acts = el("div", "confirm-actions");
     const genBtn = el("button", "btn-primary video-gen", "出片");
     genBtn.type = "button";
-    if (!unit.prompt) { genBtn.disabled = true; genBtn.textContent = "缺正文"; genBtn.title = "该单元没有 H3 提示词正文，去「剧本转分镜」补"; }
+    if (!unit.prompt) {
+      genBtn.disabled = true; genBtn.textContent = "缺正文";
+      genBtn.title = manual ? "该单元还没填提示词正文，点「提示词」写一段（英文段就是出片投喂的内容）" : "该单元没有 H3 提示词正文，去「剧本转分镜」补";
+    }
     const promptBtn = el("button", "btn-ghost video-prompt-btn", "提示词");
     promptBtn.type = "button";
-    promptBtn.title = "左英文右中文对照查看；实际投喂的是英文段";
+    promptBtn.title = manual
+      ? "左英文右中文对照，可直接编辑并写回 手动分镜.md；实际投喂的是英文段。没正文时也在这里补。"
+      : "左英文右中文对照查看；实际投喂的是英文段";
     const prevBtn = el("button", "btn-ghost video-preview", "预览");
     prevBtn.type = "button";
-    const delBtn = el("button", "btn-ghost btn-danger video-del", "删除");
+    const delBtn = el("button", "btn-ghost btn-danger video-del", manual ? "删除本幕" : "删除");
     delBtn.type = "button";
-    delBtn.title = "删掉本单元已出/采用的视频文件（videos/ 里该 ID 全部版本），卡片回到「待出片」。不动 H3分镜.md。";
+    delBtn.title = manual
+      ? "删掉这一整幕：从 手动分镜.md 切掉该单元块 + 删 videos/ 里该 ID 全部视频，不可恢复。"
+      : "删掉本单元已出/采用的视频文件（videos/ 里该 ID 全部版本），卡片回到「待出片」。不动 H3分镜.md。";
     acts.append(genBtn, promptBtn, prevBtn, delBtn);
     card.appendChild(acts);
-    if (unit.prompt) promptBtn.addEventListener("click", () => openPromptModal(unit, ctx));
-    else promptBtn.disabled = true;
+    // 手动卡没正文也要能点开弹窗补写；出片卡没正文＝无源可补，禁用。
+    promptBtn.addEventListener("click", () => openPromptModal(unit, ctx));
+    if (!unit.prompt && !manual) promptBtn.disabled = true;
 
     const setStatus = (txt, cls) => {
       const s = card.querySelector(".confirm-status");
@@ -5677,6 +5858,21 @@
 
     delBtn.addEventListener("click", async () => {
       const names = await listUnitVideos(ep.name, unit.id);
+      if (manual) {
+        // 自建幕＝整幕删掉：手动分镜.md 切块 + videos 全删，删完重渲（卡片消失）。
+        if (!window.confirm(`删除 ${unit.id}${unit.title ? " · " + unit.title : ""}？\n\n· 从 手动分镜.md 切掉这一整幕（提示词正文一并没了）\n· 已出视频 ${names.length} 个文件一并删除\n\n磁盘真删、不可恢复。`)) return;
+        delBtn.disabled = true;
+        try {
+          await removeManualUnit(ep.name, unit.id);
+          if (names.length) await removeUnitVideos(ep.name, unit.id);
+          const v = card.querySelector(".video-thumb video");
+          if (v && String(v.src).startsWith("blob:")) URL.revokeObjectURL(v.src);
+          const host = document.querySelector(".view-host");
+          if (host) await loadView(host);
+          toast(`已删除 ${unit.id}`);
+        } catch (error) { toast("删除失败：" + (error?.message || error), true); delBtn.disabled = false; }
+        return;
+      }
       if (!names.length) { toast(`${unit.id} 没有已出的视频可删`); return; }
       if (!window.confirm(`删除 ${unit.id} 已出的视频（${names.length} 个文件）？\n磁盘真删、不可恢复；分镜正文保留，可重新出片。`)) return;
       delBtn.disabled = true;
@@ -5798,12 +5994,13 @@
     overlay._cleanup && overlay._cleanup();
     overlay.remove();
   }
-  // 只改当前单元块并写回 H3分镜.md：重读最新全文 → replaceH3UnitBody → parseH3 校验 →
-  // 写盘 → rescan → loadView（绝不 renderDesk，会刷掉正在出片/推理的卡）。en/zh 空＝该块不动。
-  async function writeBackH3Unit(unitId, en, zh) {
+  // 只改当前单元块并写回目标分镜文件（默认 H3分镜.md，手动出片传 手动分镜.md）：
+  // 重读最新全文 → replaceH3UnitBody → parseH3 校验 → 写盘 → rescan。en/zh 空＝该块不动。
+  // 目标文件必须参数化：手动卡若写死 H3分镜.md 会污染主分镜（唯一会写错文件的地方）。
+  async function writeBackH3Unit(unitId, en, zh, fileName) {
     const ep = currentEpisode();
     if (!ep) throw new Error("没有选中剧集");
-    const rel = `剧集/${ep.name}/H3分镜.md`;
+    const rel = `剧集/${ep.name}/${fileName || "H3分镜.md"}`;
     const oldText = (await FS.readText(state.token, rel)).text;
     const next = RENDER.replaceH3UnitBody(oldText, unitId, { prompt: en, contrast: zh });
     const before = RENDER.parseH3(oldText).units.length;
@@ -5818,6 +6015,8 @@
   function openPromptModal(unit, ctx) {
     closePromptModal();
     const ep = (ctx && ctx.ep) || currentEpisode();
+    // 写盘目标文件：手动出片＝手动分镜.md，出片＝H3分镜.md（缺省按老路走 H3分镜.md）。
+    const boardFile = (ctx && ctx.boardFile) || "H3分镜.md";
     const slotsAll = (ctx && ctx.refsByUnit && ctx.refsByUnit[unit.id]) || [];
     const voiceInfo = (ctx && ctx.voicesByUnit && ctx.voicesByUnit[unit.id]) || null;
     const MAX_EXTRA = 6;
@@ -5912,7 +6111,7 @@
       slots.push(slot);
       await ctx.persistRefs(unit.id);
       // 挂图要 loadView 重建卡片（unit 脱离渲染列表），先把框内文本落盘再重建，手工改动不丢。
-      await writeBackH3Unit(unit.id, en.value.trim(), zh.value.trim()).catch(() => {});
+      await writeBackH3Unit(unit.id, en.value.trim(), zh.value.trim(), boardFile).catch(() => {});
       markSynced();
       im.attached = true;
       if (im.attachBtn) { im.attachBtn.textContent = "已挂"; im.attachBtn.disabled = true; }
@@ -5995,7 +6194,7 @@
     stopBtn.hidden = true;
     const saveBtn = el("button", "btn-ghost prompt-save", "保存到分镜.md");
     saveBtn.type = "button";
-    saveBtn.title = "把手工修改的英文/中文写回 H3分镜.md 本单元（重新推理成功后已自动写回，无需再点）。";
+    saveBtn.title = `把手工修改的英文/中文写回 ${boardFile} 本单元（重新推理成功后已自动写回，无需再点）。`;
     const inferNote = el("span", "prompt-infer-note", "以左侧现稿为底稿微调，只改这一张卡；附图与诉求仅本次有效。");
     const inferSpin = el("span", "spin prompt-infer-spin");
     inferSpin.hidden = true;
@@ -6017,7 +6216,7 @@
       // 读最新 H3分镜.md 切本单元块，只取元数据行；正文底稿用框内当前内容（含未保存的手工改动）。
       let block, oldText;
       try {
-        oldText = (await FS.readText(state.token, `剧集/${ep.name}/H3分镜.md`)).text;
+        oldText = (await FS.readText(state.token, `剧集/${ep.name}/${boardFile}`)).text;
         const esc = unit.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const i = oldText.search(new RegExp("^##\\s+" + esc + "\\b", "m"));
         if (i < 0) { toast("文件里找不到该单元", true); return; }
@@ -6097,12 +6296,12 @@
         if (!newEn) throw new Error("模型没有返回正文");
         unit.prompt = newEn; en.value = newEn;
         if (newZh) { unit.contrast = newZh; zh.value = newZh; }
-        await writeBackH3Unit(unit.id, newEn, newZh);
+        await writeBackH3Unit(unit.id, newEn, newZh, boardFile);
         markSynced();
         const took = fmtSec(Math.round((Date.now() - t0) / 1000));
         inferNote.textContent = result.finishReason === "length"
           ? `已微调并写回（耗时 ${took}），但可能被输出上限截断——如不完整再点一次或手工补。`
-          : `已完成，耗时 ${took}：已按诉求微调本单元并写回 H3分镜.md。`;
+          : `已完成，耗时 ${took}：已按诉求微调本单元并写回 ${boardFile}。`;
         toast(`已按诉求微调 ${unit.id}（仅本卡，${took}）`);
       } catch (error) {
         if (error?.name === "AbortError") inferNote.textContent = "已停止，未改动。";
@@ -6116,7 +6315,7 @@
     async function manualSave() {
       saveBtn.disabled = true;
       try {
-        await writeBackH3Unit(unit.id, en.value.trim(), zh.value.trim());
+        await writeBackH3Unit(unit.id, en.value.trim(), zh.value.trim(), boardFile);
         markSynced();
         toast(`已写回 ${unit.id}`);
       } catch (error) { toast("保存失败：" + (error?.message || error), true); }
@@ -6131,7 +6330,7 @@
       // 写回过一次后再手工改过 → 关框补一次同步写回（写回触发 loadView 重建卡片，
       // 此后框内改动若不落盘，刷新/重渲就丢）。没写回过＝纯内存改动，维持旧行为不写盘。
       if (savedOnce && (en.value !== syncedEn || zh.value !== syncedZh)) {
-        writeBackH3Unit(unit.id, en.value.trim(), zh.value.trim())
+        writeBackH3Unit(unit.id, en.value.trim(), zh.value.trim(), boardFile)
           .then(() => toast(`已写回 ${unit.id}`))
           .catch((error) => { if (error?.message && !/没找到/.test(error.message)) toast("关框同步写回失败：" + error.message, true); });
       }

@@ -830,5 +830,35 @@
     return src.slice(0, idx) + lines.join("\n") + src.slice(blockEnd);
   }
 
-  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, filterPromptDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, buildAdoptedManifest, formatAdoptedManifest, pickImgIds, imgTypeOf, parsePictureSlots, injectVoiceLines, replaceH3UnitBody, TAGS };
+  // 手工单元 → 标准 H3 块（03「手动出片」写盘用）：产出必须能被 parseH3 原样读回，
+  // 故 meta 行排在 ### 小节之前（section 停在 unit 才认 `- 键：值`），围栏用 ```text。
+  // 空字段整段省略（没正文的单元 parseH3 给 prompt=""，卡片显示「缺正文」）。
+  function serializeH3Unit(unit) {
+    const id = String(unit.id || "").trim();
+    if (!id) throw new Error("单元 ID 不能为空");
+    const title = String(unit.title || "").replace(/\s+/g, " ").trim();
+    const mode = String(unit.mode || "reference").trim();
+    const dur = String(unit.dur == null ? "" : unit.dur).trim();
+    const prompt = String(unit.prompt || "").trim();
+    const contrast = String(unit.contrast || "").trim();
+    const lines = ["## " + id + (title ? " · " + title : ""), "- 模式：" + mode];
+    if (dur) lines.push("- 时长：" + dur);
+    if (prompt) lines.push("", "### H3 提示词", "", "```text", prompt, "```");
+    if (contrast) lines.push("", "### 中文对照", "", "```text", contrast, "```");
+    return lines.join("\n");
+  }
+
+  // 从全文切掉某单元整块（^## H3-UNIT-id 到下个 ^## H3-UNIT- 或文末），其余字节不动。
+  // 块与块之间的空行算在本块尾部，删完由 head 的尾空行接上下一个块，不会出现空两行/粘连。
+  function removeH3UnitBlock(text, unitId) {
+    const src = String(text || "").replace(/\r\n?/g, "\n");
+    const esc = String(unitId || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const idx = src.search(new RegExp("^##\\s+" + esc + "\\b", "m"));
+    if (idx < 0) throw new Error("没找到单元 " + unitId);
+    const nextIdx = src.slice(idx + 1).search(/^##\s+H3-UNIT-/m);
+    const blockEnd = nextIdx < 0 ? src.length : idx + 1 + nextIdx;
+    return (src.slice(0, idx) + src.slice(blockEnd)).replace(/\n+$/, "\n");
+  }
+
+  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, filterPromptDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, buildAdoptedManifest, formatAdoptedManifest, pickImgIds, imgTypeOf, parsePictureSlots, injectVoiceLines, replaceH3UnitBody, serializeH3Unit, removeH3UnitBlock, TAGS };
 })();
