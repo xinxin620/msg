@@ -2330,6 +2330,32 @@
     return tail;
   }
 
+  // 手动出片接戏：取「当前单元前面 count 个单元」的尾部，让新第 1 刀承接上一幕结束的姿态/状态。
+  // 当前单元还没落盘（续写新幕，文件里找不到它）→ 退而取文件最后 count 个单元当接戏锚点。
+  // 命中首幕（前面没有单元）→ 返回空。累计到 maxChars 封顶，但最近一幕必带。
+  function h3PrevUnitsTail(text, currentId, count = 2, maxChars = 12000) {
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const idx = [];
+    lines.forEach((ln, i) => { if (/^##\s+H3-UNIT-/.test(ln.trim())) idx.push(i); });
+    if (!idx.length) return "";
+    const blocks = idx.map((start, k) => ({
+      id: ((lines[start].match(/H3-UNIT-[^\s·]+/) || [""])[0] || "").toLowerCase(),
+      text: lines.slice(start, k + 1 < idx.length ? idx[k + 1] : lines.length).join("\n"),
+    }));
+    const want = String(currentId || "").toLowerCase();
+    const cut = blocks.findIndex((b) => b.id && b.id === want);
+    if (cut === 0) return "";                       // 首幕：无前文可接
+    const prev = cut > 0 ? blocks.slice(cut - count < 0 ? 0 : cut - count, cut)  // 命中：前面 count 块
+      : blocks.slice(blocks.length - count < 0 ? 0 : blocks.length - count);     // 未命中（新幕）：最后 count 块
+    let tail = "";
+    for (let k = prev.length - 1; k >= 0; k--) {
+      const next = prev[k].text + (tail ? "\n" + tail : "");
+      if (tail && next.length > maxChars) break;    // 超量则不再往前加，最近一幕已保底
+      tail = next;
+    }
+    return tail.trim();
+  }
+
   function renderH3Unit(unit, fileText) {
     const card = el("div", "h3-unit");
     const head = el("div", "h3-head");
@@ -6288,6 +6314,10 @@
         if (!isGen) { toast("读取失败：" + (error?.message || error), true); return; }
       }
 
+      // 接戏锚点：生成新幕时带上「前面 2 个单元」的尾部，让新第 1 刀承接上一幕结束的姿态/状态。
+      // 续写新幕＝当前 id 还没落盘，h3PrevUnitsTail 退取文件最后 2 单元；首幕无前文则空。微调模式不需要。
+      const prevTail = isGen ? h3PrevUnitsTail(oldText, unit.id, 2) : "";
+
       // 本单元真实挂图（<Picture N> 顺序，与喂图严格同源）。
       const mode = String(unit.meta?.["模式"] || "reference").toLowerCase();
       const cap = refImageCap(mode);
@@ -6325,6 +6355,7 @@
       let user = isGen
         ? "这一幕**还没有正文**，请**从零生成**一份完整的 H3 视频提示词：英文正文（六段式：subject_definitions / retention_analysis / detailed_description 等，含逐字台词）+ 逐段中文对照。依据＝下面的实际挂图（每张按 <Picture N> 引用）、已绑音色、以及【创作者的本幕描述】。单元元数据（`- 时长/- 模式` 等）与 `## H3-UNIT` 标题仅供理解，不要输出。\n\n"
           + "只输出两个 ```text 代码块：第一个是英文正文（完整全文），第二个是逐段中文对照；代码块外不要任何解释、不要输出第二个单元。\n\n"
+          + (prevTail ? "【已有分镜尾部（前文，仅供接戏，勿重复输出）】本幕第 1 刀须承接这里最后一刀结束时的人物姿态、道具状态、屏幕左右与轴线；人物外观/场景以这些单元的正文为准，不要另起一套。\n```text\n" + prevTail + "\n```\n\n" : "")
           + (block ? "【本单元元数据（仅供理解，勿输出）】\n" + block + "\n\n" : "")
           + "【本单元实际挂图（<Picture N> 按下面顺序编号，共 " + real.length + " 张）】\n" + realList + "\n\n"
           + writeDiscipline
