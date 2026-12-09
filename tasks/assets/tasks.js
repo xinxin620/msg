@@ -60,32 +60,45 @@
   }
 
   // ---- 完成度小块（createElement 构造，杜绝文件名注入）----
-  function colNode(col) {
+  // showLabel：卡片已有统一表头行时，行内不再重复 4 个小标签（label 进 aria）
+  function colNode(col, showLabel) {
     const wrap = el("div", "col");
-    wrap.appendChild(el("span", "col-label", col.label));
+    if (showLabel) wrap.appendChild(el("span", "col-label", col.label));
     const bar = el("div", "col-bar");
     const fill = el("div", "col-fill");
-    const ratio = col.total > 0 ? col.done / col.total : 1;
-    fill.style.width = Math.round(ratio * 100) + "%";
-    if (col.total === 0) fill.classList.add("zero");
-    else if (col.done < col.total) fill.classList.add("part");
+    if (col.total === 0) {
+      fill.classList.add("none"); // 无数据＝空槽，绝不画满条（旧版误显 100% 灰）
+    } else if (col.done === 0) {
+      fill.style.width = "0%"; // 真 0 进度＝空槽
+    } else {
+      fill.style.width = Math.max(4, Math.round((col.done / col.total) * 100)) + "%";
+      if (col.done < col.total) fill.classList.add("part");
+    }
     bar.appendChild(fill);
     wrap.appendChild(bar);
     const num = el("span", "col-num");
-    if (col.total === 0) num.textContent = col.note || "—";
+    if (col.total === 0) num.textContent = "无";
     else num.textContent = col.done + "/" + col.total;
     if (col.warn) {
       num.appendChild(document.createTextNode(" "));
       num.appendChild(el("span", "warn", "⚠" + (col.note || "")));
     }
     wrap.appendChild(num);
+    if (!showLabel) wrap.setAttribute("aria-label", col.label + " " + num.textContent);
     return wrap;
+  }
+
+  function epHeadRow() {
+    const row = el("div", "ep-row ep-head");
+    row.appendChild(el("span", "ep-name", "集"));
+    ["剧本", "分镜", "资产图", "成片"].forEach((t) => row.appendChild(el("span", "col-label", t)));
+    return row;
   }
 
   function epRow(ep) {
     const row = el("div", "ep-row");
     row.appendChild(el("span", "ep-name", ep.name));
-    DATA.judgeEpisode(ep).columns.forEach((c) => row.appendChild(colNode(c)));
+    DATA.judgeEpisode(ep).columns.forEach((c) => row.appendChild(colNode(c, false)));
     return row;
   }
 
@@ -119,6 +132,7 @@
     } else if (!p.episodes.length) {
       pad.appendChild(el("div", "proj-state", "还没有剧集（导入小说会自动建集）。"));
     } else {
+      pad.appendChild(epHeadRow());
       p.episodes.forEach((ep) => pad.appendChild(epRow(ep)));
     }
     panel.appendChild(pad);
