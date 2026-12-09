@@ -90,6 +90,14 @@
     svg.appendChild(use);
     return svg;
   }
+  // 分区开口：细线 + 序号 + 标题（+ 尾注）。纯说明不再套盒子——盒子只留给可操作对象。
+  function sec(num, title, note) {
+    const s = el("div", "sec");
+    if (num) s.appendChild(el("span", "sec-num", num));
+    s.appendChild(el("span", "sec-title", title));
+    if (note) s.appendChild(el("span", "sec-note", note));
+    return s;
+  }
   function btn(cls, label, fn, title) {
     const b = el("button", cls, label);
     b.type = "button";
@@ -155,7 +163,9 @@
   // story-fs 的 rootHandle 在真实操作时自己 requestPermission，点击即弹系统框，不必 motion 代劳。
 
   function renderProjectBar() {
-    const bar = el("div", "row block");
+    const wrap = el("div");
+    wrap.appendChild(sec(null, "项目目录", "作品落在项目根的「数字人/」下，与剧情导演台同目录互不干扰"));
+    const panel = el("div", "panel row");
     const sel = document.createElement("select");
     const ph = el("option", null, "（选项目）");
     ph.value = "";
@@ -176,9 +186,9 @@
       syncTabs();
       await refreshWorks();
     });
-    bar.appendChild(el("span", null, "项目："));
-    bar.appendChild(sel);
-    bar.appendChild(btn("btn-ghost btn-mini", "添加目录", async () => {
+    panel.appendChild(el("span", null, "项目："));
+    panel.appendChild(sel);
+    panel.appendChild(btn("btn-ghost btn-mini", "添加目录", async () => {
       try {
         // 嵌入工作台时走顶层窗口代理授权（story-fs 内部分流），独立标签页直接弹系统选框
         const rec = await FS.pickProjectDirectory();
@@ -190,9 +200,8 @@
         await refreshWorks();
       } catch (e) { toast(errText(e), true); }
     }));
-    const cur = state.projects.find((p) => p.token === state.token);
-    if (cur) bar.appendChild(el("div", "grow hint", `作品落在 ${cur.name} 目录的「${DATA.MOTION_DIR}/」下，与剧情导演台同目录互不干扰`));
-    return bar;
+    wrap.appendChild(panel);
+    return wrap;
   }
 
   /* ================= 作品列表 ================= */
@@ -231,7 +240,7 @@
     if (!FS) { body.replaceChildren(el("p", "err", "story-fs.js 未加载，刷新页面")); return; }
     body.appendChild(renderProjectBar());
     if (!state.token) {
-      const ph = el("div", "placeholder block");
+      const ph = el("div", "placeholder panel");
       ph.appendChild(el("p", "big", "先选一个项目目录"));
       ph.appendChild(el("p", "hint",
         "数字人作品落在项目目录的「数字人/」子目录下。可以和剧情导演台选同一个目录（剧集/ 与 数字人/ 平级互不干扰），"
@@ -254,9 +263,9 @@
       return;
     }
 
-    const nb = el("div", "block");
-    nb.appendChild(el("h3", null, "新建作品"));
-    nb.appendChild(el("p", "hint", "作品 = 一条音轨 + 一份切段地图。先建壳，进来后再导音频和字幕。"));
+    const nb = el("div");
+    nb.appendChild(sec(null, "新建作品", "作品 = 一条音轨 + 一份切段地图。先建壳，进来后再导音频和字幕。"));
+    const panel = el("div", "panel");
     const fields = el("div", "fields");
     const nameInput = document.createElement("input");
     nameInput.placeholder = "作品名（如：夏日 complication）";
@@ -277,8 +286,8 @@
     cf.appendChild(el("label", null, "分支（决定无词段命名与切段口径提示）"));
     cf.appendChild(chips);
     fields.appendChild(cf);
-    nb.appendChild(fields);
-    nb.appendChild(btn("btn-primary", "创建作品", async () => {
+    panel.appendChild(fields);
+    panel.appendChild(btn("btn-primary", "创建作品", async () => {
       const name = safeName(nameInput.value);
       if (!name) { toast("先填作品名", true); return; }
       try {
@@ -290,6 +299,7 @@
         await openWork(name);
       } catch (e) { toast("创建失败：" + errText(e), true); }
     }));
+    nb.appendChild(panel);
     body.appendChild(nb);
 
     if (state.loading) {
@@ -301,6 +311,7 @@
     }
     if (!state.works.length) { body.appendChild(el("p", "hint", `「${DATA.MOTION_DIR}/」下还没有作品。上面建一个。`)); return; }
 
+    body.appendChild(sec(null, "作品", `${state.works.length} 个`));
     const grid = el("div", "work-grid");
     for (const w of state.works) {
       const card = el("button", "work-card");
@@ -423,18 +434,21 @@
     body.replaceChildren();
     const cur = state.cur;
 
-    const top = el("div", "row");
-    top.appendChild(btn("btn-ghost btn-mini", "← 作品列表", () => {
+    const head = el("div", "work-head");
+    head.appendChild(btn("btn-ghost btn-mini", "← 作品列表", () => {
       if (state.dirty && !window.confirm("有未保存的改动，离开会丢弃，继续？")) return;
       state.view = "works";
       syncTabs();
       render();
     }));
-    top.appendChild(el("h2", "grow", cur.name));
-    top.appendChild(el("span", "badge", cur.meta["分支"] || "未选分支"));
-    if (state.T != null) top.appendChild(el("span", "badge", "T " + MAP.fmtSec(state.T) + "s"));
-    top.appendChild(el("span", "badge", "ComfyUI 出片"));
-    top.appendChild(btn("btn-danger btn-mini", "删除作品", async () => {
+    head.appendChild(el("h2", "work-title", cur.name));
+    const metaRow = el("div", "row work-meta");
+    if (cur.meta["分支"]) metaRow.appendChild(el("span", "badge", cur.meta["分支"]));
+    if (state.T != null) metaRow.appendChild(el("span", "badge", "T " + MAP.fmtSec(state.T) + "s"));
+    metaRow.appendChild(el("span", "badge", currentSegs().length + " 段"));
+    metaRow.appendChild(el("span", "badge", "ComfyUI 出片"));
+    if (state.dirty) metaRow.appendChild(el("span", "warn", "● 有未保存改动"));
+    metaRow.appendChild(btn("btn-danger btn-mini", "删除作品", async () => {
       if (!window.confirm(`删除整个「${cur.name}」目录（含音频/字幕/成片）？不可恢复。`)) return;
       try {
         await FS.removeTree(state.token, `${DATA.MOTION_DIR}/${cur.name}`);
@@ -446,21 +460,25 @@
         await refreshWorks();
       } catch (e) { toast("删除失败：" + errText(e), true); }
     }, `删除 ${DATA.MOTION_DIR}/<作品名>/ 整个目录`));
-    body.appendChild(top);
+    head.appendChild(metaRow);
+    body.appendChild(head);
 
     body.appendChild(renderSourceBlock());
     if (currentSegs().length) {
       body.appendChild(renderCutBlock());
       body.appendChild(renderTimelineBlock());
       body.appendChild(renderGenBlock());
+      const done = currentSegs().filter((s) => DATA.deriveSegState(s, cur) === "已采用").length;
+      body.appendChild(sec("05", "分段", `${currentSegs().length} 段 · 已采用 ${done}`));
       for (const seg of currentSegs()) body.appendChild(renderSegCard(seg));
     }
   }
 
   /* ---- 素材区：音频 / 字幕 / T / 切段 ---- */
   function renderSourceBlock() {
-    const box = el("div", "block");
-    box.appendChild(el("h3", null, "原素材与切段"));
+    const wrap = el("div");
+    wrap.appendChild(sec("01", "原素材与切段", "先导音轨定 T，再按字幕气口或秒数切段"));
+    const box = el("div", "panel");
     const fields = el("div", "fields");
 
     const af = el("div", "field");
@@ -578,8 +596,8 @@
     box.appendChild(cutRow);
 
     for (const n of state.notes) box.appendChild(el("p", /^⚠/.test(n) ? "warn" : "hint", n));
-    if (state.dirty) box.appendChild(el("p", "warn", "● 有未保存改动（点「保存作品与段.md」落盘）"));
-    return box;
+    wrap.appendChild(box);
+    return wrap;
   }
 
   async function ensureBuffer(file) {
@@ -608,17 +626,17 @@
     if (!state.wave) return wrap;
     const w = el("div", "wave");
     const cv = document.createElement("canvas");
-    const W = 720; const H = 76;
+    const W = 720; const H = 88;
     cv.width = W; cv.height = H;
     const ctx = cv.getContext("2d");
     const bw = W / state.wave.length;
     for (let i = 0; i < state.wave.length; i += 1) {
-      const h = Math.max(2, state.wave[i] * (H - 8));
-      ctx.fillStyle = "#555";
+      const h = Math.max(2, state.wave[i] * (H - 14));
+      ctx.fillStyle = "#8f96a3";
       ctx.fillRect(Math.round(i * bw + 1), Math.round((H - h) / 2), Math.max(2, Math.round(bw - 2)), Math.round(h));
     }
     // 切点竖线叠在波形上（只读；数值改动在下方表格）
-    ctx.strokeStyle = "rgba(33,113,204,0.9)";
+    ctx.strokeStyle = "rgba(122,180,255,0.85)";
     ctx.lineWidth = 2;
     let acc = 0;
     for (const s of currentSegs()) {
@@ -628,15 +646,27 @@
     }
     w.appendChild(cv);
     wrap.appendChild(w);
-    wrap.appendChild(el("div", "wave-legend", "蓝线＝切点。对不上气口就在下表改数值。"));
+    // 秒刻度放在亮底上：深波形条只当内容，数字本身要可读
+    const times = el("div", "wave-times");
+    const N = Math.max(2, Math.min(8, Math.floor(state.T / 15) + 1));
+    for (let k = 0; k <= N; k += 1) {
+      const m = el("span", "wt");
+      m.appendChild(el("i"));
+      m.appendChild(el("b", null, k === 0 || k === N ? `${MAP.fmtSec((state.T * k) / N)}s` : String(Math.round((state.T * k) / N))));
+      m.style.left = `${(k / N) * 100}%`;
+      times.appendChild(m);
+    }
+    wrap.appendChild(times);
+    wrap.appendChild(el("div", "wave-legend", "蓝线＝切点（只读）。对不上气口就在下表改数值。"));
     return wrap;
   }
 
   /* ---- 切段表：改「起」＝挪上一段的刀口，全表始终无缝无洞 ---- */
   function renderCutBlock() {
-    const box = el("div", "block");
-    box.appendChild(el("h3", null, "切段表"));
-    box.appendChild(el("p", "hint", `每段 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒。改「起」＝把上一段末尾的刀口挪到这，改「止」＝下一段起点跟着走，永远无缝。红＝越界。`));
+    const wrap = el("div");
+    wrap.appendChild(sec("02", "切段表", `每段 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒 · 红＝越界`));
+    const box = el("div", "panel");
+    box.appendChild(el("p", "hint", "改「起」＝把上一段末尾的刀口挪到这；改「止」＝下一段起点跟着走，永远无缝。"));
 
     const table = el("table", "cut-table");
     const thead = el("thead");
@@ -692,7 +722,8 @@
     line.textContent = `Σ段时长 ${MAP.fmtSec(sum / 10)} s`
       + (tD != null ? ` · T ${MAP.fmtSec(tD / 10)} s · ${sum === tD ? "✓ 对得上" : "✗ 对不上——末段止点要贴到 T"}` : " · T 未填");
     box.appendChild(line);
-    return box;
+    wrap.appendChild(box);
+    return wrap;
   }
   function sumDeci() {
     return currentSegs().reduce((acc, s) => acc + MAP.toDeci(MAP.roundSec(s.to - s.from)), 0);
@@ -730,8 +761,9 @@
 
   /* ---- liangmv 串 ---- */
   function renderTimelineBlock() {
-    const box = el("div", "block");
-    box.appendChild(el("h3", null, `时间线 ${MAP.LIANGMV_HEAD}（贴给 ComfyUI 切音频节点）`));
+    const wrap = el("div");
+    wrap.appendChild(sec("03", `时间线 ${MAP.LIANGMV_HEAD}`, "贴给 ComfyUI 切音频节点"));
+    const box = el("div", "panel");
     const str = MAP.serializeLiangmv(currentSegs(), state.T);
     box.appendChild(el("pre", "liangmv", str));
     const row = el("div", "row");
@@ -741,7 +773,7 @@
     const ta = document.createElement("textarea");
     ta.rows = 2;
     ta.placeholder = "在外部手改过时间线？粘回这里回填";
-    ta.className = "grow";
+    ta.className = "grow timeline-ta";
     row.appendChild(ta);
     row.appendChild(btn("btn-ghost btn-mini", "回填切段", () => {
       const r = MAP.parseLiangmv(ta.value);
@@ -758,7 +790,8 @@
       render();
     }));
     box.appendChild(row);
-    return box;
+    wrap.appendChild(box);
+    return wrap;
   }
 
   async function saveAll() {
@@ -775,8 +808,9 @@
 
   /* ---- 出片设置 ---- */
   function renderGenBlock() {
-    const box = el("div", "block");
-    box.appendChild(el("h3", null, "出片设置"));
+    const wrap = el("div");
+    wrap.appendChild(sec("04", "出片设置", "工作流 / 分组 / 参考图"));
+    const box = el("div", "panel");
 
     const lock = el("div", "backend-lock");
     const p = el("p");
@@ -877,7 +911,7 @@
       box.appendChild(det);
     }
 
-    const refBox = el("div", "row");
+    const refBox = el("div", "ref-strip");
     refBox.appendChild(el("span", "hint", `角色参考图（${state.refs.length}，出片时喂图片槽）：`));
     refBox.appendChild(filePick("导入参考图", "image/*", async (files) => {
       for (const f of files) {
@@ -903,7 +937,8 @@
       refBox.appendChild(chip);
     }
     box.appendChild(refBox);
-    return box;
+    wrap.appendChild(box);
+    return wrap;
   }
 
   function persistOff() {
@@ -993,6 +1028,7 @@
     const pw = el("div", "field");
     pw.appendChild(el("label", null, "提示词正文（六段式英文。复制素材包去出词，或直接粘/改）"));
     const ta = document.createElement("textarea");
+    ta.className = "seg-ta";
     ta.rows = 10;
     ta.value = seg.prompt || "";
     ta.addEventListener("input", () => { seg.prompt = ta.value; markDirty(); });
@@ -1001,6 +1037,7 @@
     const cw = el("div", "field");
     cw.appendChild(el("label", null, "中文对照（可选）"));
     const ta2 = document.createElement("textarea");
+    ta2.className = "seg-ta small";
     ta2.rows = 4;
     ta2.value = seg.contrast || "";
     ta2.addEventListener("input", () => { seg.contrast = ta2.value; markDirty(); });
@@ -1089,7 +1126,7 @@
         vr.appendChild(sel);
       }
       if (!vinfo.pinned) vr.appendChild(btn("btn-ghost btn-mini", "钉定当前版", () => pinAdopted(seg.id, vinfo.file)));
-      vr.appendChild(el("hint", `共 ${vinfo.versions.length} 版`));
+      vr.appendChild(el("span", "hint", `共 ${vinfo.versions.length} 版`));
       vw.appendChild(vr);
       right.appendChild(vw);
     } else {
