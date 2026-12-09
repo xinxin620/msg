@@ -110,6 +110,16 @@
       let hook = fiber.memoizedState;
       let guard = 0;
       while (hook && typeof hook === "object" && guard++ < 400) {
+        // React 19 useSyncExternalStore 的活读取器挂在 hook.queue.getSnapshot；只扫
+        // memoizedState/lastRenderedState 会拿到副本等「新增节点+改选中」后的冻结旧快照。
+        if (hook.queue && typeof hook.queue.getSnapshot === "function") {
+          let qState = null;
+          try { qState = hook.queue.getSnapshot(); } catch (_) { qState = null; }
+          if (qState && Array.isArray(qState.nodes) && typeof qState.replaceCanvasState === "function") {
+            const q = hook.queue;
+            return () => { try { const v = q.getSnapshot(); return (v && Array.isArray(v.nodes) && typeof v.replaceCanvasState === "function") ? v : null; } catch (_) { return null; } };
+          }
+        }
         const candidates = [hook.memoizedState, hook.queue && hook.queue.lastRenderedState];
         for (const cand of candidates) {
           if (!cand || typeof cand !== "object" || Array.isArray(cand)) continue;
