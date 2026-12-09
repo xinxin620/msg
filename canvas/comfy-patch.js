@@ -250,6 +250,7 @@
       .ms-comfy__note { margin: 0; padding: 10px 12px; border: 1px solid #e4dcd4; border-radius: 12px; background: #faf7f4; color: #6d5e52; font-size: 12px; line-height: 1.7; }
       .ms-comfy__list { display: flex; flex-direction: column; gap: 16px; }
       .ms-comfy__hint { grid-column: 1 / -1; margin: 0; color: #8b7c6f; font-size: 12px; line-height: 1.6; }
+      .ms-comfy__inactive { grid-column: 1 / -1; margin: 0; padding: 8px 10px; border: 1px dashed #d8c9bb; border-radius: 10px; color: #8b7c6f; font-size: 12px; line-height: 1.6; }
       .ms-comfy__result { grid-column: 1 / -1; margin: 0; font-size: 12px; line-height: 1.6; color: #6d5e52; word-break: break-all; }
       .ms-comfy__result.is-ok { color: #1a7f4b; }
       .ms-comfy__result.is-error { color: #b42318; }
@@ -447,7 +448,7 @@
           ${keyField}
           <p class="ms-comfy__hint">${escapeHtml(meta.hint)}</p>
           <p class="ms-comfy__result ${resultClass}"${status.text ? "" : " hidden"}>${escapeHtml(status.text)}</p>
-          ${isActive ? workflowPanelMarkup(profile) : ""}
+          ${isActive ? workflowPanelMarkup(profile) : `<p class="ms-comfy__inactive">未启用：连接正常也读不到工作流，点右上「启用」才会列出并勾选。</p>`}
         </div>
       </article>`;
   }
