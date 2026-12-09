@@ -482,7 +482,7 @@
     return img.comfyWorkflowGroups(workflowPath);
   }
 
-  async function generateVideoComfy({ prompt, images = [], audios = [], workflowPath, signal, paramEdits, offGroups, authoritative = true, onWarn } = {}) {
+  async function generateVideoComfy({ prompt, images = [], audios = [], videos = [], workflowPath, signal, paramEdits, offGroups, authoritative = true, onWarn } = {}) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
     const cfg = comfyConfig();
@@ -524,6 +524,26 @@
         if (!res.ok) onWarn?.(`已上传 ${upAudios.length} 段参考音色，但工作流的音频入口接不上（media_state 由连线提供时不覆写），本次未注入，照常出片。`);
         else if (res.dropped > 0) onWarn?.(`本镜绑了 ${upAudios.length} 段音色，工作流音频槽只有 ${upAudios.length - res.dropped} 个，多余的 ${res.dropped} 段未注入。`);
       }
+    }
+    // 驱动视频（动作迁移）注入。口径同参考图＝画面主体，接不上必须报错，不像音色那样只告警：
+    // 没有视频槽还照样出片＝出了个跟驱动动作无关的片子，那是假成功。
+    if (videos.length) {
+      if (typeof IMG().hasVideoInput !== "function" || !IMG().hasVideoInput(basePrompt)) {
+        throw new Error(`要喂 ${videos.length} 个驱动视频，但这个工作流里没有视频输入节点（VHS_LoadVideo / LoadVideo / DT_MediaLoader 的 videos 槽）。换带动作迁移视频槽的工作流，或到画布把视频加载节点接上再存。`);
+      }
+      const upVideos = [];
+      for (let i = 0; i < videos.length; i++) {
+        const { blob, fileName } = videos[i];
+        // 代理是整块读进内存、64MB 上限（server.py COMFY_MAX_BODY_BYTES）；超限会死成 HTTP 413，先给一句能照做的中文。
+        if (blob && blob.size > 60 * 1024 * 1024) {
+          throw new Error(`驱动视频 ${(blob.size / 1024 / 1024).toFixed(1)} MB，超过本机 ComfyUI 代理的 64MB 上限（超限会被拒成 HTTP 413）。先压码率/降分辨率/剪到本段时长再重出。`);
+        }
+        const ext = /\.([a-z0-9]+)$/i.exec(String(fileName || ""))?.[1]?.toLowerCase() || "mp4";
+        upVideos.push(await comfyUploadMedia(blob, `ms_drive_${Date.now()}_${i}.${ext}`, cfg.profile, "参考视频"));
+      }
+      const res = IMG().applyRefVideos(basePrompt, upVideos, { authoritative, types });
+      if (!res.ok) throw new Error(`已上传 ${upVideos.length} 个驱动视频，但工作流的视频入口接不上（media_state 由连线提供时不覆写）。到画布把视频加载节点连上再存工作流。`);
+      if (res.dropped > 0) onWarn?.(`给了 ${upVideos.length} 个驱动视频，工作流视频槽只有 ${upVideos.length - res.dropped} 个，多余的 ${res.dropped} 个未注入。`);
     }
     if (authoritative) IMG().clearBakedTemplates(basePrompt); // 清工作流自带烧死文本模板（在注入提示词前）
     const finalPrompt = (() => {

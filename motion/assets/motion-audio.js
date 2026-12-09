@@ -92,7 +92,28 @@
 
   function round1(n) { return Math.round(Number(n) * 10) / 10; }
 
+  // 驱动视频时长（动作迁移：一段一条驱动视频，段时长直接取该视频时长）。
+  // 不整段解码——只要 metadata 里的 duration，几十 MB 的视频解码纯浪费。
+  async function probeVideoDuration(file) {
+    return await new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const v = document.createElement("video");
+      v.preload = "metadata";
+      v.addEventListener("loadedmetadata", () => {
+        const d = Number.isFinite(v.duration) ? round1(v.duration) : 0;
+        URL.revokeObjectURL(url);
+        if (d > 0) resolve(d);
+        else reject(new Error(`读不到「${file.name || "这条视频"}」的时长（可能是编码不被浏览器支持）。转成 H.264 MP4 再导入。`));
+      });
+      v.addEventListener("error", () => {
+        URL.revokeObjectURL(url);
+        reject(new Error(`读不到「${file.name || "这条视频"}」的时长（可能是编码不被浏览器支持）。转成 H.264 MP4 再导入。`));
+      });
+      v.src = url;
+    });
+  }
+
   window.__MS_MOTION_AUDIO__ = {
-    decodeBlob, probeDuration, sliceToWavBlob, sliceFileName, computeWaveform,
+    decodeBlob, probeDuration, probeVideoDuration, sliceToWavBlob, sliceFileName, computeWaveform,
   };
 })();

@@ -258,6 +258,16 @@ details summary:hover { color: var(--text); }
 }
 .ref-chip .ref-x:hover { background: var(--danger); color: #fff; }
 
+/* ===== 动作迁移：驱动视频 ===== */
+.cut-table .tval { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-soft); }
+.drive-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dname { font-size: 12.5px; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.dnone { font-size: 12.5px; color: var(--danger); font-weight: 600; }
+.drive-box { display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--border-strong); padding-top: 10px; }
+.drive-box video { width: 100%; border-radius: var(--radius-sm); background: #000; max-height: 200px; }
+.badge.st-缺驱动 { color: var(--danger); background: rgba(229, 77, 66, 0.1); }
+.badge.st-缺驱动::before { background: var(--danger); }
+
 /* ===== toast ===== */
 .motion-toast {
   position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);

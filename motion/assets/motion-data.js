@@ -9,8 +9,8 @@
   //   数字人/<作品名>/作品.md   - 键：值 元数据（分支/总时长/音频/字幕/画幅/后端/工作流/时间线）
   //   数字人/<作品名>/段.md     标准 H3 单元块（parseH3 原样读回）+ 自有 meta 行「- 时间：起-止」「- 本段词：」
   //   数字人/<作品名>/采用.md   一行一条 `- SEG-001 | 文件:SEG-001-2.mp4`（人肉版本取舍）
-  //   数字人/<作品名>/{audio,refs,videos}/
-  // 段状态一律从文件系统派生（作品.md 有无时间行、段.md 有无正文、videos/ 现扫、采用.md 钉没钉），
+  //   数字人/<作品名>/{audio,refs,videos,drive}/   drive/＝动作迁移分支的驱动视频（一段一条）
+  // 段状态一律从文件系统派生（作品.md 有无时间行、段.md 有无正文/有无「- 驱动：」、videos/ 现扫、采用.md 钉没钉），
   // 唯一不落盘的「生成中/失败」是内存瞬态——刷新即清，绝不做成假状态。
 
   const MOTION_DIR = "数字人";
@@ -19,6 +19,7 @@
   const ADOPT_FILE = "采用.md";
   const AUDIO_DIR = "audio";
   const REFS_DIR = "refs";
+  const DRIVE_DIR = "drive";
   const VIDEOS_DIR = "videos";
   const VID_EXT_ALT = "mp4|webm|mov|m4v|mkv";
   const AUDIO_EXT_ALT = "mp3|wav|m4a|aac|ogg|oga|opus|flac";
@@ -46,7 +47,7 @@
       "# 数字人作品",
       "",
       "> 由「数字人视频」工作区维护。一行一条 `- 键：值`，直接改本文件刷新即生效。",
-      "> 分支：MV / 讲解 / 脱口秀。总时长＝播放器里这条音轨的秒数（一位小数，别用字幕末条冒充）。",
+      "> 分支：MV / 讲解 / 脱口秀 / 动作迁移。总时长＝播放器里这条音轨的秒数（一位小数，别用字幕末条冒充；动作迁移无音轨，总时长＝各段驱动视频时长相加）。",
       "> 时间线＝可粘贴给 ComfyUI 切音频节点的 liangmv:v1 串（围栏内原样，勿改格式）。",
       "",
     ];
@@ -74,6 +75,8 @@
     const inject = [];
     if (seg.from != null && seg.to != null) inject.push(`- 时间：${seg.from}-${seg.to}`);
     if (seg.words) inject.push(`- 本段词：${String(seg.words).replace(/\s+/g, " ").trim()}`);
+    // 动作迁移：本段驱动视频（drive/ 下的文件名）。不落段.md 就刷新即丢，绝不靠内存态。
+    if (seg.drive) inject.push(`- 驱动：${String(seg.drive).replace(/\s+/g, "_").trim()}`);
     if (!inject.length) return base;
     const at = lines.findIndex((l) => /^###\s/.test(l));
     const cut = at < 0 ? lines.length : at;
@@ -103,6 +106,7 @@
         to: m ? Number(m[2]) : null,
         dur: durM ? Number(durM[1]) : null,
         words: String(u.meta["本段词"] || "").trim(),
+        drive: String(u.meta["驱动"] || "").trim(),
         prompt: u.prompt || "",
         contrast: u.contrast || "",
         truncated: !!u.truncated,
@@ -229,7 +233,7 @@
   // 单作品全量扫描 → { meta, segs, stats, adopted, videos:{segId:{file,versions}}, audioFiles }
   async function scanWork(fs, render, map, token, workDir) {
     const base = `${MOTION_DIR}/${workDir}`;
-    const out = { work: workDir, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], error: "" };
+    const out = { work: workDir, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], driveFiles: [], error: "" };
     try {
       if (!(await fs.hasPermission(token))) { out.error = "未授权"; return out; }
     } catch (_) { out.error = "授权待确认"; return out; }
@@ -259,14 +263,22 @@
       out.audioFiles = au.files.filter((f) => new RegExp("\\.(" + AUDIO_EXT_ALT + ")$", "i").test(f.name)).map((f) => f.name);
     } catch (e) { if (!(e && e.name === "NotFoundError")) throw e; }
 
+    // 动作迁移的驱动视频目录：现扫，视图据此判断段.md 里写的「- 驱动：」文件还在不在
+    try {
+      const dv = await fs.listDir(token, `${base}/${DRIVE_DIR}`);
+      out.driveFiles = dv.files.filter((f) => new RegExp("\\.(" + VID_EXT_ALT + ")$", "i").test(f.name)).map((f) => f.name);
+    } catch (e) { if (!(e && e.name === "NotFoundError")) throw e; }
+
     return out;
   }
 
   /* ===== 段状态派生（纯函数，可直接测） ===== */
-  // 状态：待切 / 缺提示词 / 待出片 / 待取舍 / 已采用 /（生成中·失败＝内存瞬态，不在这）
-  function deriveSegState(seg, scan) {
+  // 状态：待切 / 缺驱动 / 缺提示词 / 待出片 / 待取舍 / 已采用 /（生成中·失败＝内存瞬态，不在这）
+  // needsDrive＝动作迁移分支：本段没挂驱动视频就没法出片，必须占一个状态，不能显示成「待出片」骗人。
+  function deriveSegState(seg, scan, opts = {}) {
     const hasTime = seg.from != null && seg.to != null;
     if (!hasTime) return "待切";
+    if (opts.needsDrive && !seg.drive) return "缺驱动";
     if (!String(seg.prompt || "").trim()) return "缺提示词";
     const v = (scan && scan.videos && scan.videos[seg.id]) || { file: "", versions: [] };
     if (!v.file) return "待出片";
@@ -274,15 +286,27 @@
     return "待取舍";
   }
 
-  /* ===== 素材包文本组装（喂 liang-minimax-lipsync-prompt 的输入） ===== */
+  // 驱动视频落盘名：一段一条，重导覆盖同名（换 ext 时旧文件由视图删）。
+  function driveFileName(segId, ext) {
+    return `${segId}.${(ext || "mp4").toLowerCase()}`;
+  }
+
+  /* ===== 素材包文本组装（喂 liang-minimax-lipsync-prompt / 动作迁移出词的输入） ===== */
   // 纯字符串拼装：分支/T/完整切段表/本段起-止-时长/本段相对时间线/本段词/角色参考图/骨架全文。
   // node 里断言含必备字段即可，不碰网络不碰 DOM。
-  function buildSegmentPack({ meta, seg, segments, subs, skeletonText, refImages, map }) {
+  function buildSegmentPack({ meta, seg, segments, subs, skeletonText, refImages, map, driveFile }) {
     const parts = [];
-    parts.push("【数字人对口型 · 本段素材包】");
+    const isTransfer = String(meta["分支"] || "") === "动作迁移";
+    parts.push(isTransfer ? "【数字人动作迁移 · 本段素材包】" : "【数字人对口型 · 本段素材包】");
     parts.push(`分支：${meta["分支"] || "（未选）"}`);
     const T = meta["总时长"];
-    parts.push(`音频总时长 T：${T ? T + " 秒" : "（未填，skill 要先问这个）"}`);
+    if (isTransfer) {
+      parts.push(`本片总时长：${T ? T + " 秒" : "（未填）"}`);
+      parts.push(`驱动视频：${driveFile || seg.drive || "（本段还没挂驱动视频——出片前必须挂）"}`);
+      parts.push("要求：只描述画面里该出现的角色/服装/场景/镜头，动作与时长以驱动视频为准，别在提示词里另编一套动作。");
+    } else {
+      parts.push(`音频总时长 T：${T ? T + " 秒" : "（未填，skill 要先问这个）"}`);
+    }
     if (meta["画幅"]) parts.push(`画幅：${meta["画幅"]}`);
 
     if (segments && segments.length) {
@@ -295,7 +319,7 @@
       }
     }
 
-    const tl = map && map.serializeLiangmv ? map.serializeLiangmv(segments || [], Number(T)) : "";
+    const tl = !isTransfer && map && map.serializeLiangmv ? map.serializeLiangmv(segments || [], Number(T)) : "";
     if (tl) { parts.push(""); parts.push("【liangmv:v1 时间线串】（原样贴给 ComfyUI 切音频节点）"); parts.push("```"); parts.push(tl); parts.push("```"); }
 
     parts.push("");
@@ -305,7 +329,7 @@
       const rel = map.relativeTimeline(seg, subs);
       parts.push(`本段相对时间线（提示词 Timeline 用这个，0 到 ${seg.dur}）：${rel.join(" / ")}`);
     }
-    parts.push(`本段词：${seg.words || (seg.lines && seg.lines.join(" ")) || "（无）"}`);
+    if (!isTransfer) parts.push(`本段词：${seg.words || (seg.lines && seg.lines.join(" ")) || "（无）"}`);
 
     if (refImages && refImages.length) {
       parts.push("");
@@ -323,13 +347,13 @@
   }
 
   const api = {
-    MOTION_DIR, WORK_FILE, SEG_FILE, ADOPT_FILE, AUDIO_DIR, REFS_DIR, VIDEOS_DIR,
+    MOTION_DIR, WORK_FILE, SEG_FILE, ADOPT_FILE, AUDIO_DIR, REFS_DIR, VIDEOS_DIR, DRIVE_DIR,
     VID_EXT_ALT, AUDIO_EXT_ALT, WORK_KEYS,
     escapeRegExp, parseWorkMeta, serializeWorkMeta,
     serializeSegBlock, serializeSegFile, parseSegFile, removeSegBlock,
     parseAdopted, serializeAdopted,
     segVidRe, versionNum, listSegVideos, adoptedVideo, nextSegVideoName,
-    listWorks, scanWork, deriveSegState, buildSegmentPack,
+    listWorks, scanWork, deriveSegState, buildSegmentPack, driveFileName,
   };
   if (typeof window !== "undefined") window.__MS_MOTION_DATA__ = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

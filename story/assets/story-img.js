@@ -855,6 +855,15 @@
     return !!(dt?.inputs && !Array.isArray(dt.inputs.media_state));
   }
 
+  // 工作流有没有视频入口（动作迁移的驱动视频槽）——与 applyRefVideos 两条命中路径逐字同判据，
+  // 同 hasAudioInput 的「先探再传」用途：驱动视频常达几十 MB，没槽就白传一次。
+  function hasVideoInput(promptObj) {
+    const nodes = Object.values(promptObj || {});
+    if (nodes.some((n) => WF_MEDIA_LOADERS[n?.class_type]?.kind === "video")) return true;
+    const dt = nodes.find((n) => String(n?.class_type || "") === WF_DT_BUNDLE_CLASS);
+    return !!(dt?.inputs && !Array.isArray(dt.inputs.media_state));
+  }
+
   // 参考音色注入（02 人物绑的音频 → 工作流音频槽），与 applyRefImages 同形但两处刻意不同：
   // ① 音频数 > 槽数时**不轮转复用**（把 A 的嗓子喂进 B 的嘴是语义错误，图片复用同一底图无害）——
   //    只填前 N 槽，返回未注入数供上层告警；② 没有 LoadAudio 节点时走 DT_MediaLoader 的 audios 段。
@@ -877,6 +886,31 @@
     }
     if (applyDtMediaState(promptObj, uploaded, authoritative, "audio")) {
       return { ok: true, dropped: Math.max(0, uploaded.length - WF_DT_MAX.audio) };
+    }
+    return { ok: false, dropped: 0 };
+  }
+
+  // 驱动视频注入（动作迁移的参考视频 → 工作流视频槽），与 applyRefAudios 同形：
+  // 不轮转复用（把 A 的动作塞进第二个嘴是语义错误）、VHS_LoadVideo/LoadVideo 优先、否则走 DT_MediaLoader 的 videos 段。
+  // 返回 {ok, dropped}：ok=false＝没有任何视频输入节点（与 hasVideoInput 同判据）。上层按主体处理：接不上就报错，不静默出片。
+  function applyRefVideos(promptObj, uploaded, opts = {}) {
+    const { authoritative = true, types = null } = opts;
+    const loadNodes = Object.entries(promptObj || {}).filter(([, n]) => WF_MEDIA_LOADERS[n?.class_type]?.kind === "video");
+    if (loadNodes.length) {
+      const keep = Math.min(uploaded.length, loadNodes.length);
+      uploaded.slice(0, keep).forEach((ref, i) => {
+        const [, node] = loadNodes[i];
+        const field = WF_MEDIA_LOADERS[node.class_type].field;
+        if (node.inputs && typeof node.inputs === "object") node.inputs[field] = refName(ref);
+        else node.inputs = { [field]: refName(ref) };
+      });
+      if (authoritative && uploaded.length < loadNodes.length) {
+        dropExtraLoaders(promptObj, "video", uploaded.length, types);
+      }
+      return { ok: true, dropped: Math.max(0, uploaded.length - keep) };
+    }
+    if (applyDtMediaState(promptObj, uploaded, authoritative, "video")) {
+      return { ok: true, dropped: Math.max(0, uploaded.length - WF_DT_MAX.video) };
     }
     return { ok: false, dropped: 0 };
   }
@@ -1183,6 +1217,6 @@
     comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, comfyImageWorkflows, generateImageComfy,
     comfyWorkflowFields, capWfParam, capWfEdits, comfySecondsField,
     comfyReadWorkflow, comfyWorkflowGroups, comfyObjectInfo,
-    applyRefImages, applyRefAudios, hasAudioInput, applyDtMediaState, clearBakedTemplates,
+    applyRefImages, applyRefAudios, hasAudioInput, applyRefVideos, hasVideoInput, applyDtMediaState, clearBakedTemplates,
   };
 })();

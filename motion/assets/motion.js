@@ -55,6 +55,7 @@
     abort: null,            // 批量共享 AbortController
     open: new Set(),        // 展开的段卡
     clips: {},              // 段 ID -> {file, url}
+    driveClips: {},         // 段 ID -> 驱动视频预览 objectURL（与成片分开缓存）
     wf: "",
     wfList: [],
     offGroups: [],
@@ -140,8 +141,12 @@
       return ok;
     }
   }
-  function branchNameCn(id) { return { mv: "MV", presenter: "讲解", standup: "脱口秀" }[id] || "MV"; }
-  function branchIdFromCn(cn) { return { MV: "mv", 讲解: "presenter", 脱口秀: "standup" }[String(cn || "").trim()] || "mv"; }
+  const BRANCH_CN = { mv: "MV", presenter: "讲解", standup: "脱口秀", transfer: "动作迁移" };
+  function branchNameCn(id) { return BRANCH_CN[id] || "MV"; }
+  function branchIdFromCn(cn) { return { MV: "mv", 讲解: "presenter", 脱口秀: "standup", 动作迁移: "transfer" }[String(cn || "").trim()] || "mv"; }
+  // 动作迁移分支：没有音轨就没有气口可切、没有音频切片可喂，切段按秒、出片喂驱动视频。
+  function isTransfer() { return !!(state.cur && state.cur.meta["分支"] === "动作迁移"); }
+  function segOpts() { return { needsDrive: isTransfer() }; }
 
   const workRel = (name, rel) => `${DATA.MOTION_DIR}/${name}/${rel}`;
 
@@ -220,7 +225,7 @@
         const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, name);
         const counts = {};
         for (const seg of scan.segs) {
-          const st = DATA.deriveSegState(seg, scan);
+          const st = DATA.deriveSegState(seg, scan, { needsDrive: scan.meta["分支"] === "动作迁移" });
           counts[st] = (counts[st] || 0) + 1;
         }
         works.push({ name, meta: scan.meta, segCount: scan.segs.length, counts, error: scan.error });
@@ -275,15 +280,15 @@
     fields.appendChild(nf);
     let branch = "mv";
     const chips = el("div", "chips");
-    for (const [id, label] of [["mv", "MV"], ["presenter", "讲解"], ["standup", "脱口秀"]]) {
-      const c = btn("chip" + (id === branch ? " is-on" : ""), label, () => {
+    for (const id of Object.keys(BRANCH_CN)) {
+      const c = btn("chip" + (id === branch ? " is-on" : ""), BRANCH_CN[id], () => {
         branch = id;
         for (const x of chips.children) x.classList.toggle("is-on", x === c);
       });
       chips.appendChild(c);
     }
     const cf = el("div", "field");
-    cf.appendChild(el("label", null, "分支（决定无词段命名与切段口径提示）"));
+    cf.appendChild(el("label", null, "分支（动作迁移不喂音轨，前三支喂音频切片）"));
     cf.appendChild(chips);
     fields.appendChild(cf);
     panel.appendChild(fields);
@@ -323,7 +328,7 @@
       if (w.segCount) bits.push(w.segCount + " 段");
       card.appendChild(el("div", "w-meta", bits.join(" · ") || "（还没配元数据）"));
       const bar = el("div", "w-bar");
-      for (const st of ["待切", "缺提示词", "待出片", "待取舍", "已采用"]) {
+      for (const st of ["待切", "缺驱动", "缺提示词", "待出片", "待取舍", "已采用"]) {
         if (w.counts[st]) bar.appendChild(el("span", "badge st-" + st, `${st} ${w.counts[st]}`));
       }
       if (!w.segCount) bar.appendChild(el("span", "badge", "未切段"));
@@ -338,6 +343,7 @@
   /* ================= 打开作品 ================= */
   async function openWork(name) {
     for (const c of Object.values(state.clips)) if (c.url) URL.revokeObjectURL(c.url);
+    for (const c of Object.values(state.driveClips)) if (c.url) URL.revokeObjectURL(c.url);
     const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, name);
     state.cur = { name, ...scan };
     state.view = "work";
@@ -354,6 +360,7 @@
     state.open = new Set();
     state.pick = new Set();
     state.clips = {};
+    state.driveClips = {};
     state.abort = null;
     tabWork.disabled = false;
     tabWork.textContent = name;
@@ -381,7 +388,14 @@
         .map((f) => ({ name: f.name, path: workRel(name, `${DATA.REFS_DIR}/${f.name}`) }));
     } catch (_) { /* 没目录＝没参考图 */ }
 
-    if (scan.meta["字幕"]) {
+    // 段.md 写了「- 驱动：x.mp4」但 drive/ 里没这文件＝被手删/改名，标出来别让它假装能出片
+    if (name && scan.segs.some((s) => s.drive)) {
+      const have = new Set(scan.driveFiles || []);
+      const lost = scan.segs.filter((s) => s.drive && !have.has(s.drive));
+      if (lost.length) toast(`${lost.length} 段的驱动视频在 drive/ 里找不到：${lost.map((s) => `${s.id}→${s.drive}`).join("、")}。重新挂一条。`, true);
+    }
+
+    if (scan.meta["字幕"] && scan.meta["分支"] !== "动作迁移") {
       try {
         const { text } = await FS.readText(state.token, workRel(name, scan.meta["字幕"]));
         state.subs = MAP.parseSubtitles(text);
@@ -463,15 +477,104 @@
     head.appendChild(metaRow);
     body.appendChild(head);
 
-    body.appendChild(renderSourceBlock());
+    body.appendChild(isTransfer() ? renderTransferSource() : renderSourceBlock());
     if (currentSegs().length) {
       body.appendChild(renderCutBlock());
-      body.appendChild(renderTimelineBlock());
+      if (!isTransfer()) body.appendChild(renderTimelineBlock());
       body.appendChild(renderGenBlock());
-      const done = currentSegs().filter((s) => DATA.deriveSegState(s, cur) === "已采用").length;
-      body.appendChild(sec("05", "分段", `${currentSegs().length} 段 · 已采用 ${done}`));
+      const done = currentSegs().filter((s) => DATA.deriveSegState(s, cur, segOpts()) === "已采用").length;
+      body.appendChild(sec(isTransfer() ? "03" : "05", "分段", `${currentSegs().length} 段 · 已采用 ${done}`));
       for (const seg of currentSegs()) body.appendChild(renderSegCard(seg));
     }
+  }
+
+  /* ---- 动作迁移：一段一条驱动视频（没有音轨，时长取视频本身） ---- */
+  function relayoutTransfer(segs) {
+    let acc = 0;
+    segs.forEach((s, i) => {
+      s.id = MAP.segId(i);
+      s.index = i + 1;
+      s.from = MAP.fromDeci(acc);
+      acc += MAP.toDeci(MAP.roundSec(s.dur || 0));
+      s.to = MAP.fromDeci(acc);
+      s.dur = MAP.roundSec(s.to - s.from);
+      s.kind = "body";
+      s.noLyrics = false;
+      if (!s.title) s.title = `第 ${i + 1} 段`;
+    });
+    return acc;
+  }
+  function uniqueDriveName(segs, name) {
+    const used = new Set(segs.map((s) => s.drive).filter(Boolean));
+    if (!used.has(name)) return name;
+    const dot = name.lastIndexOf(".");
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : "";
+    let n = 2;
+    while (used.has(`${stem}-${n}${ext}`)) n += 1;
+    return `${stem}-${n}${ext}`;
+  }
+
+  async function importDrives(files) {
+    const cur = state.cur;
+    const segs = currentSegs().slice();
+    const over = [];
+    let added = 0;
+    for (const f of files) {
+      const ext = (/\.(mp4|webm|mov|m4v|mkv)$/i.exec(f.name) || [])[1];
+      if (!ext) { toast(`「${f.name}」不是 mp4/webm/mov/m4v/mkv，跳过`, true); continue; }
+      const dur = await AUD.probeVideoDuration(f);
+      const base = (safeName(f.name).replace(/\.[^.]+$/, "") || "drive") + "." + ext.toLowerCase();
+      const fileName = uniqueDriveName(segs, base);
+      await FS.writeBinary(state.token, workRel(cur.name, `${DATA.DRIVE_DIR}/${fileName}`), f, f.type || "video/mp4");
+      if (dur > MAP.SEG_MAX + 1e-9 || dur < MAP.SEG_MIN - 1e-9) over.push(`${fileName} ${MAP.fmtSec(dur)}s`);
+      segs.push({
+        id: "", index: 0, from: 0, to: 0, dur, kind: "body", noLyrics: false, lines: [],
+        prompt: "", contrast: "", title: "", words: "", drive: fileName,
+      });
+      added += 1;
+    }
+    if (!added) return;
+    const totalD = relayoutTransfer(segs);
+    cur.segs = segs;
+    state.T = MAP.fromDeci(totalD);
+    state.pick = new Set(segs.map((s) => s.id));
+    markDirty();
+    render();
+    if (over.length) toast(`${over.length} 条时长不在 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒：${over.join("、")}——确认工作流吃得下`, true);
+    else toast(`已导入 ${added} 条驱动视频，共 ${segs.length} 段`);
+  }
+
+  function renderTransferSource() {
+    const wrap = el("div");
+    wrap.appendChild(sec("01", "驱动视频", "一段一条驱动视频，段时长＝该视频时长"));
+    const box = el("div", "panel");
+    const row = el("div", "row");
+    row.appendChild(filePick("导入驱动视频（可多选）", "video/*", importDrives, true));
+    const withDrive = currentSegs().filter((s) => s.drive).length;
+    row.appendChild(el("span", "hint",
+      `挂了 ${withDrive}/${currentSegs().length} 段` + (state.T != null ? ` · 合计 ${MAP.fmtSec(state.T)} 秒` : "")));
+    box.appendChild(row);
+    box.appendChild(el("p", "hint",
+      "要改刀口：回剪辑软件把那条视频裁好再导（浏览器不裁视频，改了时间数字也不会让视频变短）。"
+      + "没挂驱动视频的段不能出片——那是纯文生视频，不是动作迁移。"));
+    if (currentSegs().length) {
+      box.appendChild(btn("btn-danger btn-mini", "清空切段（保留已导入的视频）", () => {
+        if (!window.confirm("清掉切段表？drive/ 与 videos/ 里的文件保留。")) return;
+        state.cur.segs = [];
+        state.pick = new Set();
+        markDirty();
+        render();
+      }));
+    }
+    for (const n of state.notes) box.appendChild(el("p", /^⚠/.test(n) ? "warn" : "hint", n));
+    if (currentSegs().length) {
+      const sr = el("div", "row");
+      sr.appendChild(btn("btn-ghost", "保存作品与段.md", () => saveAll().catch((e) => toast(errText(e), true))));
+      box.appendChild(sr);
+    }
+    wrap.appendChild(box);
+    return wrap;
   }
 
   /* ---- 素材区：音频 / 字幕 / T / 切段 ---- */
@@ -663,15 +766,18 @@
 
   /* ---- 切段表：改「起」＝挪上一段的刀口，全表始终无缝无洞 ---- */
   function renderCutBlock() {
+    const tr_ = isTransfer();
     const wrap = el("div");
     wrap.appendChild(sec("02", "切段表", `每段 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒 · 红＝越界`));
     const box = el("div", "panel");
-    box.appendChild(el("p", "hint", "改「起」＝把上一段末尾的刀口挪到这；改「止」＝下一段起点跟着走，永远无缝。"));
+    box.appendChild(el("p", "hint", tr_
+      ? "时长来自各条驱动视频，这里只看不改（改了秒数不会让视频变短）。换某段的驱动视频到下面段卡里点。"
+      : "改「起」＝把上一段末尾的刀口挪到这；改「止」＝下一段起点跟着走，永远无缝。"));
 
     const table = el("table", "cut-table");
     const thead = el("thead");
     const hr = el("tr");
-    for (const h of ["段", "起（秒）", "止（秒）", "时长", "本段词"]) hr.appendChild(el("th", null, h));
+    for (const h of tr_ ? ["段", "起（秒）", "止（秒）", "时长", "驱动视频"] : ["段", "起（秒）", "止（秒）", "时长", "本段词"]) hr.appendChild(el("th", null, h));
     thead.appendChild(hr);
     table.appendChild(thead);
     const tbody = el("tbody");
@@ -682,7 +788,7 @@
       if (dur < MAP.SEG_MIN - 1e-9 || dur > MAP.SEG_MAX + 1e-9) tr.classList.add("bad");
       const idTd = el("td");
       idTd.appendChild(el("span", "seg-id", seg.id));
-      if (seg.noLyrics) {
+      if (!tr_ && seg.noLyrics) {
         idTd.appendChild(document.createTextNode(" "));
         idTd.appendChild(el("span", "badge kind-" + seg.kind, seg.kind === "silent" ? "间奏" : ""));
       }
@@ -690,6 +796,7 @@
 
       const mk = (val, isTo) => {
         const td = el("td");
+        if (tr_) { td.appendChild(el("span", "tval", MAP.fmtSec(val))); return td; }
         const input = document.createElement("input");
         input.value = String(MAP.fmtSec(val));
         input.addEventListener("change", () => {
@@ -705,25 +812,70 @@
       tr.appendChild(el("td", "dur", MAP.fmtSec(dur) + "s"));
 
       const wTd = el("td");
-      const wInput = document.createElement("input");
-      wInput.className = "wide";
-      wInput.value = seg.words || seg.lines.join(" ");
-      wInput.addEventListener("input", () => { seg.words = wInput.value; markDirty(); });
-      wTd.appendChild(wInput);
+      if (tr_) {
+        const dr = el("div", "drive-cell");
+        dr.appendChild(el("span", seg.drive ? "dname" : "dnone", seg.drive || "未挂驱动视频"));
+        dr.appendChild(filePick("换", "video/*", async (f) => { await replaceDrive(seg, f); }));
+        if (seg.drive) {
+          dr.appendChild(btn("btn-ghost btn-mini", "摘掉", async () => {
+            if (!window.confirm(`摘掉 ${seg.id} 的驱动视频？该段变「缺驱动」，不能出片。`)) return;
+            await removeDrive(seg, false);
+          }));
+        }
+        wTd.appendChild(dr);
+      } else {
+        const wInput = document.createElement("input");
+        wInput.className = "wide";
+        wInput.value = seg.words || (seg.lines || []).join(" ");
+        wInput.addEventListener("input", () => { seg.words = wInput.value; markDirty(); });
+        wTd.appendChild(wInput);
+      }
       tr.appendChild(wTd);
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
     box.appendChild(table);
 
-    const sum = sumDeci();
-    const tD = state.T != null ? MAP.toDeci(state.T) : null;
-    const line = el("p", "cut-sum" + (tD != null && sum !== tD ? " bad" : ""));
-    line.textContent = `Σ段时长 ${MAP.fmtSec(sum / 10)} s`
-      + (tD != null ? ` · T ${MAP.fmtSec(tD / 10)} s · ${sum === tD ? "✓ 对得上" : "✗ 对不上——末段止点要贴到 T"}` : " · T 未填");
-    box.appendChild(line);
+    if (tr_) {
+      box.appendChild(el("p", "cut-sum", `合计 ${MAP.fmtSec(sumDeci() / 10)} s = 各条驱动视频时长相加`));
+    } else {
+      const sum = sumDeci();
+      const tD = state.T != null ? MAP.toDeci(state.T) : null;
+      const line = el("p", "cut-sum" + (tD != null && sum !== tD ? " bad" : ""));
+      line.textContent = `Σ段时长 ${MAP.fmtSec(sum / 10)} s`
+        + (tD != null ? ` · T ${MAP.fmtSec(tD / 10)} s · ${sum === tD ? "✓ 对得上" : "✗ 对不上——末段止点要贴到 T"}` : " · T 未填");
+      box.appendChild(line);
+    }
     wrap.appendChild(box);
     return wrap;
+  }
+
+  async function replaceDrive(seg, file) {
+    const ext = (/\.(mp4|webm|mov|m4v|mkv)$/i.exec(file.name) || [])[1];
+    if (!ext) { toast("驱动视频得是 mp4/webm/mov/m4v/mkv", true); return; }
+    const dur = await AUD.probeVideoDuration(file);
+    const old = seg.drive;
+    const fileName = old || DATA.driveFileName(seg.id, ext);
+    await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${fileName}`), file, file.type || "video/mp4");
+    if (old && old !== fileName) { try { await FS.removeFile(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${old}`)); } catch (_) { /* 已手删 */ } }
+    seg.drive = fileName;
+    seg.dur = dur;
+    state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
+    if (dur > MAP.SEG_MAX + 1e-9 || dur < MAP.SEG_MIN - 1e-9) toast(`新驱动 ${MAP.fmtSec(dur)}s，越出 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒（红），确认工作流吃得下`, true);
+    markDirty();
+    render();
+  }
+  // 摘掉＝删 drive/ 里那条 + 段从表里移除（没驱动的段留着只是个坑）；keepRow＝只清字段保留行
+  async function removeDrive(seg, dropRow) {
+    if (seg.drive) { try { await FS.removeFile(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${seg.drive}`)); } catch (_) { /* 已手删 */ } }
+    seg.drive = "";
+    if (dropRow) {
+      state.cur.segs = currentSegs().filter((s) => s.id !== seg.id);
+      state.pick.delete(seg.id);
+      state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
+    }
+    markDirty();
+    render();
   }
   function sumDeci() {
     return currentSegs().reduce((acc, s) => acc + MAP.toDeci(MAP.roundSec(s.to - s.from)), 0);
@@ -752,7 +904,7 @@
     const rebuilt = MAP.segmentsFromPairs(pairs, state.subs, TT);
     rebuilt.forEach((s, k) => {
       const old = segs[k];
-      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; }
+      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; }
     });
     state.cur.segs = rebuilt;
     markDirty();
@@ -783,7 +935,7 @@
       const segs = currentSegs();
       state.cur.segs = MAP.segmentsFromPairs(r.pairs, state.subs, r.T).map((s, k) => {
         const old = segs[k];
-        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; }
+        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; }
         return s;
       });
       markDirty();
@@ -808,17 +960,21 @@
 
   /* ---- 出片设置 ---- */
   function renderGenBlock() {
+    const tr_ = isTransfer();
     const wrap = el("div");
-    wrap.appendChild(sec("04", "出片设置", "工作流 / 分组 / 参考图"));
+    wrap.appendChild(sec(tr_ ? "03" : "04", "出片设置", "工作流 / 分组 / 参考图"));
     const box = el("div", "panel");
 
     const lock = el("div", "backend-lock");
     const p = el("p");
     p.appendChild(el("b", null, "只走 ComfyUI。"));
-    p.appendChild(document.createTextNode(
-      "对口型要把本段音频切片喂进工作流的音频槽（LoadAudio / DT_MediaLoader）；"
-      + "视频 API 后端没有音频入参，走 API 只会出「画面在动、嘴不对」的片子。"
-      + "提交前 motion 会先验工作流有没有音频槽，没有就拦下报错，不假装在对口型。"));
+    p.appendChild(document.createTextNode(tr_
+      ? "动作迁移要把本段驱动视频喂进工作流的视频槽（VHS_LoadVideo / LoadVideo / DT_MediaLoader）；"
+        + "视频 API 后端既没有视频入参也没有音频入参，走 API 出的是「跟驱动动作无关」的片子。"
+        + "提交前 motion 会先验工作流有没有视频槽，没有就拦下报错，不假装在迁移动作。"
+      : "对口型要把本段音频切片喂进工作流的音频槽（LoadAudio / DT_MediaLoader）；"
+        + "视频 API 后端没有音频入参，走 API 只会出「画面在动、嘴不对」的片子。"
+        + "提交前 motion 会先验工作流有没有音频槽，没有就拦下报错，不假装在对口型。"));
     lock.appendChild(p);
     box.appendChild(lock);
 
@@ -988,7 +1144,8 @@
   /* ---- 段卡 ---- */
   function renderSegCard(seg) {
     const cur = state.cur;
-    const st = DATA.deriveSegState(seg, cur);
+    const tr_ = isTransfer();
+    const st = DATA.deriveSegState(seg, cur, segOpts());
     const card = el("div", "seg-card");
     const head = el("div", "seg-head");
     head.appendChild(el("span", "badge st-" + st, st));
@@ -1054,10 +1211,10 @@
         refImages: state.refs,
         map: MAP,
       });
-      if (await copyText(pack)) toast("素材包已复制（含相对时间线与本段词）");
+      if (await copyText(pack)) toast(tr_ ? "素材包已复制（含本段驱动视频名与时长）" : "素材包已复制（含相对时间线与本段词）");
       else toast("复制失败，请手动选中文本复制", true);
     }));
-    arow.appendChild(btn("btn-ghost btn-mini", "切本段WAV", async () => {
+    if (!tr_) arow.appendChild(btn("btn-ghost btn-mini", "切本段WAV", async () => {
       try {
         await ensureBuffer();
         const wav = await AUD.sliceToWavBlob(state.buffer, seg.from, seg.to);
@@ -1091,8 +1248,9 @@
         .finally(() => { state.busy.delete(seg.id); state.segCtrl = null; render(); });
     });
     if (st === "缺提示词") { genB.disabled = true; genB.title = "先把提示词正文填上"; }
-    if (!cur.meta["音频"]) { genB.disabled = true; genB.title = "先导音轨"; }
-    if (!cur.meta["分支"]) { genB.disabled = true; genB.title = "先选分支（决定无词段命名与切段口径）"; }
+    if (tr_ && !seg.drive) { genB.disabled = true; genB.title = "本段没挂驱动视频——那不是动作迁移"; }
+    if (!tr_ && !cur.meta["音频"]) { genB.disabled = true; genB.title = "先导音轨"; }
+    if (!cur.meta["分支"]) { genB.disabled = true; genB.title = "先选分支（决定切段口径与喂什么素材）"; }
     g.appendChild(genB);
     if (state.busy.has(seg.id) && genB.title) {
       const stopB = btn("btn-ghost btn-mini", "停止本段", () => state.segCtrl && state.segCtrl.abort());
@@ -1104,6 +1262,39 @@
     pro.appendChild(pfill);
     g.appendChild(pro);
     right.appendChild(g);
+
+    // 动作迁移：本段驱动视频（预览＋换/摘），挂不上就不给出片按钮
+    if (tr_) {
+      const dw = el("div", "drive-box");
+      dw.appendChild(el("span", "hint", "本段驱动视频"));
+      if (seg.drive) {
+        const dv = document.createElement("video");
+        dv.controls = true;
+        dv.muted = true;
+        dw.appendChild(dv);
+        attachDrive(seg, dv);
+        const dr = el("div", "row");
+        dr.appendChild(el("span", "dname", seg.drive));
+        dr.appendChild(filePick("换一条", "video/*", (f) => replaceDrive(seg, f).catch((e) => toast(errText(e), true))));
+        dr.appendChild(btn("btn-ghost btn-mini", "摘掉", () => removeDrive(seg, true).catch((e) => toast(errText(e), true))));
+        dw.appendChild(dr);
+      } else {
+        dw.appendChild(el("p", "warn", "没挂驱动视频。到「驱动视频」区导入，或点下面的按钮给本段单独挂。"));
+        dw.appendChild(filePick("挂一条驱动视频", "video/*", async (f) => {
+          const ext = (/\.(mp4|webm|mov|m4v|mkv)$/i.exec(f.name) || [])[1];
+          if (!ext) { toast("驱动视频得是 mp4/webm/mov/m4v/mkv", true); return; }
+          const dur = await AUD.probeVideoDuration(f);
+          const fileName = uniqueDriveName(currentSegs(), DATA.driveFileName(seg.id, ext));
+          await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${fileName}`), f, f.type || "video/mp4");
+          seg.drive = fileName;
+          seg.dur = dur;
+          state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
+          markDirty();
+          render();
+        }));
+      }
+      right.appendChild(dw);
+    }
 
     const vinfo = (cur.videos && cur.videos[seg.id]) || { file: "", versions: [] };
     if (vinfo.file) {
@@ -1135,6 +1326,20 @@
     b.appendChild(right);
     card.appendChild(b);
     return card;
+  }
+
+  async function attachDrive(seg, vd) {
+    const hit = state.driveClips[seg.id];
+    if (hit && hit.file === seg.drive && hit.url) { vd.src = hit.url; return; }
+    if (hit && hit.url) URL.revokeObjectURL(hit.url);
+    try {
+      const blob = await FS.readBlob(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${seg.drive}`));
+      const url = URL.createObjectURL(blob);
+      state.driveClips[seg.id] = { file: seg.drive, url };
+      vd.src = url;
+    } catch (e) {
+      vd.replaceWith(el("p", "gen-note bad", "驱动视频读不到（文件可能被手删了）：" + errText(e)));
+    }
   }
 
   async function attachClip(seg, file, vd) {
@@ -1187,6 +1392,7 @@
       skeletonText: tpl ? tpl.content : "",
       refImages: state.refs,
       map: MAP,
+      driveFile: seg.drive ? `${DATA.DRIVE_DIR}/${seg.drive}` : "",
     });
     const ctrl = new AbortController();
     const stop = btn("btn-ghost btn-mini", "停止出词", () => ctrl.abort());
@@ -1194,7 +1400,9 @@
     note2(seg, "run", "文本 API 出词中…");
     try {
       const r = await GEN.generate({
-        system: tpl ? tpl.content : "你是数字人短视频提示词写手。按素材包输出 H3 六段式英文提示词正文（含 Timeline），另附中文对照块；只输出这两块，不要解释。",
+        system: tpl ? tpl.content : (isTransfer()
+          ? "你是数字人动作迁移提示词写手。本段有驱动视频提供动作与时长：按素材包输出 H3 六段式英文提示词正文，只写该出现的角色/服装/场景/镜头，动作按驱动视频为准不要另编，另附中文对照块；只输出这两块，不要解释。"
+          : "你是数字人短视频提示词写手。按素材包输出 H3 六段式英文提示词正文（含 Timeline），另附中文对照块；只输出这两块，不要解释。"),
         user: pack,
         maxTokens: 8192,
         signal: ctrl.signal,
@@ -1211,34 +1419,46 @@
     }
   }
 
-  /* ---- 出片（ComfyUI + 音频槽预检硬拦） ---- */
+  /* ---- 出片（ComfyUI：对口型验音频槽、动作迁移验视频槽，缺槽一律硬拦不假出片） ---- */
   async function generateSeg(seg, signal) {
     if (!IMG || !VID) throw new Error("story-img / story-video 未加载，刷新页面");
     const cfg = IMG.comfyConfig();
     if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。到画布「设置 · API设置」补全。`);
     if (!state.wf) throw new Error("先选一个 ComfyUI 视频工作流");
-    if (!state.cur.meta["音频"]) throw new Error("先导入音轨——对口型没原音频就没口型");
     if (!String(seg.prompt || "").trim()) throw new Error("本段提示词正文为空");
+    const tr_ = isTransfer();
+    if (!tr_ && !state.cur.meta["音频"]) throw new Error("先导入音轨——对口型没原音频就没口型");
 
     state.busy.add(seg.id);
     render();
     const t0 = Date.now();
     const tick = setInterval(() => { setProgress(seg.id, ((Date.now() - t0) / 60000) * 100); }, 1000);
     try {
-      // 预检①：工作流必须有音频槽（story 侧缺槽只 warn；对口型缺槽＝假成功，拦死）
       const offGroups = await resolveOffGroups(state.wf);
       const probe = await IMG.comfyReadWorkflow(cfg.base, cfg.key, state.wf, { offGroups });
-      if (!IMG.hasAudioInput(probe)) {
-        throw new Error(`工作流没有音频输入节点（LoadAudio / DT_MediaLoader 的 audios 槽），原音频接不进去。换带音频槽的工作流，或到画布把音频节点接上再存。`);
+      let wav = null;
+      let driveBlob = null;
+      if (tr_) {
+        // 驱动视频是主体：没挂或工作流没视频槽都必须拦——照样出片＝出了个跟驱动动作无关的片子
+        if (!seg.drive) throw new Error("本段没挂驱动视频，那不是动作迁移。到「驱动视频」区导入，或在段卡里挂一条。");
+        if (typeof IMG.hasVideoInput !== "function" || !IMG.hasVideoInput(probe)) {
+          throw new Error("工作流没有视频输入节点（VHS_LoadVideo / LoadVideo / DT_MediaLoader 的 videos 槽），驱动视频接不进去。换带动作迁移视频槽的工作流，或到画布把视频加载节点接上再存。");
+        }
+        note2(seg, "run", `读本段驱动视频 ${seg.drive}…`);
+        driveBlob = await FS.readBlob(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${seg.drive}`));
+      } else {
+        // 预检①：工作流必须有音频槽（story 侧缺槽只 warn；对口型缺槽＝假成功，拦死）
+        if (!IMG.hasAudioInput(probe)) {
+          throw new Error(`工作流没有音频输入节点（LoadAudio / DT_MediaLoader 的 audios 槽），原音频接不进去。换带音频槽的工作流，或到画布把音频节点接上再存。`);
+        }
+        if (!state.buffer) await ensureBuffer();
+        // 预检②：段止点不能超出音频实际长度（切出空 WAV＝嘴不动）
+        if (state.buffer && seg.to > state.buffer.duration + 0.05) {
+          throw new Error(`本段止点 ${MAP.fmtSec(seg.to)}s 超出音频实际 ${MAP.fmtSec(state.buffer.duration)}s，切出来是空音频。回切段表把止点改对。`);
+        }
+        note2(seg, "run", "切本段音频…");
+        wav = await AUD.sliceToWavBlob(state.buffer, seg.from, seg.to);
       }
-      if (!state.buffer) await ensureBuffer();
-      // 预检②：段止点不能超出音频实际长度（切出空 WAV＝嘴不动）
-      if (state.buffer && seg.to > state.buffer.duration + 0.05) {
-        throw new Error(`本段止点 ${MAP.fmtSec(seg.to)}s 超出音频实际 ${MAP.fmtSec(state.buffer.duration)}s，切出来是空音频。回切段表把止点改对。`);
-      }
-      note2(seg, "run", "切本段音频…");
-      const wav = await AUD.sliceToWavBlob(state.buffer, seg.from, seg.to);
-      const fileName = AUD.sliceFileName(seg.id, seg.from, seg.to);
 
       const images = [];
       for (const r of state.refs) {
@@ -1248,22 +1468,28 @@
       let edits = { ...(state.wfEdits || {}) };
       const secF = await IMG.comfySecondsField(state.wf, offGroups);
       if (secF) {
-        // 段时长一位小数直注（别学 story 的 parseInt——截掉 0.5 秒嘴就对不上）
+        // 段时长一位小数直注（别学 story 的 parseInt——截掉 0.5 秒嘴就对不上/动作少一帧）
         edits = { ...edits, [secF.nodeId]: { ...(edits[secF.nodeId] || {}), [secF.key]: MAP.roundSec(seg.to - seg.from) } };
       }
 
-      note2(seg, "run", "提交 ComfyUI（" + images.length + " 图 + 1 音频切片）…");
-      const result = await VID.generateVideoComfy({
+      const args = {
         prompt: seg.prompt,
         images,
-        audios: [{ blob: wav, fileName }],
         workflowPath: state.wf,
         paramEdits: edits,
         offGroups,
         authoritative: state.auth,
         onWarn: (msg) => toast(msg, true),
         signal,
-      });
+      };
+      if (tr_) {
+        note2(seg, "run", `提交 ComfyUI（${images.length} 图 + 1 驱动视频 ${seg.drive}）…`);
+        args.videos = [{ blob: driveBlob, fileName: seg.drive }];
+      } else {
+        note2(seg, "run", `提交 ComfyUI（${images.length} 图 + 1 音频切片）…`);
+        args.audios = [{ blob: wav, fileName: AUD.sliceFileName(seg.id, seg.from, seg.to) }];
+      }
+      const result = await VID.generateVideoComfy(args);
       note2(seg, "run", "取回成片…");
       const blob = await VID.resultToBlob(result, signal);
       // 扩展名跟 ComfyUI 输出真实文件名（result.comfySource.name），拿不到再按 mp4 落
@@ -1299,6 +1525,7 @@
     for (const seg of targets) {
       if (state.abort.signal.aborted) break;
       if (!String(seg.prompt || "").trim()) { note2(seg, "bad", "跳过：提示词为空"); badN += 1; continue; }
+      if (isTransfer() && !seg.drive) { note2(seg, "bad", "跳过：本段没挂驱动视频"); badN += 1; continue; }
       render();
       try {
         await generateSeg(seg, state.abort.signal);

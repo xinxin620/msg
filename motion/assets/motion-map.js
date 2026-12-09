@@ -196,7 +196,9 @@
       // 无 SRT → 约 15 秒均分，末段吃剩余（余数 <3 并进倒数第二段）
       cutDecis = [];
       for (let d = toDeci(SEG_MAX); d < tDeci; d += toDeci(SEG_MAX)) cutDecis.push(d);
-      notes.push("无字幕，按秒切（约 15 秒一段，末段吃剩余）。气口不知道，别当知道。");
+      notes.push(branch === "transfer"
+        ? "动作迁移：按秒均分（无音轨可依据）。每段挂一条该段的驱动视频。"
+        : "无字幕，按秒切（约 15 秒一段，末段吃剩余）。气口不知道，别当知道。");
     } else {
       cutDecis = candidateCuts(subs, fromDeci(tDeci));
       notes.push(`按字幕气口切：${subs.length} 条，硬气口（空隙 ≥${fmtSec(HARD_GAP)} 秒）才落刀。`);
@@ -236,6 +238,8 @@
     mv: { prelude: "前奏", tail: "尾奏", packRule: "歌词气口，不要切在半句词上" },
     presenter: { prelude: "片头", tail: "片尾", packRule: "讲词意群，同一论点尽量装进一段，论点换了再切" },
     standup: { prelude: "片头", tail: "片尾", packRule: "句界 + 笑点，欢呼/笑声/气口可单独做反应镜，不要切在半句包袱上" },
+    // 动作迁移：没有音轨可依据，切点只能自己定；一段一个连续动作（换了姿势/舞步就另起一段）
+    transfer: { prelude: "开场", tail: "收尾", packRule: "一段一个连续动作，姿势或舞步换了就切，别把两个动作塞一段" },
   };
 
   // 段 ID 必须 H3-UNIT- 开头，parseH3 的 H3_UNIT_RE 才认（这是「复用 parseH3、不写新解析器」的前提）。
