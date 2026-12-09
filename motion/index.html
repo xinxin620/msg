@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <meta name="description" content="漫时光数字人视频：一条原音频 + SRT 切成 3–15 秒段，逐段对口型/MV 出片、逐段取舍。" />
+    <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
+    <title>数字人视频 · 漫时光</title>
+    <link rel="icon" href="../assets/favicon.ico?v=20261209-1" sizes="any" />
+    <link rel="stylesheet" href="assets/motion.css?v=20261209-1" />
+    <script>
+      (() => {
+        const currentVersion = "20261209-1";
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("v") === currentVersion) return;
+        url.searchParams.set("v", currentVersion);
+        window.location.replace(url.href);
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="motion" id="motion">
+      <header class="motion-top">
+        <div class="top-copy">
+          <p class="top-kicker">DIGITAL HUMAN</p>
+          <h1 class="top-title">数字人视频</h1>
+        </div>
+        <nav class="top-tabs" id="tabs" role="tablist">
+          <button type="button" class="is-active" data-view="works">作品</button>
+          <button type="button" data-view="work" id="tabWork" disabled>切段与出片</button>
+        </nav>
+        <div class="top-tools">
+          <button type="button" class="top-btn" id="refreshBtn" title="重新扫描作品">
+            <svg class="icon" aria-hidden="true"><use href="#s-icon-refresh"></use></svg>
+          </button>
+          <a class="top-btn" href="../index.html?v=20261209-1" title="返回首页">
+            <svg class="icon" aria-hidden="true"><use href="#s-icon-home"></use></svg>
+          </a>
+        </div>
+      </header>
+
+      <main class="motion-body" id="motionBody" aria-live="polite"></main>
+      <div class="motion-toast" id="motionToast" hidden></div>
+    </div>
+
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="s-icon-home" viewBox="0 0 24 24"><path d="M3 12l9-8 9 8"/><path d="M5 12v7h14v-7"/></symbol>
+      <symbol id="s-icon-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" /></symbol>
+      <symbol id="s-icon-caret" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></symbol>
+      <symbol id="s-icon-warn" viewBox="0 0 24 24"><path d="M12 9v5M12 17h.01M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></symbol>
+      <symbol id="s-icon-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></symbol>
+      <symbol id="s-icon-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></symbol>
+      <symbol id="s-icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></symbol>
+      <symbol id="s-icon-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="s-icon-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8Z" /></symbol>
+    </svg>
+
+    <!-- 复用剧情导演台的纯逻辑层（均无 DOM 副作用）：骨架数据 / ComfyUI 转换器 / 文件层 / H3 渲染 / 文本 API / 图片·视频生成 -->
+    <script src="../canvas/skill-templates-data.js?v=20261208-10"></script>
+    <script defer src="../canvas/comfy-workflow.js?v=20261207-1"></script>
+    <script src="../story/assets/story-fs.js?v=20261209-1"></script>
+    <script src="../story/assets/story-render.js?v=20261208-1"></script>
+    <script src="../story/assets/story-gen.js?v=20261204-83"></script>
+    <script src="../story/assets/story-img.js?v=20261204-83"></script>
+    <script src="../story/assets/story-video.js?v=20261207-3"></script>
+    <script src="assets/motion-map.js?v=20261209-1"></script>
+    <script src="assets/motion-audio.js?v=20261209-1"></script>
+    <script src="assets/motion-data.js?v=20261209-1"></script>
+    <script src="assets/motion.js?v=20261209-1" defer></script>
+  </body>
+</html>

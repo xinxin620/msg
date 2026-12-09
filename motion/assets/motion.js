@@ -1,0 +1,1307 @@
+// 数字人视频（motion）· 视图层。
+// 只碰 DOM：切段算法在 motion-map.js，落盘/版本/扫描在 motion-data.js（均可 node 测），
+// Web Audio 胶水在 motion-audio.js。文件层直接用 story-fs（与剧情导演台共用项目注册表：
+// 同一目录授权、同一 token 池，「数字人/」落在 story 项目根下与 剧集/ 平级）；
+// 生成复用 story-img/story-video（ComfyUI 后端）。
+// 对口型的原音频注入必须在提交前自跑「工作流有没有音频槽」预检——story 侧缺槽只 warn，
+// 对口型缺槽＝嘴不对还照样出片，那是假成功，motion 直接拦死。
+(() => {
+  "use strict";
+
+  const MAP = window.__MS_MOTION_MAP__;
+  const DATA = window.__MS_MOTION_DATA__;
+  const AUD = window.__MS_MOTION_AUDIO__;
+  const RENDER = window.__MS_STORY_RENDER__;
+  const FS = window.__MS_STORY_FS__;
+  const IMG = window.__MS_STORY_IMG__;
+  const VID = window.__MS_STORY_VIDEO__;
+  const GEN = window.__MS_STORY_GEN__;
+
+  const body = document.getElementById("motionBody");
+  const toastEl = document.getElementById("motionToast");
+  const tabsEl = document.getElementById("tabs");
+  const refreshBtn = document.getElementById("refreshBtn");
+  const tabWork = document.getElementById("tabWork");
+
+  const LS = {
+    wf: "manshiguang:motion:wf",
+    off: "manshiguang:motion:offgroups",
+    params: "manshiguang:motion:wfparams",
+    skeleton: "manshiguang:motion:skeleton",
+    project: "manshiguang:motion:project",
+  };
+
+  const state = {
+    view: "works",          // works | work
+    projects: [],           // story-fs 注册表 [{token, name}]
+    token: "",              // 当前项目 token（空＝没选）
+    works: [],              // [{name, meta, segCount, counts, error}]
+    listError: "",
+    noAuth: false,          // listWorks 判定授权未批（不弹框，按钮点了才弹）
+    loading: false,
+    cur: null,              // {name, meta, segs, stats, adopted, videos, ...}
+    dirty: false,
+    buffer: null,           // AudioBuffer（整轨解码一次，按段懒切）
+    wave: null,
+    waveBusy: false,
+    subs: [],
+    subName: "",
+    T: null,                // 音频总时长（秒，一位小数）
+    notes: [],
+    refs: [],               // [{name, path}] 角色参考图（refs/ 下，生成时真喂）
+    pick: new Set(),
+    busy: new Set(),
+    notes2: {},             // 段 ID -> {cls, text}
+    abort: null,            // 批量共享 AbortController
+    open: new Set(),        // 展开的段卡
+    clips: {},              // 段 ID -> {file, url}
+    wf: "",
+    wfList: [],
+    offGroups: [],
+    groups: [],
+    wfEdits: {},
+    wfFields: [],
+    auth: true,             // authoritative：以连线为准清烧死模板（story 同款，默认开）
+    skeletonId: "",
+  };
+
+  let toastTimer = null;
+  function toast(msg, bad) {
+    toastEl.textContent = msg;
+    toastEl.className = "motion-toast" + (bad ? " bad" : "");
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3400);
+  }
+  function errText(e) { return (e && e.message) || String(e); }
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function icon(id) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "icon");
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "#" + id);
+    svg.appendChild(use);
+    return svg;
+  }
+  function btn(cls, label, fn, title) {
+    const b = el("button", cls, label);
+    b.type = "button";
+    if (title) b.title = title;
+    if (fn) b.addEventListener("click", fn);
+    return b;
+  }
+  function filePick(label, accept, onFile, multi) {
+    const wrap = el("label", "btn-ghost btn-mini file-pick");
+    wrap.appendChild(el("span", null, label));
+    const input = document.createElement("input");
+    input.type = "file";
+    if (accept) input.accept = accept;
+    if (multi) input.multiple = true;
+    input.addEventListener("change", () => {
+      const files = Array.from(input.files || []);
+      if (files.length) Promise.resolve(onFile(multi ? files : files[0])).catch((e) => toast(errText(e), true));
+      input.value = "";
+    });
+    wrap.appendChild(input);
+    return wrap;
+  }
+  function safeName(name) {
+    return String(name || "").replace(/[\\/:*?"<>|]/g, "_").trim().slice(0, 60);
+  }
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_) {
+      const ta = el("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+      ta.remove();
+      return ok;
+    }
+  }
+  function branchNameCn(id) { return { mv: "MV", presenter: "讲解", standup: "脱口秀" }[id] || "MV"; }
+  function branchIdFromCn(cn) { return { MV: "mv", 讲解: "presenter", 脱口秀: "standup" }[String(cn || "").trim()] || "mv"; }
+
+  const workRel = (name, rel) => `${DATA.MOTION_DIR}/${name}/${rel}`;
+
+  /* ================= 项目（story-fs 注册表共用） ================= */
+  async function loadProjects() {
+    try {
+      state.projects = await FS.listProjects();
+    } catch (e) {
+      state.projects = [];
+      toast("读项目列表失败：" + errText(e), true);
+    }
+    try {
+      const saved = localStorage.getItem(LS.project) || "";
+      if (saved && state.projects.some((p) => p.token === saved)) state.token = saved;
+      else if (!state.token) state.token = "";
+    } catch (_) {}
+  }
+  // 只查不弹（hasPermission 语义）；重授权走 renderWorks 的按钮——
+  // story-fs 的 rootHandle 在真实操作时自己 requestPermission，点击即弹系统框，不必 motion 代劳。
+
+  function renderProjectBar() {
+    const bar = el("div", "row block");
+    const sel = document.createElement("select");
+    const ph = el("option", null, "（选项目）");
+    ph.value = "";
+    sel.appendChild(ph);
+    for (const p of state.projects) {
+      const o = el("option", null, p.name);
+      o.value = p.token;
+      if (p.token === state.token) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.addEventListener("change", async () => {
+      state.token = sel.value;
+      try { localStorage.setItem(LS.project, state.token); } catch (_) {}
+      state.view = "works";
+      state.cur = null;
+      tabWork.disabled = true;
+      tabWork.textContent = "切段与出片";
+      syncTabs();
+      await refreshWorks();
+    });
+    bar.appendChild(el("span", null, "项目："));
+    bar.appendChild(sel);
+    bar.appendChild(btn("btn-ghost btn-mini", "添加目录", async () => {
+      try {
+        // 嵌入工作台时走顶层窗口代理授权（story-fs 内部分流），独立标签页直接弹系统选框
+        const rec = await FS.pickProjectDirectory();
+        // 同一物理目录会命中已有项目（addProject 判重返回旧记录），token 以返回值为准
+        const saved = await FS.addProject({ token: rec.token, name: rec.name, createdAt: Date.now(), lastOpened: Date.now() }) || rec;
+        state.token = saved.token;
+        try { localStorage.setItem(LS.project, state.token); } catch (_) {}
+        await loadProjects();
+        await refreshWorks();
+      } catch (e) { toast(errText(e), true); }
+    }));
+    const cur = state.projects.find((p) => p.token === state.token);
+    if (cur) bar.appendChild(el("div", "grow hint", `作品落在 ${cur.name} 目录的「${DATA.MOTION_DIR}/」下，与剧情导演台同目录互不干扰`));
+    return bar;
+  }
+
+  /* ================= 作品列表 ================= */
+  async function refreshWorks() {
+    render();
+    if (!state.token) { state.works = []; state.listError = ""; state.noAuth = false; render(); return; }
+    state.loading = true;
+    render();
+    try {
+      const r = await DATA.listWorks(FS, state.token);
+      state.listError = r.error || "";
+      state.noAuth = !!r.noAuth;
+      if (r.noAuth) { state.works = []; state.loading = false; render(); return; }
+      const works = [];
+      for (const name of r.works) {
+        const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, name);
+        const counts = {};
+        for (const seg of scan.segs) {
+          const st = DATA.deriveSegState(seg, scan);
+          counts[st] = (counts[st] || 0) + 1;
+        }
+        works.push({ name, meta: scan.meta, segCount: scan.segs.length, counts, error: scan.error });
+      }
+      state.works = works;
+    } catch (e) {
+      state.works = [];
+      state.listError = errText(e);
+    } finally {
+      state.loading = false;
+      render();
+    }
+  }
+
+  function renderWorks() {
+    body.replaceChildren();
+    if (!FS) { body.replaceChildren(el("p", "err", "story-fs.js 未加载，刷新页面")); return; }
+    body.appendChild(renderProjectBar());
+    if (!state.token) {
+      const ph = el("div", "placeholder block");
+      ph.appendChild(el("p", "big", "先选一个项目目录"));
+      ph.appendChild(el("p", "hint",
+        "数字人作品落在项目目录的「数字人/」子目录下。可以和剧情导演台选同一个目录（剧集/ 与 数字人/ 平级互不干扰），"
+        + "目录里放了 story 项目后用上面下拉选它即可。"));
+      body.appendChild(ph);
+      return;
+    }
+    if (state.listError) body.appendChild(el("p", "err", "扫描失败：" + state.listError));
+
+    if (state.noAuth) {
+      // listWorks 判定授权未批/过期：只给按钮，点了才弹系统框（扫描里绝不偷偷弹）
+      const cur = state.projects.find((p) => p.token === state.token);
+      body.appendChild(el("p", "warn", `「${cur ? cur.name : "该项目录"}」的目录授权没批或已过期。`));
+      body.appendChild(btn("btn-ghost btn-mini", "重新授权该目录", async () => {
+        try {
+          await FS.listDir(state.token, DATA.MOTION_DIR); // rootHandle 内部会 requestPermission
+          await refreshWorks();
+        } catch (e) { toast(errText(e), true); }
+      }));
+      return;
+    }
+
+    const nb = el("div", "block");
+    nb.appendChild(el("h3", null, "新建作品"));
+    nb.appendChild(el("p", "hint", "作品 = 一条音轨 + 一份切段地图。先建壳，进来后再导音频和字幕。"));
+    const fields = el("div", "fields");
+    const nameInput = document.createElement("input");
+    nameInput.placeholder = "作品名（如：夏日 complication）";
+    const nf = el("div", "field");
+    nf.appendChild(el("label", null, "作品名"));
+    nf.appendChild(nameInput);
+    fields.appendChild(nf);
+    let branch = "mv";
+    const chips = el("div", "chips");
+    for (const [id, label] of [["mv", "MV"], ["presenter", "讲解"], ["standup", "脱口秀"]]) {
+      const c = btn("chip" + (id === branch ? " is-on" : ""), label, () => {
+        branch = id;
+        for (const x of chips.children) x.classList.toggle("is-on", x === c);
+      });
+      chips.appendChild(c);
+    }
+    const cf = el("div", "field");
+    cf.appendChild(el("label", null, "分支（决定无词段命名与切段口径提示）"));
+    cf.appendChild(chips);
+    fields.appendChild(cf);
+    nb.appendChild(fields);
+    nb.appendChild(btn("btn-primary", "创建作品", async () => {
+      const name = safeName(nameInput.value);
+      if (!name) { toast("先填作品名", true); return; }
+      try {
+        const r = await DATA.listWorks(FS, state.token);
+        if (r.works.includes(name)) { toast("已有同名作品，换名字或直接打开它", true); return; }
+        await FS.writeText(state.token, workRel(name, DATA.WORK_FILE), DATA.serializeWorkMeta({ 分支: branchNameCn(branch) }));
+        nameInput.value = "";
+        await refreshWorks();
+        await openWork(name);
+      } catch (e) { toast("创建失败：" + errText(e), true); }
+    }));
+    body.appendChild(nb);
+
+    if (state.loading) {
+      const p = el("p", "hint");
+      p.appendChild(el("span", "spin"));
+      p.appendChild(document.createTextNode("扫描作品…"));
+      body.appendChild(p);
+      return;
+    }
+    if (!state.works.length) { body.appendChild(el("p", "hint", `「${DATA.MOTION_DIR}/」下还没有作品。上面建一个。`)); return; }
+
+    const grid = el("div", "work-grid");
+    for (const w of state.works) {
+      const card = el("button", "work-card");
+      card.type = "button";
+      card.appendChild(el("div", "w-name", w.name));
+      const bits = [];
+      if (w.meta["分支"]) bits.push(w.meta["分支"]);
+      if (w.meta["总时长"]) bits.push("T " + w.meta["总时长"] + "s");
+      if (w.segCount) bits.push(w.segCount + " 段");
+      card.appendChild(el("div", "w-meta", bits.join(" · ") || "（还没配元数据）"));
+      const bar = el("div", "w-bar");
+      for (const st of ["待切", "缺提示词", "待出片", "待取舍", "已采用"]) {
+        if (w.counts[st]) bar.appendChild(el("span", "badge st-" + st, `${st} ${w.counts[st]}`));
+      }
+      if (!w.segCount) bar.appendChild(el("span", "badge", "未切段"));
+      if (w.error) bar.appendChild(el("span", "badge err", w.error));
+      card.appendChild(bar);
+      card.addEventListener("click", () => openWork(w.name).catch((e) => toast(errText(e), true)));
+      grid.appendChild(card);
+    }
+    body.appendChild(grid);
+  }
+
+  /* ================= 打开作品 ================= */
+  async function openWork(name) {
+    for (const c of Object.values(state.clips)) if (c.url) URL.revokeObjectURL(c.url);
+    const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, name);
+    state.cur = { name, ...scan };
+    state.view = "work";
+    state.dirty = false;
+    state.buffer = null;
+    state.wave = null;
+    state.waveBusy = false;
+    state.subs = [];
+    state.subName = "";
+    state.T = scan.meta["总时长"] && Number(scan.meta["总时长"]) > 0 ? MAP.roundSec(Number(scan.meta["总时长"])) : null;
+    state.notes = [];
+    state.busy = new Set();
+    state.notes2 = {};
+    state.open = new Set();
+    state.pick = new Set();
+    state.clips = {};
+    state.abort = null;
+    tabWork.disabled = false;
+    tabWork.textContent = name;
+    syncTabs();
+
+    if (state.wfList.length) {
+      try {
+        const saved = localStorage.getItem(LS.wf) || "";
+        if (saved && state.wfList.some((w) => w.path === saved)) state.wf = saved;
+      } catch (_) {}
+    }
+    if (state.wf) {
+      try {
+        state.offGroups = await resolveOffGroups(state.wf);
+        await loadWfFields();
+      } catch (_) { /* 生成时会再报，不拦看段地图 */ }
+    }
+
+    render();
+
+    try {
+      const l = await FS.listDir(state.token, workRel(name, DATA.REFS_DIR));
+      state.refs = l.files
+        .filter((f) => /\.(png|jpe?g|webp)$/i.test(f.name))
+        .map((f) => ({ name: f.name, path: workRel(name, `${DATA.REFS_DIR}/${f.name}`) }));
+    } catch (_) { /* 没目录＝没参考图 */ }
+
+    if (scan.meta["字幕"]) {
+      try {
+        const { text } = await FS.readText(state.token, workRel(name, scan.meta["字幕"]));
+        state.subs = MAP.parseSubtitles(text);
+        state.subName = scan.meta["字幕"];
+      } catch (_) { toast(`字幕 ${scan.meta["字幕"]} 读不到，重新导入。`, true); }
+    }
+    if (scan.meta["音频"]) {
+      // 后台解码整轨（decodeAudioData 不需要手势）：波形与按段懒切都靠它
+      state.waveBusy = true;
+      render();
+      ensureBuffer().then(() => {
+        if (state.buffer && state.T == null) state.T = MAP.roundSec(state.buffer.duration);
+        render();
+      }).catch((e) => { state.waveBusy = false; toast(errText(e), true); render(); });
+    }
+    render();
+  }
+
+  function syncTabs() {
+    for (const b of tabsEl.querySelectorAll("button")) b.classList.toggle("is-active", b.dataset.view === state.view);
+  }
+  tabsEl.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b || b.disabled) return;
+    if (b.dataset.view === "work" && !state.cur) return;
+    if (b.dataset.view === "works" && state.dirty && !window.confirm("有未保存的改动，离开会丢弃，继续？")) return;
+    state.view = b.dataset.view;
+    syncTabs();
+    render();
+  });
+  refreshBtn.addEventListener("click", () => {
+    if (state.view === "work" && state.cur) {
+      if (state.dirty && !window.confirm("有未保存的改动，刷新会丢弃，继续？")) return;
+      openWork(state.cur.name).catch((e) => toast(errText(e), true));
+    } else {
+      loadProjects().then(refreshWorks).catch((e) => toast(errText(e), true));
+    }
+  });
+
+  function markDirty() { state.dirty = true; }
+  function currentSegs() { return (state.cur && state.cur.segs) || []; }
+
+  /* ================= 渲染入口 ================= */
+  function render() {
+    if (state.view === "work" && state.cur) renderWork();
+    else renderWorks();
+  }
+
+  function renderWork() {
+    body.replaceChildren();
+    const cur = state.cur;
+
+    const top = el("div", "row");
+    top.appendChild(btn("btn-ghost btn-mini", "← 作品列表", () => {
+      if (state.dirty && !window.confirm("有未保存的改动，离开会丢弃，继续？")) return;
+      state.view = "works";
+      syncTabs();
+      render();
+    }));
+    top.appendChild(el("h2", "grow", cur.name));
+    top.appendChild(el("span", "badge", cur.meta["分支"] || "未选分支"));
+    if (state.T != null) top.appendChild(el("span", "badge", "T " + MAP.fmtSec(state.T) + "s"));
+    top.appendChild(el("span", "badge", "ComfyUI 出片"));
+    top.appendChild(btn("btn-danger btn-mini", "删除作品", async () => {
+      if (!window.confirm(`删除整个「${cur.name}」目录（含音频/字幕/成片）？不可恢复。`)) return;
+      try {
+        await FS.removeTree(state.token, `${DATA.MOTION_DIR}/${cur.name}`);
+        state.view = "works";
+        state.cur = null;
+        tabWork.disabled = true;
+        tabWork.textContent = "切段与出片";
+        syncTabs();
+        await refreshWorks();
+      } catch (e) { toast("删除失败：" + errText(e), true); }
+    }, `删除 ${DATA.MOTION_DIR}/<作品名>/ 整个目录`));
+    body.appendChild(top);
+
+    body.appendChild(renderSourceBlock());
+    if (currentSegs().length) {
+      body.appendChild(renderCutBlock());
+      body.appendChild(renderTimelineBlock());
+      body.appendChild(renderGenBlock());
+      for (const seg of currentSegs()) body.appendChild(renderSegCard(seg));
+    }
+  }
+
+  /* ---- 素材区：音频 / 字幕 / T / 切段 ---- */
+  function renderSourceBlock() {
+    const box = el("div", "block");
+    box.appendChild(el("h3", null, "原素材与切段"));
+    const fields = el("div", "fields");
+
+    const af = el("div", "field");
+    af.appendChild(el("label", null, `音轨（存 ${DATA.AUDIO_DIR}/）`));
+    const aRow = el("div", "row");
+    aRow.appendChild(el("span", null, state.cur.meta["音频"] || "未导入"));
+    aRow.appendChild(filePick("导入音轨", "audio/*", async (file) => {
+      const name = safeName(file.name);
+      await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.AUDIO_DIR}/${name}`), file, file.type || "audio/mpeg");
+      state.cur.meta["音频"] = name;
+      state.buffer = null;
+      state.wave = null;
+      state.waveBusy = true;
+      markDirty();
+      render();
+      await ensureBuffer(file);
+      if (state.buffer) state.T = MAP.roundSec(state.buffer.duration);
+      render();
+      if (state.T != null) toast(`音轨已导入，时长 ${MAP.fmtSec(state.T)} 秒（以播放器里这条轨为准，T 可手改）`);
+    }));
+    af.appendChild(aRow);
+    fields.appendChild(af);
+
+    const sf = el("div", "field");
+    sf.appendChild(el("label", null, "字幕 SRT/VTT（可无 → 按秒均分）"));
+    const sRow = el("div", "row");
+    sRow.appendChild(el("span", null, state.subName ? `${state.subName} · ${state.subs.length} 条` : "无字幕"));
+    sRow.appendChild(filePick("导入字幕", ".srt,.vtt,text/plain", async (file) => {
+      const name = safeName(file.name);
+      const text = await file.text();
+      await FS.writeText(state.token, workRel(state.cur.name, name), text);
+      state.subName = name;
+      state.cur.meta["字幕"] = name;
+      state.subs = MAP.parseSubtitles(text);
+      markDirty();
+      toast(`字幕解析出 ${state.subs.length} 条` + (state.subs.length ? "" : "（一条没认出来，检查格式）"));
+      render();
+    }));
+    if (state.subName) {
+      sRow.appendChild(btn("btn-ghost btn-mini", "清除", async () => {
+        try { await FS.removeFile(state.token, workRel(state.cur.name, state.cur.meta["字幕"])); } catch (_) { /* 文件本来不在 */ }
+        state.subs = [];
+        state.subName = "";
+        delete state.cur.meta["字幕"];
+        markDirty();
+        render();
+      }));
+    }
+    sf.appendChild(sRow);
+    fields.appendChild(sf);
+
+    const tf = el("div", "field");
+    tf.appendChild(el("label", null, "总时长 T（秒，一位小数）"));
+    const tInput = document.createElement("input");
+    tInput.type = "text";
+    tInput.inputMode = "decimal";
+    tInput.value = state.T != null ? String(state.T) : "";
+    tInput.style.width = "96px";
+    tInput.addEventListener("change", () => {
+      const v = Number(tInput.value.trim());
+      if (!Number.isFinite(v) || v <= 0) {
+        toast("T 得是正数秒（一位小数），不用字幕最后一条冒充", true);
+        tInput.value = state.T != null ? String(state.T) : "";
+        return;
+      }
+      state.T = MAP.roundSec(v);
+      markDirty();
+      render();
+    });
+    tf.appendChild(tInput);
+    fields.appendChild(tf);
+
+    box.appendChild(fields);
+    if (state.buffer && state.T) box.appendChild(renderWave());
+    if (state.waveBusy) {
+      const p = el("p", "hint");
+      p.appendChild(el("span", "spin"));
+      p.appendChild(document.createTextNode("解码音频、算波形…（大轨要几秒）"));
+      box.appendChild(p);
+    }
+
+    const cutRow = el("div", "row");
+    cutRow.appendChild(btn("btn-primary", state.subs.length ? "按字幕气口切段" : "按秒均分切段（无字幕）", () => {
+      if (state.T == null) { toast("先导入音轨，或手动填总时长 T", true); return; }
+      const r = MAP.planSegments({ subs: state.subs, T: state.T, branch: branchIdFromCn(state.cur.meta["分支"]) });
+      if (!r.ok) { toast(r.question, true); return; }
+      const oldByKey = {};
+      const oldById = {};
+      for (const s of currentSegs()) { oldByKey[`${s.from}-${s.to}`] = s; oldById[s.id] = s; }
+      for (const s of r.segments) {
+        const keep = oldByKey[`${s.from}-${s.to}`] || null;
+        const byId = oldById[s.id];
+        if (keep) {
+          s.prompt = keep.prompt; s.contrast = keep.contrast; s.title = keep.title;
+          s.words = (keep.words && !s.noLyrics) ? keep.words : s.lines.join(" ");
+        } else if (byId && s.noLyrics === byId.noLyrics) {
+          // 同序号同无词属性：留旧正文，重切一次不丢一遍词
+          s.prompt = byId.prompt; s.contrast = byId.contrast; s.title = byId.title; s.words = s.lines.join(" ");
+        } else {
+          s.words = s.lines.join(" ");
+          s.title = s.noLyrics ? (s.kind === "prelude" ? r.preludeName : s.kind === "tail" ? r.tailName : "间奏") : `第 ${s.index} 段`;
+          s.prompt = ""; s.contrast = "";
+        }
+      }
+      state.cur.segs = r.segments;
+      state.notes = r.notes;
+      state.pick = new Set(r.segments.map((s) => s.id));
+      state.open = new Set();
+      markDirty();
+      render();
+    }));
+    if (currentSegs().length) {
+      cutRow.appendChild(btn("btn-ghost", "保存作品与段.md", () => saveAll().catch((e) => toast(errText(e), true))));
+    }
+    box.appendChild(cutRow);
+
+    for (const n of state.notes) box.appendChild(el("p", /^⚠/.test(n) ? "warn" : "hint", n));
+    if (state.dirty) box.appendChild(el("p", "warn", "● 有未保存改动（点「保存作品与段.md」落盘）"));
+    return box;
+  }
+
+  async function ensureBuffer(file) {
+    if (state.buffer) return state.buffer;
+    if (!file && state.cur.meta["音频"]) {
+      file = await FS.readBlob(state.token, workRel(state.cur.name, `${DATA.AUDIO_DIR}/${state.cur.meta["音频"]}`));
+    }
+    if (!file) throw new Error("没有音轨可解码");
+    state.buffer = await AUD.decodeBlob(file);
+    state.waveBusy = false;
+    const ch = state.buffer.getChannelData(0);
+    const BUCKETS = 72;
+    const step = Math.floor(ch.length / BUCKETS) || 1;
+    const peaks = [];
+    for (let i = 0; i < BUCKETS; i += 1) {
+      let peak = 0;
+      for (let j = i * step; j < Math.min(i * step + step, ch.length); j += 1) peak = Math.max(peak, Math.abs(ch[j]));
+      peaks.push(peak);
+    }
+    state.wave = peaks;
+    return state.buffer;
+  }
+
+  function renderWave() {
+    const wrap = el("div");
+    if (!state.wave) return wrap;
+    const w = el("div", "wave");
+    const cv = document.createElement("canvas");
+    const W = 720; const H = 76;
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext("2d");
+    const bw = W / state.wave.length;
+    for (let i = 0; i < state.wave.length; i += 1) {
+      const h = Math.max(2, state.wave[i] * (H - 8));
+      ctx.fillStyle = "#555";
+      ctx.fillRect(Math.round(i * bw + 1), Math.round((H - h) / 2), Math.max(2, Math.round(bw - 2)), Math.round(h));
+    }
+    // 切点竖线叠在波形上（只读；数值改动在下方表格）
+    ctx.strokeStyle = "rgba(33,113,204,0.9)";
+    ctx.lineWidth = 2;
+    let acc = 0;
+    for (const s of currentSegs()) {
+      acc += MAP.toDeci(MAP.roundSec(s.to - s.from));
+      const x = Math.round((acc / 10 / state.T) * W);
+      if (x < W) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    }
+    w.appendChild(cv);
+    wrap.appendChild(w);
+    wrap.appendChild(el("div", "wave-legend", "蓝线＝切点。对不上气口就在下表改数值。"));
+    return wrap;
+  }
+
+  /* ---- 切段表：改「起」＝挪上一段的刀口，全表始终无缝无洞 ---- */
+  function renderCutBlock() {
+    const box = el("div", "block");
+    box.appendChild(el("h3", null, "切段表"));
+    box.appendChild(el("p", "hint", `每段 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒。改「起」＝把上一段末尾的刀口挪到这，改「止」＝下一段起点跟着走，永远无缝。红＝越界。`));
+
+    const table = el("table", "cut-table");
+    const thead = el("thead");
+    const hr = el("tr");
+    for (const h of ["段", "起（秒）", "止（秒）", "时长", "本段词"]) hr.appendChild(el("th", null, h));
+    thead.appendChild(hr);
+    table.appendChild(thead);
+    const tbody = el("tbody");
+    const segs = currentSegs();
+    segs.forEach((seg, i) => {
+      const tr = el("tr");
+      const dur = MAP.roundSec(seg.to - seg.from);
+      if (dur < MAP.SEG_MIN - 1e-9 || dur > MAP.SEG_MAX + 1e-9) tr.classList.add("bad");
+      const idTd = el("td");
+      idTd.appendChild(el("span", "seg-id", seg.id));
+      if (seg.noLyrics) {
+        idTd.appendChild(document.createTextNode(" "));
+        idTd.appendChild(el("span", "badge kind-" + seg.kind, seg.kind === "silent" ? "间奏" : ""));
+      }
+      tr.appendChild(idTd);
+
+      const mk = (val, isTo) => {
+        const td = el("td");
+        const input = document.createElement("input");
+        input.value = String(MAP.fmtSec(val));
+        input.addEventListener("change", () => {
+          const v = Number(input.value.trim());
+          if (!Number.isFinite(v) || v < 0) { toast("切点得是非负秒数", true); input.value = String(MAP.fmtSec(val)); return; }
+          applyCutEdit(i, isTo, MAP.roundSec(v));
+        });
+        td.appendChild(input);
+        return td;
+      };
+      tr.appendChild(mk(seg.from, false));
+      tr.appendChild(mk(seg.to, true));
+      tr.appendChild(el("td", "dur", MAP.fmtSec(dur) + "s"));
+
+      const wTd = el("td");
+      const wInput = document.createElement("input");
+      wInput.className = "wide";
+      wInput.value = seg.words || seg.lines.join(" ");
+      wInput.addEventListener("input", () => { seg.words = wInput.value; markDirty(); });
+      wTd.appendChild(wInput);
+      tr.appendChild(wTd);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+
+    const sum = sumDeci();
+    const tD = state.T != null ? MAP.toDeci(state.T) : null;
+    const line = el("p", "cut-sum" + (tD != null && sum !== tD ? " bad" : ""));
+    line.textContent = `Σ段时长 ${MAP.fmtSec(sum / 10)} s`
+      + (tD != null ? ` · T ${MAP.fmtSec(tD / 10)} s · ${sum === tD ? "✓ 对得上" : "✗ 对不上——末段止点要贴到 T"}` : " · T 未填");
+    box.appendChild(line);
+    return box;
+  }
+  function sumDeci() {
+    return currentSegs().reduce((acc, s) => acc + MAP.toDeci(MAP.roundSec(s.to - s.from)), 0);
+  }
+  function applyCutEdit(i, isTo, v) {
+    const segs = currentSegs();
+    if (i === 0 && !isTo) {
+      if (v !== 0) toast("第一段起点必须是 0", true);
+      render();
+      return;
+    }
+    const pairs = segs.map((s) => [s.from, s.to]);
+    if (isTo) {
+      pairs[i][1] = v;
+      if (i < pairs.length - 1) pairs[i + 1][0] = v;
+      else state.T = v;
+    } else {
+      pairs[i][0] = v;
+      pairs[i - 1][1] = v;
+    }
+    const bad = pairs.find(([a, b]) => MAP.toDeci(b) <= MAP.toDeci(a));
+    if (bad) { toast(`「${MAP.fmtSec(bad[0])}-${MAP.fmtSec(bad[1])}」止点没大于起点，改动没落`, true); render(); return; }
+    const TT = state.T != null ? state.T : pairs[pairs.length - 1][1];
+    const r = MAP.parseLiangmv(MAP.serializeLiangmv(pairs, TT));
+    for (const e of r.errors) if (!/时长.*不在/.test(e)) toast("时间线规则：" + e, true);
+    const rebuilt = MAP.segmentsFromPairs(pairs, state.subs, TT);
+    rebuilt.forEach((s, k) => {
+      const old = segs[k];
+      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; }
+    });
+    state.cur.segs = rebuilt;
+    markDirty();
+    render();
+  }
+
+  /* ---- liangmv 串 ---- */
+  function renderTimelineBlock() {
+    const box = el("div", "block");
+    box.appendChild(el("h3", null, `时间线 ${MAP.LIANGMV_HEAD}（贴给 ComfyUI 切音频节点）`));
+    const str = MAP.serializeLiangmv(currentSegs(), state.T);
+    box.appendChild(el("pre", "liangmv", str));
+    const row = el("div", "row");
+    row.appendChild(btn("btn-ghost btn-mini", "复制时间线", async () => {
+      if (await copyText(str)) toast("已复制"); else toast("复制失败，请手动选中复制", true);
+    }));
+    const ta = document.createElement("textarea");
+    ta.rows = 2;
+    ta.placeholder = "在外部手改过时间线？粘回这里回填";
+    ta.className = "grow";
+    row.appendChild(ta);
+    row.appendChild(btn("btn-ghost btn-mini", "回填切段", () => {
+      const r = MAP.parseLiangmv(ta.value);
+      if (r.errors.length) { toast("时间线不合法：" + r.errors.join("；"), true); return; }
+      if (state.T != null && Math.abs(r.T - state.T) > 0.05 && !window.confirm(`时间线末点 ${MAP.fmtSec(r.T)}s ≠ T ${MAP.fmtSec(state.T)}s，以时间线为准？`)) return;
+      state.T = r.T;
+      const segs = currentSegs();
+      state.cur.segs = MAP.segmentsFromPairs(r.pairs, state.subs, r.T).map((s, k) => {
+        const old = segs[k];
+        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; }
+        return s;
+      });
+      markDirty();
+      render();
+    }));
+    box.appendChild(row);
+    return box;
+  }
+
+  async function saveAll() {
+    const cur = state.cur;
+    cur.meta["总时长"] = state.T != null ? MAP.fmtSec(state.T) : "";
+    await FS.writeText(state.token, workRel(cur.name, DATA.WORK_FILE), DATA.serializeWorkMeta(cur.meta));
+    await FS.writeText(state.token, workRel(cur.name, DATA.SEG_FILE), DATA.serializeSegFile(currentSegs(), RENDER));
+    state.dirty = false;
+    const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, cur.name);
+    state.cur = { name: cur.name, ...scan };
+    toast("已保存 作品.md + 段.md");
+    render();
+  }
+
+  /* ---- 出片设置 ---- */
+  function renderGenBlock() {
+    const box = el("div", "block");
+    box.appendChild(el("h3", null, "出片设置"));
+
+    const lock = el("div", "backend-lock");
+    const p = el("p");
+    p.appendChild(el("b", null, "只走 ComfyUI。"));
+    p.appendChild(document.createTextNode(
+      "对口型要把本段音频切片喂进工作流的音频槽（LoadAudio / DT_MediaLoader）；"
+      + "视频 API 后端没有音频入参，走 API 只会出「画面在动、嘴不对」的片子。"
+      + "提交前 motion 会先验工作流有没有音频槽，没有就拦下报错，不假装在对口型。"));
+    lock.appendChild(p);
+    box.appendChild(lock);
+
+    const fields = el("div", "fields");
+    const wfF = el("div", "field");
+    wfF.appendChild(el("label", null, "视频工作流（画布 ComfyUI 设置里勾选过的）"));
+    const wfSel = document.createElement("select");
+    const ph = el("option", null, state.wfList.length ? "（选工作流）" : "（画布里没勾选任何出视频的工作流）");
+    ph.value = "";
+    wfSel.appendChild(ph);
+    for (const w of state.wfList) {
+      const o = el("option", null, w.name);
+      o.value = w.path;
+      if (w.path === state.wf) o.selected = true;
+      wfSel.appendChild(o);
+    }
+    wfSel.addEventListener("change", async () => {
+      state.wf = wfSel.value;
+      try { localStorage.setItem(LS.wf, state.wf); } catch (_) {}
+      try {
+        state.offGroups = state.wf ? await resolveOffGroups(state.wf) : [];
+      } catch (e) { toast(errText(e), true); state.offGroups = []; }
+      await loadWfFields();
+      render();
+    });
+    wfF.appendChild(wfSel);
+    fields.appendChild(wfF);
+
+    const skF = el("div", "field");
+    skF.appendChild(el("label", null, "提示词骨架（可选，配合「骨架出词」）"));
+    const skSel = document.createElement("select");
+    skSel.appendChild(el("option", null, "（不用骨架，素材包自己出词）"));
+    for (const t of (GEN ? GEN.templates() : [])) {
+      const o = el("option", null, t.name + (t.builtin ? "" : "（自定义）"));
+      o.value = t.id;
+      if (t.id === state.skeletonId) o.selected = true;
+      skSel.appendChild(o);
+    }
+    skSel.addEventListener("change", () => {
+      state.skeletonId = skSel.value;
+      try { localStorage.setItem(LS.skeleton, skSel.value); } catch (_) {}
+    });
+    skF.appendChild(skSel);
+    fields.appendChild(skF);
+    box.appendChild(fields);
+
+    const row = el("div", "row");
+    row.appendChild(btn("btn-primary", state.abort ? "停止生成" : "生成已勾段（串行）", () => {
+      if (state.abort) { state.abort.abort(); toast("正在停止…"); return; }
+      batchGen().catch((e) => { if (e && e.name !== "AbortError") toast(errText(e), true); });
+    }));
+    const checkRow = el("div", "row");
+    checkRow.appendChild(btn("btn-ghost btn-mini", "全勾", () => { state.pick = new Set(currentSegs().map((s) => s.id)); render(); }));
+    checkRow.appendChild(btn("btn-ghost btn-mini", "全不勾", () => { state.pick = new Set(); render(); }));
+    checkRow.appendChild(el("span", "hint", "已勾 " + state.pick.size + "/" + currentSegs().length + " 段；一段一段跑，单段失败不拦后面的。"));
+    box.appendChild(row);
+    box.appendChild(checkRow);
+
+    if (state.groups.length) {
+      const grow = el("div", "row");
+      grow.appendChild(el("span", "hint", "工作流分组（灰＝关掉，不进提交）："));
+      for (const g of state.groups) {
+        const on = !state.offGroups.includes(g);
+        grow.appendChild(btn("chip" + (on ? " is-on" : ""), g, async () => {
+          state.offGroups = on ? [...state.offGroups, g] : state.offGroups.filter((x) => x !== g);
+          persistOff();
+          await loadWfFields();
+          render();
+        }));
+      }
+      box.appendChild(grow);
+    }
+    if (state.wfFields.length) {
+      const det = el("details");
+      det.appendChild(el("summary", null, `工作流参数覆写（${state.wfFields.length} 项）`));
+      const grid = el("div", "fields");
+      for (const f of state.wfFields) {
+        const one = el("div", "field");
+        one.appendChild(el("label", null, `${f.label || f.key}`));
+        const i2 = document.createElement("input");
+        i2.value = String((state.wfEdits[f.nodeId] || {})[f.key] ?? f.value ?? "");
+        i2.addEventListener("change", () => {
+          state.wfEdits[f.nodeId] = { ...(state.wfEdits[f.nodeId] || {}), [f.key]: f.kind === "number" || f.kind === "range" ? Number(i2.value) : i2.value };
+          persistEdits();
+        });
+        one.appendChild(i2);
+        grid.appendChild(one);
+      }
+      det.appendChild(grid);
+      box.appendChild(det);
+    }
+
+    const refBox = el("div", "row");
+    refBox.appendChild(el("span", "hint", `角色参考图（${state.refs.length}，出片时喂图片槽）：`));
+    refBox.appendChild(filePick("导入参考图", "image/*", async (files) => {
+      for (const f of files) {
+        await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.REFS_DIR}/${safeName(f.name)}`), f, f.type || "image/png");
+      }
+      const l = await FS.listDir(state.token, workRel(state.cur.name, DATA.REFS_DIR));
+      state.refs = l.files
+        .filter((x) => /\.(png|jpe?g|webp)$/i.test(x.name))
+        .map((x) => ({ name: x.name, path: workRel(state.cur.name, `${DATA.REFS_DIR}/${x.name}`) }));
+      toast(`已导入 ${files.length} 张到 ${DATA.REFS_DIR}/`);
+      render();
+    }, true));
+    for (const r of state.refs) {
+      const chip = el("span", "badge ref-chip", r.name);
+      const x = el("button", "ref-x", "×");
+      x.type = "button";
+      x.addEventListener("click", async () => {
+        try { await FS.removeFile(state.token, r.path); } catch (_) { /* 已被手删 */ }
+        state.refs = state.refs.filter((v) => v.path !== r.path);
+        render();
+      });
+      chip.appendChild(x);
+      refBox.appendChild(chip);
+    }
+    box.appendChild(refBox);
+    return box;
+  }
+
+  function persistOff() {
+    try {
+      const store = JSON.parse(localStorage.getItem(LS.off) || "{}");
+      store[state.wf] = state.offGroups;
+      localStorage.setItem(LS.off, JSON.stringify(store));
+    } catch (_) { /* 存不上不拦生成 */ }
+  }
+  function persistEdits() {
+    try {
+      const store = JSON.parse(localStorage.getItem(LS.params) || "{}");
+      store[state.wf] = state.wfEdits;
+      localStorage.setItem(LS.params, JSON.stringify(store));
+    } catch (_) {}
+  }
+  // 带分组工作流必须先按文件旁路态播种再存，否则空 offGroups convert ≠ 文件原样（docs/story.md 的坑）
+  async function resolveOffGroups(path) {
+    if (!path) return [];
+    let store = {};
+    try { store = JSON.parse(localStorage.getItem(LS.off) || "{}"); } catch (_) {}
+    if (!Array.isArray(store[path])) {
+      let seed = [];
+      try { seed = (await IMG.comfyWorkflowGroups(path)).seed; }
+      catch (e) { throw new Error(`读取工作流分组失败，无法安全生成：${e.message || e}`); }
+      store[path] = seed;
+      try { localStorage.setItem(LS.off, JSON.stringify(store)); } catch (_) {}
+    }
+    return store[path];
+  }
+  async function loadWfFields() {
+    if (!state.wf || !IMG) { state.wfFields = []; state.groups = []; return; }
+    try {
+      const [fsList, gm] = await Promise.all([IMG.comfyWorkflowFields(state.wf, state.offGroups), IMG.comfyWorkflowGroups(state.wf)]);
+      state.wfFields = fsList.slice(0, 30);
+      state.groups = gm.groups;
+      let store = {};
+      try { store = JSON.parse(localStorage.getItem(LS.params) || "{}"); } catch (_) {}
+      state.wfEdits = store[state.wf] && typeof store[state.wf] === "object" ? store[state.wf] : {};
+    } catch (e) {
+      state.wfFields = [];
+      state.groups = [];
+      toast("读工作流参数失败：" + errText(e), true);
+    }
+  }
+
+  /* ---- 段卡 ---- */
+  function renderSegCard(seg) {
+    const cur = state.cur;
+    const st = DATA.deriveSegState(seg, cur);
+    const card = el("div", "seg-card");
+    const head = el("div", "seg-head");
+    head.appendChild(el("span", "badge st-" + st, st));
+    head.appendChild(el("span", "seg-id", seg.id));
+    const t = el("span", "seg-title");
+    t.appendChild(document.createTextNode(seg.title || `第 ${seg.index || 1} 段`));
+    if (seg.noLyrics) {
+      t.appendChild(document.createTextNode(" "));
+      t.appendChild(el("span", "badge kind-" + seg.kind, seg.kind === "silent" ? "间奏，不对嘴" : "无词，不对嘴"));
+    }
+    head.appendChild(t);
+    head.appendChild(el("span", "seg-time", `${MAP.fmtSec(seg.from)}–${MAP.fmtSec(seg.to)}s · ${MAP.fmtSec(MAP.roundSec(seg.to - seg.from))}s`));
+    const check = el("input");
+    check.type = "checkbox";
+    check.checked = state.pick.has(seg.id);
+    check.title = "勾上＝批量生成候选";
+    check.addEventListener("click", (e) => e.stopPropagation());
+    check.addEventListener("change", () => { if (check.checked) state.pick.add(seg.id); else state.pick.delete(seg.id); });
+    head.appendChild(check);
+    const caret = icon("s-icon-caret");
+    if (state.open.has(seg.id)) caret.classList.add("is-open");
+    head.appendChild(caret);
+    head.addEventListener("click", () => {
+      if (state.open.has(seg.id)) state.open.delete(seg.id); else state.open.add(seg.id);
+      render();
+    });
+    card.appendChild(head);
+
+    const note = state.notes2[seg.id];
+    if (note) card.appendChild(el("p", "gen-note " + note.cls, note.text));
+    if (!state.open.has(seg.id)) return card;
+
+    const b = el("div", "seg-body");
+
+    // 左列：编辑
+    const left = el("div");
+    const pw = el("div", "field");
+    pw.appendChild(el("label", null, "提示词正文（六段式英文。复制素材包去出词，或直接粘/改）"));
+    const ta = document.createElement("textarea");
+    ta.rows = 10;
+    ta.value = seg.prompt || "";
+    ta.addEventListener("input", () => { seg.prompt = ta.value; markDirty(); });
+    pw.appendChild(ta);
+    left.appendChild(pw);
+    const cw = el("div", "field");
+    cw.appendChild(el("label", null, "中文对照（可选）"));
+    const ta2 = document.createElement("textarea");
+    ta2.rows = 4;
+    ta2.value = seg.contrast || "";
+    ta2.addEventListener("input", () => { seg.contrast = ta2.value; markDirty(); });
+    cw.appendChild(ta2);
+    left.appendChild(cw);
+    const arow = el("div", "row");
+    arow.appendChild(btn("btn-ghost btn-mini", "复制本段素材包", async () => {
+      const pack = DATA.buildSegmentPack({
+        meta: { ...cur.meta, 总时长: state.T != null ? MAP.fmtSec(state.T) : "" },
+        seg,
+        segments: currentSegs(),
+        subs: state.subs,
+        skeletonText: state.skeletonId && GEN ? (GEN.templateById(state.skeletonId) || {}).content || "" : "",
+        refImages: state.refs,
+        map: MAP,
+      });
+      if (await copyText(pack)) toast("素材包已复制（含相对时间线与本段词）");
+      else toast("复制失败，请手动选中文本复制", true);
+    }));
+    arow.appendChild(btn("btn-ghost btn-mini", "切本段WAV", async () => {
+      try {
+        await ensureBuffer();
+        const wav = await AUD.sliceToWavBlob(state.buffer, seg.from, seg.to);
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(wav);
+        a.download = AUD.sliceFileName(seg.id, seg.from, seg.to);
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+      } catch (e) { toast(errText(e), true); }
+    }, "校验切片起头是否踩在词上（生成时走同一段逻辑）"));
+    arow.appendChild(btn("btn-ghost btn-mini", "骨架出词", (ev) => {
+      genPromptBySkeleton(seg, ev.currentTarget.parentElement).catch((e) => {
+        if (e && e.name !== "AbortError") note2(seg, "bad", errText(e));
+      });
+    }, "选骨架后走文本 API 生成本段提示词"));
+    left.appendChild(arow);
+    b.appendChild(left);
+
+    // 右列：出片与取舍
+    const right = el("div", "seg-side");
+    const g = el("div");
+    const genB = btn("btn-primary", state.busy.has(seg.id) ? "生成中…" : "出这一段", () => {
+      if (state.busy.has(seg.id)) return;
+      const ctrl = new AbortController();
+      state.segCtrl = ctrl;
+      generateSeg(seg, ctrl.signal)
+        .catch((e) => {
+          if (e && e.name === "AbortError") note2(seg, "", "已停止");
+          else note2(seg, "bad", "失败：" + errText(e));
+        })
+        .finally(() => { state.busy.delete(seg.id); state.segCtrl = null; render(); });
+    });
+    if (st === "缺提示词") { genB.disabled = true; genB.title = "先把提示词正文填上"; }
+    if (!cur.meta["音频"]) { genB.disabled = true; genB.title = "先导音轨"; }
+    if (!cur.meta["分支"]) { genB.disabled = true; genB.title = "先选分支（决定无词段命名与切段口径）"; }
+    g.appendChild(genB);
+    if (state.busy.has(seg.id) && genB.title) {
+      const stopB = btn("btn-ghost btn-mini", "停止本段", () => state.segCtrl && state.segCtrl.abort());
+      g.appendChild(stopB);
+    }
+    const pro = el("div", "progress");
+    const pfill = el("i");
+    pfill.dataset.seg = seg.id;
+    pro.appendChild(pfill);
+    g.appendChild(pro);
+    right.appendChild(g);
+
+    const vinfo = (cur.videos && cur.videos[seg.id]) || { file: "", versions: [] };
+    if (vinfo.file) {
+      const vw = el("div");
+      const vd = document.createElement("video");
+      vd.controls = true;
+      vw.appendChild(vd);
+      attachClip(seg, vinfo.file, vd);
+      const vr = el("div", "ver-row");
+      vr.appendChild(el("span", null, vinfo.pinned ? `已钉 ${vinfo.file}` : `最新 ${vinfo.file}（未钉版）`));
+      if (vinfo.versions.length > 1) {
+        const sel = document.createElement("select");
+        for (const v of [...vinfo.versions].reverse()) {
+          const o = el("option", null, v.name);
+          o.value = v.name;
+          if (v.name === vinfo.file) o.selected = true;
+          sel.appendChild(o);
+        }
+        sel.addEventListener("change", () => pinAdopted(seg.id, sel.value));
+        vr.appendChild(sel);
+      }
+      if (!vinfo.pinned) vr.appendChild(btn("btn-ghost btn-mini", "钉定当前版", () => pinAdopted(seg.id, vinfo.file)));
+      vr.appendChild(el("hint", `共 ${vinfo.versions.length} 版`));
+      vw.appendChild(vr);
+      right.appendChild(vw);
+    } else {
+      right.appendChild(el("p", "gen-note", "还没出过片。出完自动进 videos/。"));
+    }
+    b.appendChild(right);
+    card.appendChild(b);
+    return card;
+  }
+
+  async function attachClip(seg, file, vd) {
+    const hit = state.clips[seg.id];
+    if (hit && hit.file === file && hit.url) { vd.src = hit.url; return; }
+    if (hit && hit.url) URL.revokeObjectURL(hit.url);
+    try {
+      const blob = await FS.readBlob(state.token, workRel(state.cur.name, `${DATA.VIDEOS_DIR}/${file}`));
+      const url = URL.createObjectURL(blob);
+      state.clips[seg.id] = { file, url };
+      vd.src = url;
+    } catch (e) {
+      vd.replaceWith(el("p", "gen-note bad", "预览读不到：" + errText(e)));
+    }
+  }
+  function note2(seg, cls, text) {
+    state.notes2[seg.id] = { cls, text };
+    for (const card of body.querySelectorAll(".seg-card")) {
+      if (!card.textContent.includes(seg.id)) continue;
+      let p = card.querySelector(".gen-note");
+      if (!p) { p = el("p"); card.insertBefore(p, card.querySelector(".seg-body") || null); }
+      p.className = "gen-note " + cls;
+      p.textContent = text;
+      return;
+    }
+  }
+  function setProgress(segId, pct) {
+    const bar = body.querySelector(`.progress i[data-seg="${CSS.escape(segId)}"]`);
+    if (bar) bar.style.width = Math.min(99, Math.max(0, Math.round(pct))) + "%";
+  }
+  async function pinAdopted(segId, file) {
+    const map = { ...(state.cur.adopted || {}), [segId]: file };
+    await FS.writeText(state.token, workRel(state.cur.name, DATA.ADOPT_FILE), DATA.serializeAdopted(map));
+    state.cur.adopted = map;
+    const v = state.cur.videos[segId];
+    if (v) { v.file = file; v.pinned = !!v.versions.find((x) => x.name === file); }
+    toast(`已钉定 ${segId} 用 ${file}（写 采用.md）`);
+    render();
+  }
+
+  /* ---- 骨架出词（文本 API，可选通道） ---- */
+  async function genPromptBySkeleton(seg, host) {
+    if (!GEN) { toast("story-gen.js 未加载（文本 API 骨架通道不可用）", true); return; }
+    const tpl = state.skeletonId ? GEN.templateById(state.skeletonId) : null;
+    const pack = DATA.buildSegmentPack({
+      meta: { ...state.cur.meta, 总时长: state.T != null ? MAP.fmtSec(state.T) : "" },
+      seg,
+      segments: currentSegs(),
+      subs: state.subs,
+      skeletonText: tpl ? tpl.content : "",
+      refImages: state.refs,
+      map: MAP,
+    });
+    const ctrl = new AbortController();
+    const stop = btn("btn-ghost btn-mini", "停止出词", () => ctrl.abort());
+    if (host) host.appendChild(stop);
+    note2(seg, "run", "文本 API 出词中…");
+    try {
+      const r = await GEN.generate({
+        system: tpl ? tpl.content : "你是数字人短视频提示词写手。按素材包输出 H3 六段式英文提示词正文（含 Timeline），另附中文对照块；只输出这两块，不要解释。",
+        user: pack,
+        maxTokens: 8192,
+        signal: ctrl.signal,
+      });
+      seg.prompt = String(r.content || "").trim();
+      markDirty();
+      note2(seg, "ok", "出词完成——检查后点「保存作品与段.md」");
+      render();
+    } catch (e) {
+      if (e && e.name === "AbortError") note2(seg, "", "已停止出词");
+      else note2(seg, "bad", "出词失败：" + errText(e));
+    } finally {
+      stop.remove();
+    }
+  }
+
+  /* ---- 出片（ComfyUI + 音频槽预检硬拦） ---- */
+  async function generateSeg(seg, signal) {
+    if (!IMG || !VID) throw new Error("story-img / story-video 未加载，刷新页面");
+    const cfg = IMG.comfyConfig();
+    if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。到画布「设置 · API设置」补全。`);
+    if (!state.wf) throw new Error("先选一个 ComfyUI 视频工作流");
+    if (!state.cur.meta["音频"]) throw new Error("先导入音轨——对口型没原音频就没口型");
+    if (!String(seg.prompt || "").trim()) throw new Error("本段提示词正文为空");
+
+    state.busy.add(seg.id);
+    render();
+    const t0 = Date.now();
+    const tick = setInterval(() => { setProgress(seg.id, ((Date.now() - t0) / 60000) * 100); }, 1000);
+    try {
+      // 预检①：工作流必须有音频槽（story 侧缺槽只 warn；对口型缺槽＝假成功，拦死）
+      const offGroups = await resolveOffGroups(state.wf);
+      const probe = await IMG.comfyReadWorkflow(cfg.base, cfg.key, state.wf, { offGroups });
+      if (!IMG.hasAudioInput(probe)) {
+        throw new Error(`工作流没有音频输入节点（LoadAudio / DT_MediaLoader 的 audios 槽），原音频接不进去。换带音频槽的工作流，或到画布把音频节点接上再存。`);
+      }
+      if (!state.buffer) await ensureBuffer();
+      // 预检②：段止点不能超出音频实际长度（切出空 WAV＝嘴不动）
+      if (state.buffer && seg.to > state.buffer.duration + 0.05) {
+        throw new Error(`本段止点 ${MAP.fmtSec(seg.to)}s 超出音频实际 ${MAP.fmtSec(state.buffer.duration)}s，切出来是空音频。回切段表把止点改对。`);
+      }
+      note2(seg, "run", "切本段音频…");
+      const wav = await AUD.sliceToWavBlob(state.buffer, seg.from, seg.to);
+      const fileName = AUD.sliceFileName(seg.id, seg.from, seg.to);
+
+      const images = [];
+      for (const r of state.refs) {
+        try { images.push(await FS.readBlob(state.token, r.path)); } catch (_) { toast(`参考图 ${r.name} 读不到，本段不带它`, true); }
+      }
+
+      let edits = { ...(state.wfEdits || {}) };
+      const secF = await IMG.comfySecondsField(state.wf, offGroups);
+      if (secF) {
+        // 段时长一位小数直注（别学 story 的 parseInt——截掉 0.5 秒嘴就对不上）
+        edits = { ...edits, [secF.nodeId]: { ...(edits[secF.nodeId] || {}), [secF.key]: MAP.roundSec(seg.to - seg.from) } };
+      }
+
+      note2(seg, "run", "提交 ComfyUI（" + images.length + " 图 + 1 音频切片）…");
+      const result = await VID.generateVideoComfy({
+        prompt: seg.prompt,
+        images,
+        audios: [{ blob: wav, fileName }],
+        workflowPath: state.wf,
+        paramEdits: edits,
+        offGroups,
+        authoritative: state.auth,
+        onWarn: (msg) => toast(msg, true),
+        signal,
+      });
+      note2(seg, "run", "取回成片…");
+      const blob = await VID.resultToBlob(result, signal);
+      // 扩展名跟 ComfyUI 输出真实文件名（result.comfySource.name），拿不到再按 mp4 落
+      const ext = (/\.(mp4|webm|mov|m4v|mkv)$/i.exec(String(result.comfySource?.name || blob.name || "")) || [])[1]?.toLowerCase() || "mp4";
+      const nxt = await DATA.nextSegVideoName(FS, state.token, state.cur.name, seg.id, ext);
+      await FS.writeBinary(state.token, `${nxt.dir}/${nxt.name}`, blob, blob.type || "video/mp4");
+      // resultToBlob 返回裸 Blob，comfySource 挂在 result 上（story 同款口径）；清 ComfyUI 原件失败不伤已落盘成片
+      if (result.comfySource) {
+        try {
+          await fetch("/__comfy_cleanup/", {
+            method: "POST", headers: { "Content-Type": "application/json" }, mode: "same-origin",
+            body: JSON.stringify({ base: result.comfySource.base, files: [result.comfySource] }),
+          });
+        } catch (_) { /* 清理失败不伤已落盘成片 */ }
+      }
+      note2(seg, "ok", `已落盘 ${nxt.name}`);
+      const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, state.cur.name);
+      state.cur.videos = scan.videos;
+      state.cur.adopted = scan.adopted;
+      toast(`${seg.id} 出片完成：${nxt.name}`);
+    } finally {
+      clearInterval(tick);
+      setProgress(seg.id, 0);
+    }
+  }
+
+  async function batchGen() {
+    const targets = currentSegs().filter((s) => state.pick.has(s.id));
+    if (!targets.length) { toast("没勾任何段", true); return; }
+    state.abort = new AbortController();
+    let okN = 0;
+    let badN = 0;
+    for (const seg of targets) {
+      if (state.abort.signal.aborted) break;
+      if (!String(seg.prompt || "").trim()) { note2(seg, "bad", "跳过：提示词为空"); badN += 1; continue; }
+      render();
+      try {
+        await generateSeg(seg, state.abort.signal);
+        okN += 1;
+      } catch (e) {
+        if (e && e.name === "AbortError") break;
+        badN += 1;
+        note2(seg, "bad", "失败：" + errText(e));
+      }
+    }
+    state.abort = null;
+    toast(`批量结束：成功 ${okN}，失败/跳过 ${badN}`, badN > 0);
+    render();
+  }
+
+  /* ================= 启动 ================= */
+  async function boot() {
+    if (!MAP || !DATA || !AUD || !RENDER || !FS) {
+      body.replaceChildren(el("p", "err", "依赖模块没加载全（motion-map/motion-data/motion-audio/story-fs/story-render），刷新试试"));
+      return;
+    }
+    try { state.skeletonId = localStorage.getItem(LS.skeleton) || ""; } catch (_) {}
+
+    // 工作流列表（画布 ComfyUI 配置同域可读；没配则空列表，出片时报「未就绪」中文错误）
+    if (IMG && VID) {
+      try {
+        const cfg = IMG.comfyConfig();
+        if (cfg.ready) state.wfList = await VID.comfyVideoWorkflows(cfg.profile);
+      } catch (_) { /* 列表失败不拦看段地图 */ }
+    }
+
+    await loadProjects();
+    await refreshWorks();
+  }
+
+  window.addEventListener("beforeunload", (e) => {
+    if (state.dirty || state.busy.size) { e.preventDefault(); e.returnValue = ""; }
+  });
+
+  boot().catch((e) => {
+    body.replaceChildren(el("p", "err", "启动失败：" + errText(e)));
+  });
+})();

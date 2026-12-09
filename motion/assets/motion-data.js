@@ -1,0 +1,336 @@
+(() => {
+  "use strict";
+
+  // 数据层（数字人视频 / motion 域）：作品扫描、sidecar 读写、段文件往返、
+  // 段视频版本匹配、素材包文本组装。纯逻辑——fs/render/map 三个对象由调用方注入，
+  // Node 里塞假对象即可测（见 _scratch/motion-data.test.js）。不碰 DOM、不读全局。
+  //
+  // 落盘布局（story 授权根下，与 剧集/ 平级，不占 EP 号）：
+  //   数字人/<作品名>/作品.md   - 键：值 元数据（分支/总时长/音频/字幕/画幅/后端/工作流/时间线）
+  //   数字人/<作品名>/段.md     标准 H3 单元块（parseH3 原样读回）+ 自有 meta 行「- 时间：起-止」「- 本段词：」
+  //   数字人/<作品名>/采用.md   一行一条 `- SEG-001 | 文件:SEG-001-2.mp4`（人肉版本取舍）
+  //   数字人/<作品名>/{audio,refs,videos}/
+  // 段状态一律从文件系统派生（作品.md 有无时间行、段.md 有无正文、videos/ 现扫、采用.md 钉没钉），
+  // 唯一不落盘的「生成中/失败」是内存瞬态——刷新即清，绝不做成假状态。
+
+  const MOTION_DIR = "数字人";
+  const WORK_FILE = "作品.md";
+  const SEG_FILE = "段.md";
+  const ADOPT_FILE = "采用.md";
+  const AUDIO_DIR = "audio";
+  const REFS_DIR = "refs";
+  const VIDEOS_DIR = "videos";
+  const VID_EXT_ALT = "mp4|webm|mov|m4v|mkv";
+  const AUDIO_EXT_ALT = "mp3|wav|m4a|aac|ogg|oga|opus|flac";
+
+  function escapeRegExp(s) {
+    return String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  /* ===== 作品元数据 sidecar（- 键：值，仿 story 角色音色.md 的容错） ===== */
+  const WORK_KEYS = ["分支", "标题", "总时长", "音频", "字幕", "画幅", "后端", "工作流", "时间线"];
+
+  function parseWorkMeta(text) {
+    const meta = {};
+    String(text || "").replace(/\r\n?/g, "\n").split("\n").forEach((line) => {
+      if (!line.startsWith("- ")) return;
+      const m = /^-\s*([一-龥A-Za-z]+)：\s*(.*)$/.exec(line);
+      if (!m) return;
+      if (meta[m[1]] === undefined) meta[m[1]] = m[2].trim();
+    });
+    return meta;
+  }
+
+  function serializeWorkMeta(meta) {
+    const head = [
+      "# 数字人作品",
+      "",
+      "> 由「数字人视频」工作区维护。一行一条 `- 键：值`，直接改本文件刷新即生效。",
+      "> 分支：MV / 讲解 / 脱口秀。总时长＝播放器里这条音轨的秒数（一位小数，别用字幕末条冒充）。",
+      "> 时间线＝可粘贴给 ComfyUI 切音频节点的 liangmv:v1 串（围栏内原样，勿改格式）。",
+      "",
+    ];
+    const lines = [];
+    for (const k of WORK_KEYS) {
+      const v = meta[k];
+      if (v === undefined || v === null || String(v).trim() === "") continue;
+      lines.push(`- ${k}：${String(v).replace(/\s+/g, " ").trim()}`);
+    }
+    return head.concat(lines).join("\n") + "\n";
+  }
+
+  /* ===== 段文件 = 标准 H3 单元块 + 自有 meta 行 =====
+     meta 行必须排在 ### 小节之前才进 unit.meta（story-render serializeH3Unit 注释已写明）。
+     「- 时间：0-11.5」＝本段起-止（一位小数）；「- 本段词：」＝该段歌词/讲词（可空）。 */
+
+  // render.serializeH3Unit 产出的块里插两行自有 meta（在第一个 ### 之前）。
+  function serializeSegBlock(seg, render) {
+    const base = render.serializeH3Unit({
+      id: seg.id, title: seg.title || "", mode: seg.mode || "reference",
+      dur: seg.dur == null ? "" : `${seg.dur} 秒`, // 对齐 story「- 时长：N 秒」写法（一位小数）
+      prompt: seg.prompt || "", contrast: seg.contrast || "",
+    });
+    const lines = base.split("\n");
+    const inject = [];
+    if (seg.from != null && seg.to != null) inject.push(`- 时间：${seg.from}-${seg.to}`);
+    if (seg.words) inject.push(`- 本段词：${String(seg.words).replace(/\s+/g, " ").trim()}`);
+    if (!inject.length) return base;
+    const at = lines.findIndex((l) => /^###\s/.test(l));
+    const cut = at < 0 ? lines.length : at;
+    // 自有 meta 紧跟已有 meta 之后、第一个 ### 之前；若无 ### 就接在末尾
+    return lines.slice(0, cut).concat(inject, lines.slice(cut)).join("\n");
+  }
+
+  // 整篇段.md：各块之间恰一空行。
+  function serializeSegFile(segs, render) {
+    if (!segs.length) return "";
+    return segs.map((s) => serializeSegBlock(s, render)).join("\n\n") + "\n";
+  }
+
+  // 用真 parseH3 读回，再把自有 meta 行拆成 seg 字段。
+  function parseSegFile(text, render) {
+    const { units, stats } = render.parseH3(text || "");
+    const segs = units.map((u) => {
+      const time = String(u.meta["时间"] || "").trim();
+      const m = /^([\d.]+)-([\d.]+)$/.exec(time);
+      const durRaw = String(u.meta["时长"] || "").trim();
+      const durM = /([\d.]+)/.exec(durRaw);
+      return {
+        id: u.id,
+        title: u.title || "",
+        mode: u.meta["模式"] || "reference",
+        from: m ? Number(m[1]) : null,
+        to: m ? Number(m[2]) : null,
+        dur: durM ? Number(durM[1]) : null,
+        words: String(u.meta["本段词"] || "").trim(),
+        prompt: u.prompt || "",
+        contrast: u.contrast || "",
+        truncated: !!u.truncated,
+      };
+    });
+    return { segs, stats };
+  }
+
+  // 切掉某段整块（复用 render.removeH3UnitBlock 的边界口径），其余字节不动。
+  function removeSegBlock(text, segId, render) {
+    return render.removeH3UnitBlock(text, segId);
+  }
+
+  /* ===== 采用表（版本取舍）：- SEG-001 | 文件:SEG-001-2.mp4 ===== */
+  function parseAdopted(text) {
+    const out = {};
+    String(text || "").replace(/\r\n?/g, "\n").split("\n").forEach((line) => {
+      if (!line.startsWith("- ")) return;
+      const parts = line.slice(2).split("|").map((s) => s.trim());
+      const id = parts[0];
+      if (!id || out[id]) return;
+      const fileTok = parts.slice(1).map((t) => /^文件\s*[:：]\s*(.*)$/i.exec(t)).filter(Boolean)[0];
+      const file = fileTok ? fileTok[1].trim() : "";
+      if (file) out[id] = file;
+    });
+    return out;
+  }
+
+  function serializeAdopted(map) {
+    const head = [
+      "# 段成片采用",
+      "",
+      "> 一行一条 `- SEG-001 | 文件:SEG-001-2.mp4`：钉定该段采用哪个版本（videos/ 里的文件名）。",
+      "> 没钉定的段＝有版本但待取舍；文件被删则回落「待取舍」。直接改本文件刷新即生效。",
+      "",
+    ];
+    const lines = Object.keys(map).filter((k) => map[k]).map((k) => `- ${k} | 文件:${map[k]}`);
+    return head.concat(lines).join("\n") + "\n";
+  }
+
+  /* ===== 版本匹配：mtime 优先 → -N 兜底 → 名字（逐字对齐 story latestAdoptedVideo） ===== */
+  // 判据：文件名 ^<SEG-ID>(-\d+)?\.<ext>$，绝不从文件名反推 ID（防 SEG-001 吞 SEG-0010）。
+  function segVidRe(segId) {
+    return new RegExp("^" + escapeRegExp(segId) + "(-\\d+)?\\.(" + VID_EXT_ALT + ")$", "i");
+  }
+
+  // 返回该段全部版本 [{name, lastModified}]，按 story 口径排序取「最新」。
+  async function listSegVideos(fs, token, workDir, segId) {
+    const dir = `${MOTION_DIR}/${workDir}/${VIDEOS_DIR}`;
+    let listing;
+    try {
+      listing = await fs.listDir(token, dir);
+    } catch (e) {
+      if (e && e.name === "NotFoundError") return [];
+      throw e;
+    }
+    const names = listing.files.filter((f) => segVidRe(segId).test(f.name)).map((f) => f.name);
+    if (!names.length) return [];
+    if (names.length === 1) return [{ name: names[0], lastModified: 0 }];
+    const detail = await fs.listDirDetail(token, dir, names);
+    return detail.files
+      .filter((f) => names.includes(f.name))
+      .map((f) => ({ name: f.name, lastModified: f.lastModified || 0 }))
+      .sort((a, b) => a.lastModified - b.lastModified || versionNum(a.name) - versionNum(b.name) || a.name.localeCompare(b.name));
+  }
+
+  function versionNum(name) {
+    const m = /-(\d+)\.[^.]+$/.exec(name);
+    return m ? Number(m[1]) : 1;
+  }
+
+  // 「该段采用哪个文件」：采用.md 钉名且文件真存在 → 用它；否则回落现扫最新（mtime 优先）。
+  async function adoptedVideo(fs, token, workDir, segId, adoptedMap) {
+    const versions = await listSegVideos(fs, token, workDir, segId);
+    if (!versions.length) return { file: "", versions: [] };
+    const pinned = adoptedMap && adoptedMap[segId];
+    const hit = pinned && versions.find((v) => v.name === pinned);
+    return { file: hit ? hit.name : versions[versions.length - 1].name, versions, pinned: !!hit };
+  }
+
+  // 补空位不递增（同 story nextVideoName）：SEG-001.mp4 被手删后重出落回 SEG-001.mp4，
+  // 正因如此「哪个最新」必须 mtime 优先、不能只比 -N。
+  async function nextSegVideoName(fs, token, workDir, segId, ext) {
+    const dir = `${MOTION_DIR}/${workDir}/${VIDEOS_DIR}`;
+    let files = [];
+    try { files = (await fs.listDir(token, dir)).files; } catch (e) { if (e && e.name === "NotFoundError") files = []; else throw e; }
+    const e = (ext || "mp4").toLowerCase();
+    const re = new RegExp("^" + escapeRegExp(segId) + "(?:-(\\d+))?\\.(" + VID_EXT_ALT + ")$", "i");
+    const used = new Set();
+    for (const f of files) {
+      const m = re.exec(f.name);
+      if (m) used.add(m[1] ? Number(m[1]) : 1);
+    }
+    let n = 1;
+    while (used.has(n)) n += 1;
+    return { dir, name: n === 1 ? `${segId}.${e}` : `${segId}-${n}.${e}` };
+  }
+
+  /* ===== 作品扫描（未授权先筛，绝不 listDir；NotFoundError 当空） ===== */
+  async function listWorks(fs, token, opts) {
+    const timeoutMs = (opts && opts.timeoutMs) || 8000;
+    let timer = null;
+    const guard = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("扫描超时，点「刷新」重试")), timeoutMs); });
+    try {
+      const res = await Promise.race([
+        (async () => {
+          if (!(await fs.hasPermission(token))) return { noAuth: true, works: [], error: "" };
+          let dirs;
+          try { dirs = (await fs.listDir(token, MOTION_DIR)).dirs; }
+          catch (e) { if (e && e.name === "NotFoundError") return { noAuth: false, works: [], error: "" }; throw e; }
+          return { noAuth: false, works: dirs.map((d) => d.name).sort((a, b) => a.localeCompare(b, "zh-CN")), error: "" };
+        })(),
+        guard,
+      ]);
+      return res;
+    } catch (e) {
+      // 超时/IO 失败：交视图显示「扫描失败」，不抛未处理 rejection（同 tasks scanProject 口径）
+      return { noAuth: false, works: [], error: (e && e.message) || String(e) };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  // 单作品全量扫描 → { meta, segs, stats, adopted, videos:{segId:{file,versions}}, audioFiles }
+  async function scanWork(fs, render, map, token, workDir) {
+    const base = `${MOTION_DIR}/${workDir}`;
+    const out = { work: workDir, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], error: "" };
+    try {
+      if (!(await fs.hasPermission(token))) { out.error = "未授权"; return out; }
+    } catch (_) { out.error = "授权待确认"; return out; }
+
+    let workText = "";
+    try { workText = (await fs.readText(token, `${base}/${WORK_FILE}`)).text; } catch (_) { /* 无作品.md：空元数据 */ }
+    out.meta = parseWorkMeta(workText);
+
+    let segText = "";
+    try { segText = (await fs.readText(token, `${base}/${SEG_FILE}`)).text; } catch (_) { /* 还没切段 */ }
+    if (segText.trim()) {
+      const parsed = parseSegFile(segText, render);
+      out.segs = parsed.segs; out.stats = parsed.stats;
+    }
+
+    let adoptText = "";
+    try { adoptText = (await fs.readText(token, `${base}/${ADOPT_FILE}`)).text; } catch (_) { /* 没钉版本 */ }
+    out.adopted = parseAdopted(adoptText);
+
+    for (const seg of out.segs) {
+      try { out.videos[seg.id] = await adoptedVideo(fs, token, workDir, seg.id, out.adopted); }
+      catch (_) { out.videos[seg.id] = { file: "", versions: [] }; }
+    }
+
+    try {
+      const au = await fs.listDir(token, `${base}/${AUDIO_DIR}`);
+      out.audioFiles = au.files.filter((f) => new RegExp("\\.(" + AUDIO_EXT_ALT + ")$", "i").test(f.name)).map((f) => f.name);
+    } catch (e) { if (!(e && e.name === "NotFoundError")) throw e; }
+
+    return out;
+  }
+
+  /* ===== 段状态派生（纯函数，可直接测） ===== */
+  // 状态：待切 / 缺提示词 / 待出片 / 待取舍 / 已采用 /（生成中·失败＝内存瞬态，不在这）
+  function deriveSegState(seg, scan) {
+    const hasTime = seg.from != null && seg.to != null;
+    if (!hasTime) return "待切";
+    if (!String(seg.prompt || "").trim()) return "缺提示词";
+    const v = (scan && scan.videos && scan.videos[seg.id]) || { file: "", versions: [] };
+    if (!v.file) return "待出片";
+    if (v.pinned) return "已采用";
+    return "待取舍";
+  }
+
+  /* ===== 素材包文本组装（喂 liang-minimax-lipsync-prompt 的输入） ===== */
+  // 纯字符串拼装：分支/T/完整切段表/本段起-止-时长/本段相对时间线/本段词/角色参考图/骨架全文。
+  // node 里断言含必备字段即可，不碰网络不碰 DOM。
+  function buildSegmentPack({ meta, seg, segments, subs, skeletonText, refImages, map }) {
+    const parts = [];
+    parts.push("【数字人对口型 · 本段素材包】");
+    parts.push(`分支：${meta["分支"] || "（未选）"}`);
+    const T = meta["总时长"];
+    parts.push(`音频总时长 T：${T ? T + " 秒" : "（未填，skill 要先问这个）"}`);
+    if (meta["画幅"]) parts.push(`画幅：${meta["画幅"]}`);
+
+    if (segments && segments.length) {
+      parts.push("");
+      parts.push("【全片切段表】");
+      parts.push("| 段 | 起-止 | 时长 | 词/气口 |");
+      for (const s of segments) {
+        const word = s.noLyrics ? "（无词，不对嘴）" : (s.words || (s.lines && s.lines.join(" ")) || "");
+        parts.push(`| ${s.id} | ${s.from}-${s.to} | ${s.dur}s | ${word} |`);
+      }
+    }
+
+    const tl = map && map.serializeLiangmv ? map.serializeLiangmv(segments || [], Number(T)) : "";
+    if (tl) { parts.push(""); parts.push("【liangmv:v1 时间线串】（原样贴给 ComfyUI 切音频节点）"); parts.push("```"); parts.push(tl); parts.push("```"); }
+
+    parts.push("");
+    parts.push(`【本段】${seg.id}${seg.title ? " · " + seg.title : ""}`);
+    parts.push(`起-止：${seg.from}-${seg.to}（时长 ${seg.dur} 秒）`);
+    if (subs && seg.from != null && seg.to != null && map && map.relativeTimeline) {
+      const rel = map.relativeTimeline(seg, subs);
+      parts.push(`本段相对时间线（提示词 Timeline 用这个，0 到 ${seg.dur}）：${rel.join(" / ")}`);
+    }
+    parts.push(`本段词：${seg.words || (seg.lines && seg.lines.join(" ")) || "（无）"}`);
+
+    if (refImages && refImages.length) {
+      parts.push("");
+      parts.push("【角色参考图】（按 IMG-ID 对齐 <Subject N>，外观以图为准）");
+      for (const r of refImages) parts.push(`- ${r.imgId || r.name || ""} ${r.path || ""}`.trim());
+    }
+
+    if (skeletonText) {
+      parts.push("");
+      parts.push("【骨架模板全文】");
+      parts.push(skeletonText);
+    }
+
+    return parts.join("\n");
+  }
+
+  const api = {
+    MOTION_DIR, WORK_FILE, SEG_FILE, ADOPT_FILE, AUDIO_DIR, REFS_DIR, VIDEOS_DIR,
+    VID_EXT_ALT, AUDIO_EXT_ALT, WORK_KEYS,
+    escapeRegExp, parseWorkMeta, serializeWorkMeta,
+    serializeSegBlock, serializeSegFile, parseSegFile, removeSegBlock,
+    parseAdopted, serializeAdopted,
+    segVidRe, versionNum, listSegVideos, adoptedVideo, nextSegVideoName,
+    listWorks, scanWork, deriveSegState, buildSegmentPack,
+  };
+  if (typeof window !== "undefined") window.__MS_MOTION_DATA__ = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})();

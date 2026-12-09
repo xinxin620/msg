@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261207-2";
+  const VERSION = "20261209-1";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -70,25 +70,13 @@
     {
       id: "human",
       label: "数字人视频",
-      tagline: "镜头生成、参考生视频",
+      tagline: "对口型、MV：一条音频切成段逐段出片",
       kicker: "MOTION STUDIO",
       icon: "icon-human",
-      type: "soon",
-      state: "规划中",
-      purpose:
-        "把分镜脚本变成动态镜头：按镜头组织参考图与提示词，提交参考生视频任务，管理每个镜头的版本与取舍，并把通过的镜头交给剪辑。",
-      inputs: [
-        "剧情导演台的分镜脚本",
-        "设定与出图产出的角色/场景图",
-        "图片工坊的姿势与构图参考",
-      ],
-      outputs: [
-        "逐镜头视频片段与版本记录",
-        "镜头级提示词与参考组合",
-        "可交给剪辑的镜头清单",
-      ],
-      relation:
-        "生成任务本身继续在画布里跑（节点工作流），这里负责按镜头组织与验收，不重复实现生成逻辑。",
+      type: "frame",
+      // host=motion：story-fs 的嵌入协议按 host 名单分流目录授权到顶层窗口（协议名带 story 是历史包袱）
+      url: "../motion/index.html?v=" + VERSION + "&host=motion",
+      state: "在线",
     },
     {
       id: "game",
@@ -200,8 +188,8 @@
   function renderBar(workspace) {
     // 画布/设置/剧情导演台自带整页标题栏，外壳这一行是重复信息：整行收起，
     // 舞台区用 flex:1 自动占满，其它 tab（图片工坊/占位区）保持原样。
-    // story 顶栏自带「返回项目列表 + 首页」，重载走 Ctrl+R，与 settings 同口径。
-    if (studioBar) studioBar.hidden = workspace.id === "canvas" || workspace.id === "settings" || workspace.id === "story" || workspace.id === "tasks";
+    // story/数字人 顶栏自带「返回 + 首页」，重载走 Ctrl+R，与 settings 同口径。
+    if (studioBar) studioBar.hidden = ["canvas", "settings", "story", "tasks", "human"].includes(workspace.id);
     barKicker.textContent = workspace.kicker;
     barTitle.textContent = workspace.label;
     barDesc.textContent = workspace.tagline;

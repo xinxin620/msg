@@ -11,7 +11,8 @@
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
   const REGISTRY_KEY = "story:projects";
-  const HOST_PARAM = "story";
+  // 嵌入顶层工作台时目录授权必须走 shell 代理（顶层窗口）；story 与 motion 两个 iframe 共用这套协议。
+  const HOST_PARAMS = ["story", "motion"];
 
   let dbPromise;
 
@@ -171,7 +172,7 @@
   function isEmbedded() {
     try {
       const params = new URLSearchParams(window.location.search);
-      return window.self !== window.top && params.get("host") === HOST_PARAM;
+      return window.self !== window.top && HOST_PARAMS.includes(params.get("host"));
     } catch (_) {
       return false;
     }
