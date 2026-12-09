@@ -889,6 +889,25 @@
       let hook = fiber.memoizedState;
       let guard = 0;
       while (hook && typeof hook === "object" && guard++ < 400) {
+        // React 19 的 useSyncExternalStore 把「活读取器」挂在 hook.queue.getSnapshot
+        // （每次调用返回最新 store state）。旧版只扫 memoizedState/queue.lastRenderedState，
+        // 二者在副本等「store 新增节点 + 改选中」后仍是渲染前的冻结快照：nodes 里没有新节点、
+        // selectedNodeId 还指旧节点 → 浮动卡片一直贴旧节点。优先认这个活读取器。
+        if (hook.queue && typeof hook.queue.getSnapshot === "function") {
+          let qState = null;
+          try { qState = hook.queue.getSnapshot(); } catch (_) { qState = null; }
+          if (isCanvasState(qState)) {
+            const q = hook.queue;
+            return () => {
+              try {
+                const state = q.getSnapshot();
+                return isCanvasState(state) ? state : null;
+              } catch (_) {
+                return null;
+              }
+            };
+          }
+        }
         const candidates = [
           hook.memoizedState,
           hook.queue && hook.queue.lastRenderedState,
@@ -2460,7 +2479,7 @@
     window.addEventListener("resize", handleLayoutChange);
 
     window.__MS_IMAGE_EDITOR__ = {
-      version: "20261125-2",
+      version: "20261209-1",
       refresh: decorate,
       reposition: schedulePosition,
       // 供其它补丁复用「跳到 API 来源设置并定位模型列表」

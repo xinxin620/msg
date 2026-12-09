@@ -29,6 +29,16 @@
       const f = stack.pop(); if (!f || seen.has(f)) continue; seen.add(f); v.n++;
       let h = f.memoizedState, g = 0;
       while (h && typeof h === "object" && g++ < 400) {
+        // React 19 useSyncExternalStore 的活读取器挂在 hook.queue.getSnapshot；只扫
+        // memoizedState/lastRenderedState 会拿到副本等「新增节点+改选中」后的冻结旧快照。
+        if (h.queue && typeof h.queue.getSnapshot === "function") {
+          let qState = null;
+          try { qState = h.queue.getSnapshot(); } catch (_) { qState = null; }
+          if (qState && Array.isArray(qState.nodes) && Array.isArray(qState.edges) && typeof qState.replaceCanvasState === "function") {
+            const q = h.queue;
+            return () => { try { const v = q.getSnapshot(); return (v && Array.isArray(v.nodes) && v.selectedNodeId != null) ? v : null; } catch (_) { return null; } };
+          }
+        }
         const cands = [h.memoizedState, h.queue && h.queue.lastRenderedState];
         for (const c of cands) {
           if (!c || typeof c !== "object" || Array.isArray(c)) continue;
@@ -1272,7 +1282,7 @@
     window.addEventListener("storage", event => {
       if (event.key === VIDEO_API_KEY) syncModelMenu();
     });
-    window.__MS_VIDEO_INSPECTOR__ = { version: "20261116-15", refresh: () => { if (card) refreshCard(); } };
+    window.__MS_VIDEO_INSPECTOR__ = { version: "20261209-1", refresh: () => { if (card) refreshCard(); } };
     console.log("[ms] video-inspector-patch v17 ready");
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
