@@ -86,10 +86,12 @@
       note: "特价版，稳定性好，Google 最新的绘图模型，图片编辑能力强；由 gemini-3.1-flash-lite-image 封装而来，支持 image 格式接口与官方/OpenAI 接口。控制台标注维护中。" },
     { host: "grsai", model: "nano-banana-2-cl", res: "1K", credits: 6000,
       note: "gemini-3.1-flash-image-preview，支持分辨率 1K，稳定。" },
-    { host: "grsai", model: "nano-banana-pro-cl", credits: 5000, status: "维护中",
-      note: "控制台标注维护中；卡片说明被裁，未抄分辨率。" },
-    { host: "grsai", model: "nano-banana-2-2k-cl", credits: 9000, note: "控制台卡片说明被裁，未抄分辨率。" },
-    { host: "grsai", model: "nano-banana-2-4k-cl", credits: 13000, note: "控制台卡片说明被裁，未抄分辨率。" },
+    { host: "grsai", model: "nano-banana-pro-cl", res: "1K", credits: 10000, status: "维护中",
+      note: "gemini-3-pro-image-preview，支持分辨率 1K，稳定。控制台标注维护中。" },
+    { host: "grsai", model: "nano-banana-2-2k-cl", res: "2K", credits: 9000,
+      note: "gemini-3.1-flash-image-preview，支持分辨率 2K，稳定。" },
+    { host: "grsai", model: "nano-banana-2-4k-cl", res: "4K", credits: 13000,
+      note: "gemini-3.1-flash-image-preview，支持分辨率 4K，稳定。" },
     { host: "grsai", model: "nano-banana-pro-4k-vip", res: "4K", caps: "高成本渠道、稳定但贵", credits: 18000, status: "维护中",
       note: "gemini-3-pro-image-preview，支持分辨率 4K，高成本渠道，稳定但贵。控制台标注维护中。" },
     { host: "grsai", model: "nano-banana-pro-vip", res: "1K/2K", caps: "高成本渠道、稳定但贵", credits: 10000, status: "维护中",
@@ -549,7 +551,7 @@
   sync();
 
   window.__MS_USAGE__ = {
-    version: "20261210-8",
+    version: "20261210-9",
     read: () => readJson(KEY) || {},
     aggregate,
     prices: readPrices,
