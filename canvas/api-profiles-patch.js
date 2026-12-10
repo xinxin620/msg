@@ -769,6 +769,10 @@
         background: #eef4ff;
         color: #2f5fb3;
       }
+      .ms-api-model__chip.is-warn {
+        background: #fdeaea;
+        color: #b3261e;
+      }
       .ms-api-model__tag {
         margin-left: auto;
         padding: 2px 6px;
@@ -1901,6 +1905,9 @@
           `<span class="ms-api-model__chip">${escapeHtml(`${credits.toLocaleString("zh-CN")} 积分`)}</span>`,
         );
       }
+      if (info?.spec?.status) {
+        chips.push(`<span class="ms-api-model__chip is-warn">${escapeHtml(info.spec.status)}</span>`);
+      }
       const title = [model, info?.spec?.note].filter(Boolean).join("\n");
       return `
         <label class="ms-api-model" title="${escapeHtml(title)}">
@@ -2595,7 +2602,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261210-3",
+    version: "20261210-4",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);

@@ -30,7 +30,7 @@
     { host: "openlux", model: "gemini-3.1-flash-image", unit: 0.082, label: "元/张", source: "云雾预设", prefix: true },
     { host: "openlux", model: "gpt-image-2.5-sunburst-c", unit: 0.15, label: "元/张", source: "云雾预设", prefix: true },
     { host: "openlux", model: "gpt-image-2-c", unit: 0.11, label: "元/次", source: "云雾预设", prefix: true },
-    // Grsai 控制台「每次调用」（用户截图，19 个模型中可见 18 个）
+    // Grsai 控制台「每次调用」（用户截图，2026-12-10 两批共 20 个模型）
     { host: "grsai", model: "gpt-image-2.6", unit: 0.03, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "gpt-image-2.6-sunburst", unit: 0.14, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "gpt-image-2.6-flare", unit: 0.13, label: "元/次", source: "Grsai 控制台" },
@@ -50,6 +50,7 @@
     { host: "grsai", model: "nano-banana-2-2k-cl", unit: 0.45, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "nano-banana-2-4k-cl", unit: 0.65, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "nano-banana-pro-4k-vip", unit: 0.9, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "nano-banana-pro-vip", unit: 0.5, label: "元/次", source: "Grsai 控制台" },
   ];
 
   // 模型规格快照（Grsai 控制台模型卡片，2026-12-10 截图）：分辨率/能力/积分。
@@ -73,6 +74,26 @@
       note: "gpt-image-2.5-flare，支持 1K、2K、4K，支持质量 low、medium、high。" },
     { host: "grsai", model: "gpt-image-2-vip", res: "1K/2K/4K", caps: "能力媲美 nano-banana-2", credits: 2600,
       note: "GPT Image 2 绘画模型，能力媲美 nano banana 2，支持 1K、2K、4K。" },
+    // 第二批截图（2026-12-10）：卡片正文没写分辨率的一律留空，不靠模型名反推。
+    { host: "grsai", model: "gpt-image-2", res: "1K", credits: 600, note: "gpt-image-2，支持 1K。" },
+    { host: "grsai", model: "nano-banana-pro", res: "1K/2K/4K", caps: "各分辨率同价", credits: 1800,
+      note: "gemini-3-pro-image-preview，支持分辨率 1K、2K、4K，所有分辨率价格一致，综合稳定性好。" },
+    { host: "grsai", model: "nano-banana-2", res: "1K/2K/4K", caps: "各分辨率同价", credits: 1200,
+      note: "gemini-3.1-flash-image-preview，支持分辨率 1K、2K、4K，所有分辨率价格一致，综合稳定性好。" },
+    { host: "grsai", model: "nano-banana-2-lite", credits: 440, status: "维护中",
+      note: "gemini-3.1-flash-lite-image 模型。控制台标注维护中。" },
+    { host: "grsai", model: "nano-banana-fast", caps: "image 格式 + 官方/OpenAI 接口", credits: 440, status: "维护中",
+      note: "特价版，稳定性好，Google 最新的绘图模型，图片编辑能力强；由 gemini-3.1-flash-lite-image 封装而来，支持 image 格式接口与官方/OpenAI 接口。控制台标注维护中。" },
+    { host: "grsai", model: "nano-banana-2-cl", res: "1K", credits: 6000,
+      note: "gemini-3.1-flash-image-preview，支持分辨率 1K，稳定。" },
+    { host: "grsai", model: "nano-banana-pro-cl", credits: 5000, status: "维护中",
+      note: "控制台标注维护中；卡片未列出分辨率。" },
+    { host: "grsai", model: "nano-banana-2-2k-cl", credits: 9000, note: "控制台卡片说明被裁，未抄分辨率。" },
+    { host: "grsai", model: "nano-banana-2-4k-cl", credits: 13000, note: "控制台卡片说明被裁，未抄分辨率。" },
+    { host: "grsai", model: "nano-banana-pro-4k-vip", res: "4K", caps: "高成本渠道、稳定但贵", credits: 18000, status: "维护中",
+      note: "gemini-3-pro-image-preview，支持分辨率 4K，高成本渠道，稳定但贵。控制台标注维护中。" },
+    { host: "grsai", model: "nano-banana-pro-vip", res: "1K/2K", caps: "高成本渠道、稳定但贵", credits: 10000, status: "维护中",
+      note: "gemini-3-pro-image-preview，支持分辨率 1K、2K，高成本渠道，稳定但贵。控制台标注维护中。" },
   ];
 
   // Grsai 目录里 `-c1` 与旧价目表手抄的 `-cl` 是同一模型（数字 1 / 小写 l 视觉混淆），
@@ -528,7 +549,7 @@
   sync();
 
   window.__MS_USAGE__ = {
-    version: "20261210-3",
+    version: "20261210-4",
     read: () => readJson(KEY) || {},
     aggregate,
     prices: readPrices,

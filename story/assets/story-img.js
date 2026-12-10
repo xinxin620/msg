@@ -199,6 +199,7 @@
     { host: "grsai", model: "nano-banana-2-2k-cl", unit: 0.45 },
     { host: "grsai", model: "nano-banana-2-4k-cl", unit: 0.65 },
     { host: "grsai", model: "nano-banana-pro-4k-vip", unit: 0.9 },
+    { host: "grsai", model: "nano-banana-pro-vip", unit: 0.5 },
   ];
   function readPriceTable() {
     try {
