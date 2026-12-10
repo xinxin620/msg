@@ -4062,12 +4062,12 @@
       confirmApiTransit = transits.some((t) => t.id === confirmApiTransit) ? confirmApiTransit : (active ? active.id : transits[0].id);
       transitCombo.setOptions(transits.map((t) => ({ value: t.id, label: t.label + (t.active ? "（启用中）" : "") })));
       transitCombo.value = confirmApiTransit;
-      // 模型下拉只列「勾选」的模型（selectedModels）；每个选项名后追加该中转价目表价格（画布同源），
-      // 命中显「（0.12元/次）」、没这条价目表显裸名。默认＝画布自动挑的（若已勾选）否则第一个勾选。
+      // 模型下拉只列「勾选」的模型（selectedModels）；每个选项名后追加「（单价 · 分辨率）」（画布同源），
+      // 只抄到价没抄到分辨率的显单价，两表都没有的显裸名。默认＝画布自动挑的（若已勾选）否则第一个勾选。
       const modelOpts = (transitId) => {
         const t = transits.find((x) => x.id === transitId);
         const base = t ? t.base : "";
-        return ((t?.models) || []).map((m) => ({ value: m, label: m + IMG.priceLabel(base, m) }));
+        return ((t?.models) || []).map((m) => ({ value: m, label: m + (IMG.priceSpecLabel?.(base, m) ?? IMG.priceLabel(base, m)) }));
       };
       const clampToChecked = (def) => {
         const list = (transits.find((x) => x.id === confirmApiTransit)?.models) || [];

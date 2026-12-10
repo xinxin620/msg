@@ -681,7 +681,10 @@ button { color: inherit; font: inherit; cursor: pointer; }
 @media (max-width: 860px) { .wf-sheet .wp-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .wf-sheet .wp-row { grid-template-columns: 1fr; } }
 .confirm-transit-combo { min-width: 220px; }
-.confirm-model-combo { min-width: 220px; flex: 1 1 auto; }
+/* 模型下拉别撑满整行（用户：太宽）：定宽 288px，够放「nano-banana-pro-4k-vip（0.9元/次 · 4K）」
+   这类最长选中值不被省略号截掉；面板 min-width 由 JS 跟按钮宽，再给上限，长名走 .co-label 省略号 */
+.confirm-model-combo { width: 288px; max-width: 100%; flex: 0 1 auto; }
+.confirm-model-combo .combo-list { max-width: min(360px, calc(100vw - 24px)); }
 .confirm-model-combo:disabled { opacity: 0.5; }
 .confirm-actions-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .confirm-actions-row .btn-primary, .confirm-actions-row .btn-ghost { padding: 9px 16px; font-size: 13px; }

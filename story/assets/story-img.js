@@ -220,18 +220,65 @@
   }
   // 命中返「（0.12元/次）」，没这条价目表返空串（显裸名，不猜价）——与画布 priceLabel 一致。
   // 名先归一：Grsai 目录里 `-c1`（数字1）与旧抄本的 `-cl`（小写L）是同一模型。
-  function priceLabel(base, model) {
+  const normName = (m) => String(m || "").trim().toLowerCase().replace(/-c1$/, "-cl");
+  function findPrice(base, model) {
     const h = hostFrom(base);
-    const name = String(model || "").trim().toLowerCase().replace(/-c1$/, "-cl");
+    const name = normName(model);
     let best = null;
     readPriceTable().forEach((entry) => {
       if (entry.host && !h.includes(entry.host)) return;
-      const key = String(entry.model).trim().toLowerCase().replace(/-c1$/, "-cl");
+      const key = normName(entry.model);
       const hit = name === key || (entry.prefix && name.startsWith(key));
       if (!hit) return;
       if (!best || entry.model.length > best.model.length) best = entry;
     });
+    return best;
+  }
+  function priceLabel(base, model) {
+    const best = findPrice(base, model);
     return best ? `（${best.unit}${best.label || "元/次"}）` : "";
+  }
+  // 分辨率快照（Grsai 控制台卡片抄录）：与 canvas/usage-meter-patch.js 的 DEFAULT_SPECS 同源，
+  // **改规格两处同改**。卡片正文没写分辨率的一律不列（lite/fast），绝不按模型名反推；只精确匹配。
+  const DEFAULT_RES = [
+    { host: "grsai", model: "nano-banana-3", res: "1K/2K/4K" },
+    { host: "grsai", model: "gpt-image-2.6", res: "1K" },
+    { host: "grsai", model: "gpt-image-2.6-sunburst", res: "1K/2K/4K" },
+    { host: "grsai", model: "gpt-image-2.6-flare", res: "1K/2K/4K" },
+    { host: "grsai", model: "nano-banana-2.1", res: "1K/2K/4K" },
+    { host: "grsai", model: "gpt-image-2.5", res: "1K" },
+    { host: "grsai", model: "gpt-image-2.5-sunburst", res: "1K/2K/4K" },
+    { host: "grsai", model: "gpt-image-2.5-flare", res: "1K/2K/4K" },
+    { host: "grsai", model: "gpt-image-2", res: "1K" },
+    { host: "grsai", model: "gpt-image-2-vip", res: "1K/2K/4K" },
+    { host: "grsai", model: "nano-banana-pro", res: "1K/2K/4K" },
+    { host: "grsai", model: "nano-banana-2", res: "1K/2K/4K" },
+    { host: "grsai", model: "nano-banana-2-cl", res: "1K" },
+    { host: "grsai", model: "nano-banana-pro-cl", res: "1K" },
+    { host: "grsai", model: "nano-banana-2-2k-cl", res: "2K" },
+    { host: "grsai", model: "nano-banana-2-4k-cl", res: "4K" },
+    { host: "grsai", model: "nano-banana-pro-4k-vip", res: "4K" },
+    { host: "grsai", model: "nano-banana-pro-vip", res: "1K/2K" },
+  ];
+  function findRes(base, model) {
+    const h = hostFrom(base);
+    const name = normName(model);
+    let best = null;
+    DEFAULT_RES.forEach((entry) => {
+      if (entry.host && !h.includes(entry.host)) return;
+      if (name !== normName(entry.model)) return;
+      if (!best || entry.model.length > best.model.length) best = entry;
+    });
+    return best;
+  }
+  // 确认台图片模型下拉用：「（0.03元/次 · 1K）」。缺一少一项、全缺空串＝裸名，不猜。
+  function priceSpecLabel(base, model) {
+    const p = findPrice(base, model);
+    const r = findRes(base, model);
+    const parts = [];
+    if (p) parts.push(`${p.unit}${p.label || "元/次"}`);
+    if (r) parts.push(r.res);
+    return parts.length ? `（${parts.join(" · ")}）` : "";
   }
 
   // 某个 profile 的「中转」信息（名称 + 规范化 host），供确认台「图片 API」中转下拉展示。
@@ -1240,8 +1287,8 @@
     imageConfig, generateImage, resultToBlob, familyOf,
     // 图片 API 中转 / 模型（只读画布配置，供确认台切换，不写回）
     activeImageProfile, resolveImageConfig, imageTransits, transitDefaultModel, imageModelCandidates,
-    // 价目表（画布 usage-meter 同源）：模型下拉追加价格后缀
-    priceLabel,
+    // 价目表（画布 usage-meter 同源）：模型下拉追加「（单价 · 分辨率）」后缀
+    priceLabel, priceSpecLabel,
     // ComfyUI 后端
     comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, comfyImageWorkflows, generateImageComfy,
     comfyWorkflowFields, capWfParam, capWfEdits, comfySecondsField,
