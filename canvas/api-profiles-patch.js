@@ -1895,21 +1895,17 @@
       const info = infoOf(model);
       if (info) hasInfo = true;
       const credits = Number(info?.spec?.credits);
-      // 积分退到悬停：行内只留「价格 · 分辨率 · 维护中」，长名才不换行。
       const meta = [];
       if (info?.price) meta.push({ cls: "is-price", text: `${info.price.unit}${info.price.label}` });
       if (info?.spec?.res) meta.push({ cls: "is-res", text: info.spec.res });
+      if (Number.isFinite(credits) && credits > 0) {
+        meta.push({ cls: "", text: `${credits.toLocaleString("zh-CN")}积分` });
+      }
       if (info?.spec?.status) meta.push({ cls: "is-warn", text: info.spec.status });
       const chips = meta.map(
-        (m) => `<span class="ms-api-model__chip ${m.cls}">${escapeHtml(m.text)}</span>`,
+        (m) => `<span class="ms-api-model__chip${m.cls ? " " + m.cls : ""}">${escapeHtml(m.text)}</span>`,
       );
-      const title = [
-        model,
-        Number.isFinite(credits) && credits > 0 ? `每次 ${credits.toLocaleString("zh-CN")} 积分` : "",
-        info?.spec?.note,
-      ]
-        .filter(Boolean)
-        .join("\n");
+      const title = [model, info?.spec?.note].filter(Boolean).join("\n");
       return `
         <label class="ms-api-model" title="${escapeHtml(title)}">
           <input type="checkbox" data-ms-model="${escapeHtml(model)}" ${selected.has(model) ? "checked" : ""} />
@@ -1946,7 +1942,7 @@
           : ""
       }
       ${sourceChanged ? '<div class="ms-api-models__note is-warning">接口地址已变更，请重新拉取该地址的模型。</div>' : ""}
-      ${hasInfo ? '<div class="ms-api-models__note">单价与规格是平台控制台的本地抄录快照，会过期；悬停模型行看积分与说明。可在「用量统计」里改价。</div>' : ""}
+      ${hasInfo ? '<div class="ms-api-models__note">单价与规格是平台控制台的本地抄录快照，会过期；悬停模型行看说明。可在「用量统计」里改价。</div>' : ""}
       ${profile.modelsError ? `<div class="ms-api-models__note is-error">拉取失败：${escapeHtml(profile.modelsError)}</div>` : ""}
       ${models.length
         ? `<div class="ms-api-models__list">${rows}</div>`
