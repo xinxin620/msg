@@ -171,8 +171,9 @@
 
   /* ===== 价目表（画布 usage-meter 同源）：模型下拉追加价格后缀 ===== */
   // 不加载 usage-meter-patch（它挂 DOM、包 fetch 计数，副作用太大）；读同一份价目表
-  // localStorage["manshiguang:canvas-usage-prices"]（画布可编辑），没有就用这 13 条默认，
+  // localStorage["manshiguang:canvas-usage-prices"]（画布可编辑），没有就用这份默认，
   // 规则与画布 matchPrice 一致：host 命中 + 模型名精确/前缀、最长名优先、未命中显裸名不猜价。
+  // 改价要同时改 canvas/usage-meter-patch.js（同一份控制台快照，别只改一处）。
   const PRICE_KEY = "manshiguang:canvas-usage-prices";
   const DEFAULT_PRICES = [
     { host: "openlux", model: "gemini-3-pro-image-preview", unit: 0.16, label: "元/张", prefix: true },
@@ -180,13 +181,14 @@
     { host: "openlux", model: "gpt-image-2.5-sunburst-c", unit: 0.15, label: "元/张", prefix: true },
     { host: "openlux", model: "gpt-image-2-c", unit: 0.11, label: "元/次", prefix: true },
     { host: "grsai", model: "gpt-image-2.6", unit: 0.03 },
-    { host: "grsai", model: "gpt-image-2.6-sunburst", unit: 0.12 },
-    { host: "grsai", model: "gpt-image-2.6-flare", unit: 0.1 },
+    { host: "grsai", model: "gpt-image-2.6-sunburst", unit: 0.14 },
+    { host: "grsai", model: "gpt-image-2.6-flare", unit: 0.13 },
     { host: "grsai", model: "gpt-image-2.5", unit: 0.03 },
-    { host: "grsai", model: "gpt-image-2.5-sunburst", unit: 0.12 },
-    { host: "grsai", model: "gpt-image-2.5-flare", unit: 0.1 },
+    { host: "grsai", model: "gpt-image-2.5-sunburst", unit: 0.14 },
+    { host: "grsai", model: "gpt-image-2.5-flare", unit: 0.13 },
     { host: "grsai", model: "gpt-image-2", unit: 0.03 },
-    { host: "grsai", model: "gpt-image-2-vip", unit: 0.1 },
+    { host: "grsai", model: "gpt-image-2-vip", unit: 0.13 },
+    { host: "grsai", model: "nano-banana-3", unit: 0.07 },
     { host: "grsai", model: "nano-banana-2.1", unit: 0.06 },
     { host: "grsai", model: "nano-banana-pro", unit: 0.09 },
     { host: "grsai", model: "nano-banana-2", unit: 0.06 },
@@ -216,13 +218,15 @@
     try { return new URL(s).host; } catch (_) { return s; }
   }
   // 命中返「（0.12元/次）」，没这条价目表返空串（显裸名，不猜价）——与画布 priceLabel 一致。
+  // 名先归一：Grsai 目录里 `-c1`（数字1）与旧抄本的 `-cl`（小写L）是同一模型。
   function priceLabel(base, model) {
     const h = hostFrom(base);
-    const name = String(model || "");
+    const name = String(model || "").trim().toLowerCase().replace(/-c1$/, "-cl");
     let best = null;
     readPriceTable().forEach((entry) => {
       if (entry.host && !h.includes(entry.host)) return;
-      const hit = name === entry.model || (entry.prefix && name.startsWith(entry.model));
+      const key = String(entry.model).trim().toLowerCase().replace(/-c1$/, "-cl");
+      const hit = name === key || (entry.prefix && name.startsWith(key));
       if (!hit) return;
       if (!best || entry.model.length > best.model.length) best = entry;
     });

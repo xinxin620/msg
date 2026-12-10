@@ -32,13 +32,14 @@
     { host: "openlux", model: "gpt-image-2-c", unit: 0.11, label: "元/次", source: "云雾预设", prefix: true },
     // Grsai 控制台「每次调用」（用户截图，19 个模型中可见 18 个）
     { host: "grsai", model: "gpt-image-2.6", unit: 0.03, label: "元/次", source: "Grsai 控制台" },
-    { host: "grsai", model: "gpt-image-2.6-sunburst", unit: 0.12, label: "元/次", source: "Grsai 控制台" },
-    { host: "grsai", model: "gpt-image-2.6-flare", unit: 0.1, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "gpt-image-2.6-sunburst", unit: 0.14, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "gpt-image-2.6-flare", unit: 0.13, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "gpt-image-2.5", unit: 0.03, label: "元/次", source: "Grsai 控制台" },
-    { host: "grsai", model: "gpt-image-2.5-sunburst", unit: 0.12, label: "元/次", source: "Grsai 控制台" },
-    { host: "grsai", model: "gpt-image-2.5-flare", unit: 0.1, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "gpt-image-2.5-sunburst", unit: 0.14, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "gpt-image-2.5-flare", unit: 0.13, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "gpt-image-2", unit: 0.03, label: "元/次", source: "Grsai 控制台" },
-    { host: "grsai", model: "gpt-image-2-vip", unit: 0.1, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "gpt-image-2-vip", unit: 0.13, label: "元/次", source: "Grsai 控制台" },
+    { host: "grsai", model: "nano-banana-3", unit: 0.07, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "nano-banana-2.1", unit: 0.06, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "nano-banana-pro", unit: 0.09, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "nano-banana-2", unit: 0.06, label: "元/次", source: "Grsai 控制台" },
@@ -50,6 +51,33 @@
     { host: "grsai", model: "nano-banana-2-4k-cl", unit: 0.65, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "nano-banana-pro-4k-vip", unit: 0.9, label: "元/次", source: "Grsai 控制台" },
   ];
+
+  // 模型规格快照（Grsai 控制台模型卡片，2026-12-10 截图）：分辨率/能力/积分。
+  // 同价格一样，上游 /v1/models 不返回这些，只能本地抄录；**截图里没写的不编**（res/caps 留空即不显示）。
+  // 与 DEFAULT_PRICES 同一套匹配口径（host 关键字 + 模型名精确/前缀，见 matchPrice）。
+  const DEFAULT_SPECS = [
+    { host: "grsai", model: "nano-banana-3", res: "1K/2K/4K", caps: "图层拆分、原生透明", credits: 1400,
+      note: "gemini-nano-banana-3，支持分辨率 1K、2K、4K，不支持 8K。支持图层拆分、原生透明；图层拆分与透明度可通过提示词操作。" },
+    { host: "grsai", model: "gpt-image-2.6", caps: "GIF、SVG", credits: 600,
+      note: "gpt-image-2.6，可生成 GIF、SVG 图。" },
+    { host: "grsai", model: "gpt-image-2.6-sunburst", res: "1K/2K/4K", caps: "质量 low/medium/high、GIF", credits: 2800,
+      note: "gpt-image-2.6-sunburst，支持 1K、2K、4K，支持质量 low、medium、high，支持 GIF 格式。" },
+    { host: "grsai", model: "gpt-image-2.6-flare", res: "1K/2K/4K", caps: "质量 low/medium/high、GIF", credits: 2600,
+      note: "gpt-image-2.6-flare，支持 1K、2K、4K，支持质量 low、medium、high，支持 GIF 格式。" },
+    { host: "grsai", model: "nano-banana-2.1", res: "1K/2K/4K", caps: "各分辨率同价", credits: 1200,
+      note: "gemini-nano-banana-2.1，支持分辨率 1K、2K、4K，所有分辨率价格一致，综合稳定性好。" },
+    { host: "grsai", model: "gpt-image-2.5", res: "1K", credits: 600, note: "gpt-image-2.5，支持 1K。" },
+    { host: "grsai", model: "gpt-image-2.5-sunburst", res: "1K/2K/4K", caps: "质量 low/medium/high", credits: 2800,
+      note: "gpt-image-2.5-sunburst，支持 1K、2K、4K，支持质量 low、medium、high。" },
+    { host: "grsai", model: "gpt-image-2.5-flare", res: "1K/2K/4K", caps: "质量 low/medium/high", credits: 2600,
+      note: "gpt-image-2.5-flare，支持 1K、2K、4K，支持质量 low、medium、high。" },
+    { host: "grsai", model: "gpt-image-2-vip", res: "1K/2K/4K", caps: "能力媲美 nano-banana-2", credits: 2600,
+      note: "GPT Image 2 绘画模型，能力媲美 nano banana 2，支持 1K、2K、4K。" },
+  ];
+
+  // Grsai 目录里 `-c1` 与旧价目表手抄的 `-cl` 是同一模型（数字 1 / 小写 l 视觉混淆），
+  // 不归一这些行的单价与规格就永远匹配不上。归一方向唯一，不影响其它命名。
+  const specKey = (name) => String(name || "").trim().toLowerCase().replace(/-c1$/, "-cl");
 
   const escapeHtml = (value) =>
     String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -109,15 +137,20 @@
   // 如 gemini-3.1-flash-image 命中 gemini-3.1-flash-image-preview-4k），多条命中取最长名。
   function matchPrice(host, model, prices) {
     const h = String(host || "");
-    const name = String(model || "");
+    const name = specKey(model);
     let best = null;
     prices.forEach((entry) => {
       if (entry.host && !h.includes(entry.host)) return;
-      const hit = name === entry.model || (entry.prefix && name.startsWith(entry.model));
+      const hit = name === specKey(entry.model) || (entry.prefix && name.startsWith(specKey(entry.model)));
       if (!hit) return;
       if (!best || entry.model.length > best.model.length) best = entry;
     });
     return best;
+  }
+
+  // 规格快照查询：命中返回 {res,caps,credits,note}，没抄过返回 null（调用方不显示，不猜）。
+  function modelSpec(urlOrHost, model) {
+    return matchPrice(hostFrom(urlOrHost), model, DEFAULT_SPECS);
   }
 
   function hostFrom(value) {
@@ -495,11 +528,12 @@
   sync();
 
   window.__MS_USAGE__ = {
-    version: "20261129-3",
+    version: "20261210-3",
     read: () => readJson(KEY) || {},
     aggregate,
     prices: readPrices,
     matchPrice,
     priceLabel,
+    modelSpec,
   };
 })();

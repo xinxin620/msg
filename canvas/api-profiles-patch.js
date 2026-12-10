@@ -703,7 +703,7 @@
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 7px;
-        max-height: 236px;
+        max-height: 320px;
         overflow: auto;
         overflow-anchor: none;
         padding: 2px;
@@ -731,6 +731,12 @@
         accent-color: #ff6a1a;
         flex: 0 0 auto;
       }
+      .ms-api-model__main {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 4px;
+      }
       .ms-api-model__name {
         min-width: 0;
         overflow: hidden;
@@ -738,6 +744,30 @@
         font-size: 11px;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      .ms-api-model__chips {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .ms-api-model__chip {
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: #8f7c6814;
+        color: #7a6656;
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 1.5;
+        white-space: nowrap;
+      }
+      .ms-api-model__chip.is-price {
+        background: #fff1e3;
+        color: #b4530a;
+      }
+      .ms-api-model__chip.is-res {
+        background: #eef4ff;
+        color: #2f5fb3;
       }
       .ms-api-model__tag {
         margin-left: auto;
@@ -1809,6 +1839,38 @@
     return imageModelCandidates(profile.modelCatalog);
   }
 
+  function modelHost(base) {
+    try {
+      return new URL(base).host;
+    } catch {
+      return String(base || "");
+    }
+  }
+
+  // 模型行的附加信息：单价来自「用量统计」的可编辑价目表，分辨率/能力/积分来自本地规格快照。
+  // 两者都是**平台控制台抄录**（上游 /v1/models 不返回），查不到就什么都不加——显示裸名，绝不猜。
+  function modelInfoLookup(host) {
+    const usage = window.__MS_USAGE__;
+    if (!host || !usage?.matchPrice) return () => null;
+    let prices = [];
+    try {
+      prices = usage.prices() || [];
+    } catch {
+      return () => null;
+    }
+    return (model) => {
+      let price = null;
+      let spec = null;
+      try {
+        price = usage.matchPrice(host, model, prices);
+      } catch { /* 价目表异常只丢单价，不影响勾选 */ }
+      try {
+        spec = usage.modelSpec?.(host, model) || null;
+      } catch { /* 同上 */ }
+      return price || spec ? { price, spec } : null;
+    };
+  }
+
   function renderModelSection(profile) {
     const loading = modelRuntime.loading.has(profile.id);
     const models = listableModels(profile);
@@ -1818,12 +1880,35 @@
       profile.modelsBaseUrl &&
       effectiveBase(profile) !== profile.modelsBaseUrl,
     );
+    const infoOf = modelInfoLookup(modelHost(effectiveBase(profile)));
+    let hasInfo = false;
     const rows = models.map((model) => {
       const image = isImageModel(model);
+      const info = infoOf(model);
+      if (info) hasInfo = true;
+      const chips = [];
+      if (info?.price) {
+        chips.push(
+          `<span class="ms-api-model__chip is-price">${escapeHtml(`${info.price.unit}${info.price.label}`)}</span>`,
+        );
+      }
+      if (info?.spec?.res) {
+        chips.push(`<span class="ms-api-model__chip is-res">${escapeHtml(info.spec.res)}</span>`);
+      }
+      const credits = Number(info?.spec?.credits);
+      if (Number.isFinite(credits) && credits > 0) {
+        chips.push(
+          `<span class="ms-api-model__chip">${escapeHtml(`${credits.toLocaleString("zh-CN")} 积分`)}</span>`,
+        );
+      }
+      const title = [model, info?.spec?.note].filter(Boolean).join("\n");
       return `
-        <label class="ms-api-model" title="${escapeHtml(model)}">
+        <label class="ms-api-model" title="${escapeHtml(title)}">
           <input type="checkbox" data-ms-model="${escapeHtml(model)}" ${selected.has(model) ? "checked" : ""} />
-          <span class="ms-api-model__name">${escapeHtml(model)}</span>
+          <span class="ms-api-model__main">
+            <span class="ms-api-model__name">${escapeHtml(model)}</span>
+            ${chips.length ? `<span class="ms-api-model__chips">${chips.join("")}</span>` : ""}
+          </span>
           <span class="ms-api-model__tag${image ? " is-image" : ""}">${image ? "图片" : "其他"}</span>
         </label>
       `;
@@ -1853,6 +1938,7 @@
           : ""
       }
       ${sourceChanged ? '<div class="ms-api-models__note is-warning">接口地址已变更，请重新拉取该地址的模型。</div>' : ""}
+      ${hasInfo ? '<div class="ms-api-models__note">单价与规格是平台控制台的本地抄录快照，会过期；悬停模型行看说明。可在「用量统计」里改价。</div>' : ""}
       ${profile.modelsError ? `<div class="ms-api-models__note is-error">拉取失败：${escapeHtml(profile.modelsError)}</div>` : ""}
       ${models.length
         ? `<div class="ms-api-models__list">${rows}</div>`
@@ -2509,7 +2595,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261130-3",
+    version: "20261210-3",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
