@@ -59,8 +59,8 @@
   const DEFAULT_SPECS = [
     { host: "grsai", model: "nano-banana-3", res: "1K/2K/4K", caps: "图层拆分、原生透明", credits: 1400,
       note: "gemini-nano-banana-3，支持分辨率 1K、2K、4K，不支持 8K。支持图层拆分、原生透明；图层拆分与透明度可通过提示词操作。" },
-    { host: "grsai", model: "gpt-image-2.6", caps: "GIF、SVG", credits: 600,
-      note: "gpt-image-2.6，可生成 GIF、SVG 图。" },
+    { host: "grsai", model: "gpt-image-2.6", res: "1K", caps: "GIF、SVG", credits: 600,
+      note: "gpt-image-2.6，可生成 GIF、SVG 图，支持 1K。" },
     { host: "grsai", model: "gpt-image-2.6-sunburst", res: "1K/2K/4K", caps: "质量 low/medium/high、GIF", credits: 2800,
       note: "gpt-image-2.6-sunburst，支持 1K、2K、4K，支持质量 low、medium、high，支持 GIF 格式。" },
     { host: "grsai", model: "gpt-image-2.6-flare", res: "1K/2K/4K", caps: "质量 low/medium/high、GIF", credits: 2600,
@@ -87,7 +87,7 @@
     { host: "grsai", model: "nano-banana-2-cl", res: "1K", credits: 6000,
       note: "gemini-3.1-flash-image-preview，支持分辨率 1K，稳定。" },
     { host: "grsai", model: "nano-banana-pro-cl", credits: 5000, status: "维护中",
-      note: "控制台标注维护中；卡片未列出分辨率。" },
+      note: "控制台标注维护中；卡片说明被裁，未抄分辨率。" },
     { host: "grsai", model: "nano-banana-2-2k-cl", credits: 9000, note: "控制台卡片说明被裁，未抄分辨率。" },
     { host: "grsai", model: "nano-banana-2-4k-cl", credits: 13000, note: "控制台卡片说明被裁，未抄分辨率。" },
     { host: "grsai", model: "nano-banana-pro-4k-vip", res: "4K", caps: "高成本渠道、稳定但贵", credits: 18000, status: "维护中",
@@ -549,7 +549,7 @@
   sync();
 
   window.__MS_USAGE__ = {
-    version: "20261210-7",
+    version: "20261210-8",
     read: () => readJson(KEY) || {},
     aggregate,
     prices: readPrices,
