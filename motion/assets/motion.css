@@ -217,8 +217,11 @@ details summary:hover { color: var(--text); }
 /* ===== 段卡 ===== */
 .seg-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 12px; overflow: hidden; transition: border-color 0.15s; }
 .seg-card:hover { border-color: var(--border-strong); }
+.seg-card.is-focused { border-color: var(--secondary); box-shadow: 0 0 0 1px rgba(33, 113, 204, 0.25); }
 .seg-head { display: flex; align-items: center; gap: 10px; padding: 13px 16px; cursor: pointer; flex-wrap: wrap; }
 .seg-id { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted-deep); letter-spacing: 0.02em; }
+.seg-id.is-focus { cursor: pointer; text-decoration: underline dotted var(--border-strong); text-underline-offset: 3px; }
+.seg-id.is-focus:hover { color: var(--secondary); text-decoration-color: var(--secondary); }
 .seg-title { font-size: 14.5px; font-weight: 600; flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seg-time { color: var(--text-soft); font-size: 13px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .seg-head .icon { color: var(--muted-deep); transition: transform 0.18s; }
@@ -267,6 +270,47 @@ details summary:hover { color: var(--text); }
 .drive-box video { width: 100%; border-radius: var(--radius-sm); background: #000; max-height: 200px; }
 .badge.st-缺驱动 { color: var(--danger); background: rgba(229, 77, 66, 0.1); }
 .badge.st-缺驱动::before { background: var(--danger); }
+
+/* ===== 作品页双栏：左＝操作列，右＝常驻控制台 ===== */
+.work-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 26px; align-items: start; }
+.work-col { min-width: 0; }
+.rail { position: sticky; top: 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rail-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.rail-stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 8px; text-align: center; }
+.rail-stat b { display: block; font: 600 20px/1.1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
+.rail-stat span { font-size: 11.5px; color: var(--muted); }
+.rail-stat.ok b { color: var(--success); }
+.rail-stat.warn b { color: var(--gold); }
+.rail-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+.rail-preview { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; display: flex; flex-direction: column; gap: 9px; }
+.rail-cap { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; min-width: 0; }
+.rail-cap > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.rail-video { width: 100%; border-radius: var(--radius-sm); background: #000; max-height: 260px; }
+.rail-log { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
+.rail-log-h { font: 600 11px/1 var(--font-latin); letter-spacing: 0.12em; color: var(--muted-deep); margin-bottom: 7px; }
+.rail-log-i { margin: 0 0 4px; font-size: 12px; color: var(--text-soft); font-family: var(--font-mono); overflow-wrap: anywhere; }
+.rail-log-i:last-child { margin-bottom: 0; }
+.rail-log-i.bad { color: var(--danger); }
+.rail-log-i.ok { color: var(--success); }
+.rail-log-i.run { color: var(--secondary); }
+@media (max-width: 1080px) {
+  .work-layout { grid-template-columns: 1fr; }
+  .rail { position: static; }
+}
+
+/* ===== 主音频截取区间播放器 ===== */
+.trim { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 14px; }
+.trim .wave { margin-bottom: 0; }
+.trim-audio { width: 100%; height: 36px; }
+.trim-pos { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--text-soft); white-space: nowrap; }
+
+/* ===== 创作口径（镜头策略/歌曲名/表演要求/场景参考） ===== */
+.dir-block { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 4px; display: flex; flex-direction: column; gap: 12px; }
+.dir-h { font: 600 11px/1 var(--font-latin); letter-spacing: 0.12em; color: var(--muted-deep); }
+.dir-block .field { min-width: 200px; }
+.dir-block .hint { font-size: 12px; }
+.badge.kind-strategy { color: var(--secondary); background: rgba(33, 113, 204, 0.08); }
+.badge.kind-strategy::before { background: var(--secondary); }
 
 /* ===== toast ===== */
 .motion-toast {

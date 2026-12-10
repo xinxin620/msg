@@ -44,9 +44,15 @@
     buffer: null,           // AudioBuffer（整轨解码一次，按段懒切）
     wave: null,
     waveBusy: false,
+    audioUrl: "",           // 整轨 objectURL（给 <audio> 播放器试听，切段/切片仍走 buffer）
+    audioName: "",          // audioUrl 对应哪个文件名，换轨才重建
+    audioPos: 0,            // 播放器上次位置（重渲染不弹回 0）
+    trimAudition: false,    // 正在「试听截取片段」→ 到止点自动停
+    trim: { a: 0, b: null }, // 主音频截取区间（绝对秒，b null＝整轨尾）。段地图活在截取后时间线上
     subs: [],
     subName: "",
-    T: null,                // 音频总时长（秒，一位小数）
+    T: null,                // 工作时长（截取后＝b-a，秒，一位小数）
+    focus: "",              // 右栏预览聚焦的段 ID
     notes: [],
     refs: [],               // [{name, path}] 角色参考图（refs/ 下，生成时真喂）
     pick: new Set(),
@@ -351,9 +357,16 @@
     state.buffer = null;
     state.wave = null;
     state.waveBusy = false;
+    if (state.audioUrl) { URL.revokeObjectURL(state.audioUrl); state.audioUrl = ""; state.audioName = ""; }
     state.subs = [];
     state.subName = "";
     state.T = scan.meta["总时长"] && Number(scan.meta["总时长"]) > 0 ? MAP.roundSec(Number(scan.meta["总时长"])) : null;
+    // 截取区间从 作品.md 还原（起/止绝对秒；止空＝到整轨尾）
+    state.trim = {
+      a: scan.meta["截取起"] && Number(scan.meta["截取起"]) > 0 ? MAP.roundSec(Number(scan.meta["截取起"])) : 0,
+      b: scan.meta["截取止"] && Number(scan.meta["截取止"]) > 0 ? MAP.roundSec(Number(scan.meta["截取止"])) : null,
+    };
+    state.focus = "";
     state.notes = [];
     state.busy = new Set();
     state.notes2 = {};
@@ -438,6 +451,19 @@
   function markDirty() { state.dirty = true; }
   function currentSegs() { return (state.cur && state.cur.segs) || []; }
 
+  /* ---- 截取区间：段地图活在 [a,b] 截出来的时间线上，切片时把秒数加回 a ---- */
+  function trimA() { return state.trim && state.trim.a > 0 ? MAP.roundSec(state.trim.a) : 0; }
+  function fullDur() { return state.buffer ? MAP.roundSec(state.buffer.duration) : state.T; }
+  // 喂切段/相对时间线的字幕：整体左移 a 秒（截出来的时间线从 0 起）。
+  // 只有真设了止点（b）才按窗口尾裁字幕；没设区间时不裁，保持「末条 > T 就发问」的原判据。
+  function effSubs() {
+    const b = state.trim && state.trim.b != null ? state.trim.b : null;
+    const winLen = b != null ? MAP.roundSec(b - trimA()) : null;
+    return MAP.shiftSubs(state.subs, trimA(), winLen);
+  }
+  // 段秒数（截取坐标）→ 整轨绝对秒数
+  function absFrom(sec_) { return MAP.roundSec(trimA() + sec_); }
+
   /* ================= 渲染入口 ================= */
   function render() {
     if (state.view === "work" && state.cur) renderWork();
@@ -458,6 +484,7 @@
     head.appendChild(el("h2", "work-title", cur.name));
     const metaRow = el("div", "row work-meta");
     if (cur.meta["分支"]) metaRow.appendChild(el("span", "badge", cur.meta["分支"]));
+    if (cur.meta["镜头策略"]) metaRow.appendChild(el("span", "badge kind-strategy", cur.meta["镜头策略"]));
     if (state.T != null) metaRow.appendChild(el("span", "badge", "T " + MAP.fmtSec(state.T) + "s"));
     metaRow.appendChild(el("span", "badge", currentSegs().length + " 段"));
     metaRow.appendChild(el("span", "badge", "ComfyUI 出片"));
@@ -477,15 +504,110 @@
     head.appendChild(metaRow);
     body.appendChild(head);
 
-    body.appendChild(isTransfer() ? renderTransferSource() : renderSourceBlock());
+    // 左＝操作列（素材→切段→时间线→出片→分段），右＝常驻控制台（进度＋预览＋日志）
+    const layout = el("div", "work-layout");
+    const col = el("div", "work-col");
+    col.appendChild(isTransfer() ? renderTransferSource() : renderSourceBlock());
     if (currentSegs().length) {
-      body.appendChild(renderCutBlock());
-      if (!isTransfer()) body.appendChild(renderTimelineBlock());
-      body.appendChild(renderGenBlock());
+      col.appendChild(renderCutBlock());
+      if (!isTransfer()) col.appendChild(renderTimelineBlock());
+      col.appendChild(renderGenBlock());
       const done = currentSegs().filter((s) => DATA.deriveSegState(s, cur, segOpts()) === "已采用").length;
-      body.appendChild(sec(isTransfer() ? "03" : "05", "分段", `${currentSegs().length} 段 · 已采用 ${done}`));
-      for (const seg of currentSegs()) body.appendChild(renderSegCard(seg));
+      col.appendChild(sec(isTransfer() ? "04" : "05", "分段", `${currentSegs().length} 段 · 已采用 ${done}`));
+      for (const seg of currentSegs()) col.appendChild(renderSegCard(seg));
     }
+    layout.appendChild(col);
+    layout.appendChild(renderRail());
+    body.appendChild(layout);
+  }
+
+  /* ---- 右栏控制台：进度概览 + 聚焦段预览 + 本次日志（全从内存/文件系统现算，不假装历史） ---- */
+  function renderRail() {
+    const cur = state.cur;
+    const rail = el("aside", "rail");
+    rail.appendChild(sec(null, "任务进度", "实时"));
+
+    const segs = currentSegs();
+    const counts = {};
+    for (const s of segs) { const st = DATA.deriveSegState(s, cur, segOpts()); counts[st] = (counts[st] || 0) + 1; }
+    const tiles = el("div", "rail-stats");
+    for (const [label, val, cls] of [
+      ["段数", segs.length, ""],
+      ["已采用", counts["已采用"] || 0, "ok"],
+      ["待处理", (counts["待出片"] || 0) + (counts["待取舍"] || 0) + (counts["缺提示词"] || 0) + (counts["缺驱动"] || 0) + (counts["待切"] || 0), "warn"],
+    ]) {
+      const t = el("div", "rail-stat" + (cls ? " " + cls : ""));
+      t.appendChild(el("b", null, String(val)));
+      t.appendChild(el("span", null, label));
+      tiles.appendChild(t);
+    }
+    rail.appendChild(tiles);
+
+    if (segs.length) {
+      const bar = el("div", "rail-bar");
+      for (const st of ["待切", "缺驱动", "缺提示词", "待出片", "待取舍", "已采用"]) {
+        if (counts[st]) bar.appendChild(el("span", "badge st-" + st, `${st} ${counts[st]}`));
+      }
+      rail.appendChild(bar);
+    }
+
+    // 预览：聚焦段（点段卡标题即聚焦）；没聚焦就挑第一段有片的
+    const preview = el("div", "rail-preview");
+    let seg = segs.find((s) => s.id === state.focus) || null;
+    if (!seg) seg = segs.find((s) => (cur.videos && cur.videos[s.id] && cur.videos[s.id].file) || s.drive) || segs[0] || null;
+    if (seg) {
+      const vinfo = (cur.videos && cur.videos[seg.id]) || { file: "", versions: [] };
+      const cap = el("div", "rail-cap");
+      cap.appendChild(el("span", "seg-id", seg.id));
+      cap.appendChild(el("span", null, seg.title || ""));
+      cap.appendChild(el("span", "seg-time", `${MAP.fmtSec(seg.from)}–${MAP.fmtSec(seg.to)}s`));
+      preview.appendChild(cap);
+      if (vinfo.file) {
+        const vd = document.createElement("video");
+        vd.controls = true;
+        vd.className = "rail-video";
+        preview.appendChild(vd);
+        attachClip(seg, vinfo.file, vd);
+        const vr = el("div", "row");
+        vr.appendChild(el("span", "hint", vinfo.pinned ? `已钉 ${vinfo.file}` : `最新 ${vinfo.file}`));
+        if (vinfo.versions.length > 1) {
+          const sel = document.createElement("select");
+          for (const v of [...vinfo.versions].reverse()) {
+            const o = el("option", null, v.name); o.value = v.name;
+            if (v.name === vinfo.file) o.selected = true;
+            sel.appendChild(o);
+          }
+          sel.addEventListener("change", () => pinAdopted(seg.id, sel.value));
+          vr.appendChild(sel);
+        } else if (!vinfo.pinned) {
+          vr.appendChild(btn("btn-ghost btn-mini", "钉定", () => pinAdopted(seg.id, vinfo.file)));
+        }
+        preview.appendChild(vr);
+      } else if (isTransfer() && seg.drive) {
+        const vd = document.createElement("video");
+        vd.controls = true; vd.muted = true; vd.className = "rail-video";
+        preview.appendChild(vd);
+        attachDrive(seg, vd);
+        preview.appendChild(el("p", "hint", `驱动 ${seg.drive}（还没出成片）`));
+      } else {
+        preview.appendChild(el("p", "gen-note", "这段还没出过片。"));
+      }
+    } else {
+      preview.appendChild(el("p", "gen-note", "先切段，这里显示聚焦段的成片预览。"));
+    }
+    rail.appendChild(preview);
+
+    // 本次运行日志（内存态，刷新即清——不假装成任务历史）
+    const notes = Object.entries(state.notes2);
+    if (notes.length) {
+      const log = el("div", "rail-log");
+      log.appendChild(el("div", "rail-log-h", "本次日志"));
+      for (const [id, n] of notes.slice(-8).reverse()) {
+        log.appendChild(el("p", "rail-log-i " + (n.cls || ""), `${id} ${n.text}`));
+      }
+      rail.appendChild(log);
+    }
+    return rail;
   }
 
   /* ---- 动作迁移：一段一条驱动视频（没有音轨，时长取视频本身） ---- */
@@ -595,6 +717,7 @@
       state.buffer = null;
       state.wave = null;
       state.waveBusy = true;
+      state.trim = { a: 0, b: null }; // 换轨＝整轨重来，旧区间作废
       markDirty();
       render();
       await ensureBuffer(file);
@@ -655,7 +778,7 @@
     fields.appendChild(tf);
 
     box.appendChild(fields);
-    if (state.buffer && state.T) box.appendChild(renderWave());
+    if (state.buffer) box.appendChild(renderTrimPlayer());
     if (state.waveBusy) {
       const p = el("p", "hint");
       p.appendChild(el("span", "spin"));
@@ -663,10 +786,13 @@
       box.appendChild(p);
     }
 
+    // 创作口径（落作品.md，进每一段素材包，不用每段重贴）：镜头策略三选 + 歌曲名 + 表演要求 + 场景参考
+    box.appendChild(renderDirectionFields());
+
     const cutRow = el("div", "row");
-    cutRow.appendChild(btn("btn-primary", state.subs.length ? "按字幕气口切段" : "按秒均分切段（无字幕）", () => {
+    cutRow.appendChild(btn("btn-primary", effSubs().length ? "按字幕气口切段" : "按秒均分切段（无字幕）", () => {
       if (state.T == null) { toast("先导入音轨，或手动填总时长 T", true); return; }
-      const r = MAP.planSegments({ subs: state.subs, T: state.T, branch: branchIdFromCn(state.cur.meta["分支"]) });
+      const r = MAP.planSegments({ subs: effSubs(), T: state.T, branch: branchIdFromCn(state.cur.meta["分支"]) });
       if (!r.ok) { toast(r.question, true); return; }
       const oldByKey = {};
       const oldById = {};
@@ -709,6 +835,13 @@
       file = await FS.readBlob(state.token, workRel(state.cur.name, `${DATA.AUDIO_DIR}/${state.cur.meta["音频"]}`));
     }
     if (!file) throw new Error("没有音轨可解码");
+    // 整轨 objectURL 给 <audio> 试听（与解码各走各的：decodeBlob 已消费 file 的 arrayBuffer，
+    // 但 Blob 本身可重复读，URL 另建一份不冲突）。换轨才重建。
+    if (state.audioName !== state.cur.meta["音频"]) {
+      if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
+      state.audioUrl = URL.createObjectURL(file instanceof Blob ? file : new Blob([file]));
+      state.audioName = state.cur.meta["音频"];
+    }
     state.buffer = await AUD.decodeBlob(file);
     state.waveBusy = false;
     const ch = state.buffer.getChannelData(0);
@@ -724,44 +857,207 @@
     return state.buffer;
   }
 
-  function renderWave() {
-    const wrap = el("div");
-    if (!state.wave) return wrap;
-    const w = el("div", "wave");
+  /* ---- 主音频截取区间：整轨太长（前奏杂音/尾部静音/只做副歌）时先框 [a,b]，
+         段地图活在截出来的时间线上（0 起）。切片时 absFrom() 把秒数加回 a。 ---- */
+  function renderTrimPlayer() {
+    const wrap = el("div", "trim");
+    const full = fullDur();
+    if (!state.audioUrl || !full) {
+      wrap.appendChild(el("p", "hint", "导入音轨后这里出现播放器：拖到想开始的位置点「设为开始」，尾部同理设「设为结束」。"));
+      return wrap;
+    }
+    const a = trimA();
+    const b = state.trim.b != null ? state.trim.b : full;
+
+    // 波形画布：整轨峰值，[a,b] 之外压暗，切点竖线按绝对秒落位
     const cv = document.createElement("canvas");
     const W = 720; const H = 88;
     cv.width = W; cv.height = H;
-    const ctx = cv.getContext("2d");
-    const bw = W / state.wave.length;
-    for (let i = 0; i < state.wave.length; i += 1) {
-      const h = Math.max(2, state.wave[i] * (H - 14));
-      ctx.fillStyle = "#8f96a3";
-      ctx.fillRect(Math.round(i * bw + 1), Math.round((H - h) / 2), Math.max(2, Math.round(bw - 2)), Math.round(h));
+    cv.className = "wave-cv";
+    wrap.appendChild(el("div", "wave")).appendChild(cv);
+    const paint = (playSec) => {
+      const ctx = cv.getContext("2d");
+      ctx.clearRect(0, 0, W, H);
+      const peaks = state.wave || [];
+      const bw = W / (peaks.length || 1);
+      for (let i = 0; i < peaks.length; i += 1) {
+        const h = Math.max(2, peaks[i] * (H - 14));
+        const t = (i / peaks.length) * full;
+        const inWin = t >= a - 1e-9 && t <= b + 1e-9;
+        ctx.fillStyle = inWin ? "#9aa1af" : "#3a3d44"; // 窗口外压暗＝被截掉的素材
+        ctx.fillRect(Math.round(i * bw + 1), Math.round((H - h) / 2), Math.max(2, Math.round(bw - 2)), Math.round(h));
+      }
+      // 窗口两侧边界（金＝截取框）
+      ctx.strokeStyle = "#e0a34a"; ctx.lineWidth = 2;
+      for (const edge of [a, b]) {
+        const x = Math.round((edge / full) * W);
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      }
+      // 切点竖线（段活在截取时间线上，落位要加回 a）
+      ctx.strokeStyle = "rgba(122,180,255,0.85)"; ctx.lineWidth = 1.5;
+      for (const s of currentSegs()) {
+        const x = Math.round((absFrom(s.to) / full) * W);
+        if (x > 0 && x < W) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+      }
+      // 播放头
+      if (playSec != null) {
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
+        const x = Math.round((playSec / full) * W);
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      }
+    };
+    paint(null);
+
+    const au = document.createElement("audio");
+    au.controls = true;
+    au.src = state.audioUrl;
+    au.className = "trim-audio";
+    state.audioEl = au;
+    au.addEventListener("loadedmetadata", () => {
+      // 重渲染（设边界/改 T）别把播放头弹回 0：恢复到上次位置
+      if (state.audioPos > 0 && Number.isFinite(au.duration) && state.audioPos < au.duration) {
+        try { au.currentTime = state.audioPos; } catch (_) {}
+      }
+    });
+    au.addEventListener("timeupdate", () => {
+      state.audioPos = au.currentTime;
+      posEl.textContent = `${MAP.fmtSec(au.currentTime)} / ${MAP.fmtSec(full)}s`;
+      paint(au.currentTime);
+      // 播到窗口止点自动停（只试听截取片段时用）
+      if (state.trimAudition && state.trim.b != null && au.currentTime >= state.trim.b - 0.05) {
+        au.pause(); state.trimAudition = false;
+      }
+    });
+    wrap.appendChild(au);
+
+    const posEl = el("span", "trim-pos", `${MAP.fmtSec(state.audioPos || 0)} / ${MAP.fmtSec(full)}s`);
+    const row = el("div", "row");
+    row.appendChild(posEl);
+    row.appendChild(btn("btn-ghost btn-mini", "以播放位置设为开始", () => {
+      const t = MAP.roundSec(au.currentTime);
+      if (state.trim.b != null && t >= state.trim.b) { toast("开始点要在结束点前面", true); return; }
+      state.trim.a = t;
+      onTrimChanged();
+    }));
+    row.appendChild(btn("btn-ghost btn-mini", "以播放位置设为结束", () => {
+      const t = MAP.roundSec(au.currentTime);
+      if (t <= trimA()) { toast("结束点要在开始点后面", true); return; }
+      state.trim.b = t >= full - 0.05 ? null : t;
+      onTrimChanged();
+    }));
+    row.appendChild(btn("btn-ghost btn-mini", "试听截取片段", () => {
+      au.currentTime = trimA();
+      state.trimAudition = true;
+      au.play().catch((e) => toast("浏览器拦了自动播放，点一下播放键再试听：" + errText(e), true));
+    }));
+    if (trimA() > 0 || state.trim.b != null) {
+      row.appendChild(btn("btn-ghost btn-mini", "清除区间（用整轨）", () => {
+        state.trim = { a: 0, b: null };
+        onTrimChanged();
+      }));
     }
-    // 切点竖线叠在波形上（只读；数值改动在下方表格）
-    ctx.strokeStyle = "rgba(122,180,255,0.85)";
-    ctx.lineWidth = 2;
-    let acc = 0;
-    for (const s of currentSegs()) {
-      acc += MAP.toDeci(MAP.roundSec(s.to - s.from));
-      const x = Math.round((acc / 10 / state.T) * W);
-      if (x < W) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-    }
-    w.appendChild(cv);
-    wrap.appendChild(w);
-    // 秒刻度放在亮底上：深波形条只当内容，数字本身要可读
-    const times = el("div", "wave-times");
-    const N = Math.max(2, Math.min(8, Math.floor(state.T / 15) + 1));
-    for (let k = 0; k <= N; k += 1) {
-      const m = el("span", "wt");
-      m.appendChild(el("i"));
-      m.appendChild(el("b", null, k === 0 || k === N ? `${MAP.fmtSec((state.T * k) / N)}s` : String(Math.round((state.T * k) / N))));
-      m.style.left = `${(k / N) * 100}%`;
-      times.appendChild(m);
-    }
-    wrap.appendChild(times);
-    wrap.appendChild(el("div", "wave-legend", "蓝线＝切点（只读）。对不上气口就在下表改数值。"));
+    wrap.appendChild(row);
+
+    const winLen = MAP.roundSec(b - a);
+    wrap.appendChild(el("p", "hint",
+      (a > 0 || state.trim.b != null)
+        ? `截取区间 ${MAP.fmtSec(a)}–${MAP.fmtSec(b)}s（工作时长 ${MAP.fmtSec(winLen)} 秒）。切段、切片、素材包都按这段算；出片时自动加回 ${MAP.fmtSec(a)} 秒偏移，喂工作流的仍是本段音频。`
+        : `整轨 ${MAP.fmtSec(full)} 秒全用（没截区间）。`));
     return wrap;
+  }
+
+  // 改区间＝工作时长跟着变；旧切段活在旧坐标上，必须重切才对齐
+  function onTrimChanged() {
+    const full = fullDur();
+    const a = trimA();
+    const b = state.trim.b != null ? state.trim.b : full;
+    state.T = MAP.roundSec(b - a);
+    if (currentSegs().length) {
+      state.cur.segs = [];
+      state.pick = new Set();
+      state.notes = ["改了截取区间，切段表已清空——按新区间重新切段。"];
+    }
+    markDirty();
+    render();
+  }
+
+  /* ---- 创作口径区：镜头策略 / 歌曲名 / 表演要求 / 场景参考（全落 作品.md） ---- */
+  const SHOT_STRATEGIES = [
+    ["一镜到底", "整片一个机位不切，靠动作和运镜撑"],
+    ["自动切换", "同场景多机位自动切，不换地点"],
+    ["剧情 MV", "一段一景可跨场景，按画面叙事走"],
+  ];
+  function renderDirectionFields() {
+    const meta = state.cur.meta;
+    const wrap = el("div", "dir-block");
+    wrap.appendChild(el("div", "dir-h", "创作口径（写进 作品.md，每段素材包自动带上）"));
+
+    const f1 = el("div", "field");
+    f1.appendChild(el("label", null, "镜头策略"));
+    const chips = el("div", "chips");
+    for (const [name, hint] of SHOT_STRATEGIES) {
+      const c = btn("chip" + (meta["镜头策略"] === name ? " is-on" : ""), name, () => {
+        meta["镜头策略"] = meta["镜头策略"] === name ? "" : name;
+        markDirty(); render();
+      }, hint);
+      chips.appendChild(c);
+    }
+    f1.appendChild(chips);
+    f1.appendChild(el("span", "hint", "这只决定素材包里给模型的口径（换不换场景），不假装能直接控制模型——真能控的是提示词文字。"));
+    wrap.appendChild(f1);
+
+    const row2 = el("div", "fields");
+    const fs = el("div", "field");
+    fs.appendChild(el("label", null, "歌曲名（可空）"));
+    const song = document.createElement("input");
+    song.className = "wide";
+    song.value = meta["歌曲名"] || "";
+    song.placeholder = "如：林俊杰 杀手 女声版";
+    song.addEventListener("input", () => { meta["歌曲名"] = song.value; markDirty(); });
+    fs.appendChild(song);
+    row2.appendChild(fs);
+
+    const fc = el("div", "field");
+    fc.appendChild(el("label", null, "场景参考图（可空，存 refs/，出片时并入参考图）"));
+    const cRow = el("div", "row");
+    cRow.appendChild(el("span", null, meta["场景参考"] || "未选"));
+    cRow.appendChild(filePick("选场景图", "image/*", async (file) => {
+      const name = safeName(file.name);
+      await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.REFS_DIR}/${name}`), file, file.type || "image/png");
+      meta["场景参考"] = name;
+      await reloadRefs();
+      markDirty(); render();
+    }));
+    if (meta["场景参考"]) {
+      cRow.appendChild(btn("btn-ghost btn-mini", "清除", () => {
+        delete meta["场景参考"]; markDirty(); render();
+      }));
+    }
+    fc.appendChild(cRow);
+    row2.appendChild(fc);
+    wrap.appendChild(row2);
+
+    const fb = el("div", "field");
+    fb.appendChild(el("label", null, "内容与表演要求（可空，进每段素材包，不用每段重贴）"));
+    const brief = document.createElement("textarea");
+    brief.className = "seg-ta small";
+    brief.rows = 2;
+    brief.value = meta["表演要求"] || "";
+    brief.placeholder = "如：酷酷的风格，眼神别躲镜头；副歌情绪起来";
+    brief.addEventListener("input", () => { meta["表演要求"] = brief.value; markDirty(); });
+    fb.appendChild(brief);
+    wrap.appendChild(fb);
+    return wrap;
+  }
+
+  // refs/ 重扫（角色参考图 + 场景参考都在这目录）
+  async function reloadRefs() {
+    try {
+      const l = await FS.listDir(state.token, workRel(state.cur.name, DATA.REFS_DIR));
+      state.refs = l.files
+        .filter((f) => /\.(png|jpe?g|webp)$/i.test(f.name))
+        .map((f) => ({ name: f.name, path: workRel(state.cur.name, `${DATA.REFS_DIR}/${f.name}`) }));
+    } catch (_) { state.refs = []; }
   }
 
   /* ---- 切段表：改「起」＝挪上一段的刀口，全表始终无缝无洞 ---- */
@@ -901,7 +1197,7 @@
     const TT = state.T != null ? state.T : pairs[pairs.length - 1][1];
     const r = MAP.parseLiangmv(MAP.serializeLiangmv(pairs, TT));
     for (const e of r.errors) if (!/时长.*不在/.test(e)) toast("时间线规则：" + e, true);
-    const rebuilt = MAP.segmentsFromPairs(pairs, state.subs, TT);
+    const rebuilt = MAP.segmentsFromPairs(pairs, effSubs(), TT);
     rebuilt.forEach((s, k) => {
       const old = segs[k];
       if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; }
@@ -933,7 +1229,7 @@
       if (state.T != null && Math.abs(r.T - state.T) > 0.05 && !window.confirm(`时间线末点 ${MAP.fmtSec(r.T)}s ≠ T ${MAP.fmtSec(state.T)}s，以时间线为准？`)) return;
       state.T = r.T;
       const segs = currentSegs();
-      state.cur.segs = MAP.segmentsFromPairs(r.pairs, state.subs, r.T).map((s, k) => {
+      state.cur.segs = MAP.segmentsFromPairs(r.pairs, effSubs(), r.T).map((s, k) => {
         const old = segs[k];
         if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; }
         return s;
@@ -949,6 +1245,9 @@
   async function saveAll() {
     const cur = state.cur;
     cur.meta["总时长"] = state.T != null ? MAP.fmtSec(state.T) : "";
+    // 截取区间落绝对秒（起 0 且止空＝整轨，不落行）
+    cur.meta["截取起"] = trimA() > 0 ? MAP.fmtSec(trimA()) : "";
+    cur.meta["截取止"] = state.trim.b != null ? MAP.fmtSec(state.trim.b) : "";
     await FS.writeText(state.token, workRel(cur.name, DATA.WORK_FILE), DATA.serializeWorkMeta(cur.meta));
     await FS.writeText(state.token, workRel(cur.name, DATA.SEG_FILE), DATA.serializeSegFile(currentSegs(), RENDER));
     state.dirty = false;
@@ -1147,9 +1446,13 @@
     const tr_ = isTransfer();
     const st = DATA.deriveSegState(seg, cur, segOpts());
     const card = el("div", "seg-card");
+    if (state.focus === seg.id) card.classList.add("is-focused");
     const head = el("div", "seg-head");
     head.appendChild(el("span", "badge st-" + st, st));
-    head.appendChild(el("span", "seg-id", seg.id));
+    const idSpan = el("span", "seg-id is-focus", seg.id);
+    idSpan.title = "在右栏预览这一段";
+    idSpan.addEventListener("click", (e) => { e.stopPropagation(); state.focus = seg.id; render(); });
+    head.appendChild(idSpan);
     const t = el("span", "seg-title");
     t.appendChild(document.createTextNode(seg.title || `第 ${seg.index || 1} 段`));
     if (seg.noLyrics) {
@@ -1206,7 +1509,7 @@
         meta: { ...cur.meta, 总时长: state.T != null ? MAP.fmtSec(state.T) : "" },
         seg,
         segments: currentSegs(),
-        subs: state.subs,
+        subs: effSubs(),
         skeletonText: state.skeletonId && GEN ? (GEN.templateById(state.skeletonId) || {}).content || "" : "",
         refImages: state.refs,
         map: MAP,
@@ -1217,7 +1520,7 @@
     if (!tr_) arow.appendChild(btn("btn-ghost btn-mini", "切本段WAV", async () => {
       try {
         await ensureBuffer();
-        const wav = await AUD.sliceToWavBlob(state.buffer, seg.from, seg.to);
+        const wav = await AUD.sliceToWavBlob(state.buffer, absFrom(seg.from), absFrom(seg.to));
         const a = document.createElement("a");
         a.href = URL.createObjectURL(wav);
         a.download = AUD.sliceFileName(seg.id, seg.from, seg.to);
@@ -1388,7 +1691,7 @@
       meta: { ...state.cur.meta, 总时长: state.T != null ? MAP.fmtSec(state.T) : "" },
       seg,
       segments: currentSegs(),
-      subs: state.subs,
+      subs: effSubs(),
       skeletonText: tpl ? tpl.content : "",
       refImages: state.refs,
       map: MAP,
@@ -1452,12 +1755,12 @@
           throw new Error(`工作流没有音频输入节点（LoadAudio / DT_MediaLoader 的 audios 槽），原音频接不进去。换带音频槽的工作流，或到画布把音频节点接上再存。`);
         }
         if (!state.buffer) await ensureBuffer();
-        // 预检②：段止点不能超出音频实际长度（切出空 WAV＝嘴不动）
-        if (state.buffer && seg.to > state.buffer.duration + 0.05) {
-          throw new Error(`本段止点 ${MAP.fmtSec(seg.to)}s 超出音频实际 ${MAP.fmtSec(state.buffer.duration)}s，切出来是空音频。回切段表把止点改对。`);
+        // 预检②：段止点（绝对坐标＝截取起点+a）不能超出音频实际长度（切出空 WAV＝嘴不动）
+        if (state.buffer && absFrom(seg.to) > state.buffer.duration + 0.05) {
+          throw new Error(`本段止点（绝对 ${MAP.fmtSec(absFrom(seg.to))}s）超出音频实际 ${MAP.fmtSec(state.buffer.duration)}s，切出来是空音频。回切段表或截取区间改对。`);
         }
         note2(seg, "run", "切本段音频…");
-        wav = await AUD.sliceToWavBlob(state.buffer, seg.from, seg.to);
+        wav = await AUD.sliceToWavBlob(state.buffer, absFrom(seg.from), absFrom(seg.to));
       }
 
       const images = [];

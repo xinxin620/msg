@@ -321,6 +321,30 @@
   }
 
   /* ===== 段内相对时间线（提示词 Timeline 用本段相对时间，0 到本段时长） ===== */
+  /* ===== 主音频截取区间 =====
+     整轨太长（前奏杂音/尾部静音/只想做副歌）时，先框一个 [a, a+winLen] 再切段。
+     段地图一律活在「截取后时间线」上（0 起），落盘/喂工作流/素材包同源，
+     所以切片时只要把字幕整体左移 a 秒、并把越过窗口尾的裁掉就能对上——不另造一套坐标。
+     返回新数组，不改入参（fromRaw/toRaw 一起移，硬气口判据不受影响）。 */
+  function shiftSubs(subs, offset, winLen) {
+    const o = roundSec(Math.max(0, Number(offset) || 0));
+    const clip = Number.isFinite(winLen) && winLen > 0 ? roundSec(winLen) : null;
+    let out = (subs || []).map((s) => ({
+      ...s,
+      from: roundSec(s.from - o), to: roundSec(s.to - o),
+      fromRaw: Number(((s.fromRaw ?? s.from) - o).toFixed(3)),
+      toRaw: Number(((s.toRaw ?? s.to) - o).toFixed(3)),
+    }));
+    if (clip != null) {
+      out = out
+        .map((s) => ({ ...s, from: roundSec(Math.max(0, s.from)), to: Math.min(s.to, clip) }))
+        .filter((s) => s.from < clip - 1e-9 && s.to > s.from + 1e-9);
+    } else {
+      out = out.filter((s) => s.to > 0 && s.to > s.from);
+    }
+    return out;
+  }
+
   function relativeTimeline(seg, subs) {
     const out = [0];
     for (const s of subs) {
@@ -371,7 +395,7 @@
   const api = {
     LIANGMV_HEAD, SEG_MIN, SEG_MAX, HARD_GAP, TAIL_EPS,
     toDeci, fromDeci, roundSec, fmtSec,
-    parseTimestamp, parseSubtitles, checkConsistency,
+    parseTimestamp, parseSubtitles, checkConsistency, shiftSubs,
     planSegments, uniformCuts, segmentsFromPairs, relativeTimeline,
     serializeLiangmv, parseLiangmv, segId, BRANCH_NAMES,
     pcmToWav, sampleRange,
