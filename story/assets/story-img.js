@@ -22,8 +22,11 @@
   // 提交/取图走 server.py 的 /__comfy/ 转发（代理已带 X-MS-Comfy-Key，无需改 ComfyUI 跨源参数）。
   const COMFY_KEY = "manshiguang:canvas-comfyui";
   const COMFY_PROXY = "/__comfy/";
+  // 池缺席（漏挂 comfy-pool.js）退本文件旧常量；进池后排队会推高墙钟时间，上限由池统一放宽
+  const POOL = () => window.__MS_COMFY_POOL__ || null;
   const COMFY_POLL_MS = 1500;
   const COMFY_TIMEOUT_MS = 10 * 60 * 1000;
+  const comfyWaitMs = () => (POOL() ? POOL().TIMEOUTS.storyWaitMs : COMFY_TIMEOUT_MS);
   const COMFY_HELPER = () => window.__MS_COMFY_WORKFLOW__;
 
   function readJson(key, fallback) {
@@ -569,8 +572,10 @@
     }
   }
 
-  // 画布 ComfyUI 设置（与 comfy-node-patch readComfyState 同键同形）：{ activeId, profiles[{id,name,baseUrl,apiKey,selectedWorkflows}] }。
+  // 画布 ComfyUI 设置 v3：{ activeId, poolIds[], profiles[{id,kind,name,baseUrl,apiKey,selectedWorkflows}] }。
+  // 解析口径唯一在 comfy-pool.js（与画布/设置页同函数，v2 自动迁移）；漏挂脚本才退本文件旧算法。
   function readComfyState() {
+    if (POOL()) return POOL().readComfyState();
     const stored = readJson(COMFY_KEY, null);
     if (stored && Array.isArray(stored.profiles)) return stored;
     return { activeId: "local", profiles: [
@@ -579,10 +584,11 @@
     ] };
   }
 
-  // active ComfyUI profile + 它已勾选的工作流（与画布 checkedPathsOf 同口径：不按条目地址过滤）。
+  // 当前配置 profile + 它已勾选的工作流（与画布 checkedPathsOf 同口径：不按条目地址过滤）。
+  // 勾选清单仍挂在 active 卡上；提交给哪台由任务池决定（generateImageComfy 内 POOL().pickTarget），互不冲突。
   function comfyConfig() {
     const cs = readComfyState();
-    const profile = cs.profiles.find((p) => p && p.id === cs.activeId) || cs.profiles[0] || null;
+    const profile = POOL() ? POOL().activeProfile(cs) : (cs.profiles.find((p) => p && p.id === cs.activeId) || cs.profiles[0] || null);
     if (!profile || !profile.baseUrl || !normalizeComfyUrl(profile.baseUrl)) {
       return { ready: false, missing: ["ComfyUI 服务地址", "请先到「设置 · ComfyUI 设置」填好并启用一个 ComfyUI"] };
     }
@@ -596,7 +602,8 @@
     }
     const missing = [];
     if (!paths.length) missing.push("没有已勾选的 ComfyUI 工作流，请到画布 ComfyUI 节点或「ComfyUI 设置」勾选");
-    return { ready: missing.length === 0, profile, base: url, key: profile.apiKey || "", workflows: paths, missing };
+    const pool = POOL() ? POOL().poolMembers(cs) : [];
+    return { ready: missing.length === 0, profile, base: url, key: profile.apiKey || "", workflows: paths, missing, pool, poolSize: pool.length };
   }
 
   function comfyHeaders(profile) {
@@ -1104,76 +1111,93 @@
 
   // 出图：读工作流 → 注入提示词 → 覆写用户参数 → /__comfy/prompt 提交 → /__comfy/history 轮询 → 取第一张输出图。
   // 结果经 /__comfy/view? 下载成 Blob（dataUrl 或 url，交给 resultToBlob 落盘，沿用保留历史）。
-  async function generateImageComfy({ prompt, workflowPath, model, signal, paramEdits, offGroups, authoritative = true } = {}) {
+  // backend=""或"auto"＝任务池自动挑最闲的一台；传 profileId＝钉定。整条链（读盘/提交/轮询/取图）钉同一台。
+  async function generateImageComfy({ prompt, workflowPath, model, signal, paramEdits, offGroups, authoritative = true, backend = "" } = {}) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
+    if (!workflowPath) throw new Error("没有选中 ComfyUI 工作流，请先在画布 ComfyUI 设置里勾选一个。");
     const cfg = comfyConfig();
     if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。`);
-    const base = cfg.base;
-    const headers = comfyHeaders(cfg.profile);
-    if (!workflowPath) throw new Error("没有选中 ComfyUI 工作流，请先在画布 ComfyUI 设置里勾选一个。");
-
-    const types = await comfyObjectInfo(base, cfg.key);
-    const basePrompt = await comfyReadWorkflow(base, cfg.key, workflowPath, { offGroups: offGroups || [], types, force: true });
-    if (authoritative) clearBakedTemplates(basePrompt); // 02 无参考图，authoritative 只清烧死文本模板
-    let finalPrompt = injectPrompt(basePrompt, String(prompt || ""));
-    if (paramEdits && Object.keys(paramEdits).length) {
-      finalPrompt = helper.applyEdits(finalPrompt, capWfEdits(paramEdits));
+    let target = { id: cfg.profile.id, name: cfg.profile.name, base: cfg.base, apiKey: cfg.key };
+    try {
+      if (POOL()) target = await POOL().pickTarget({ overrideId: backend === "auto" ? "" : backend });
+    } catch (error) {
+      // 池挑不出机器（没配地址/池空且无 active）：给中文出路，别把英文/undefined 甩出来
+      throw new Error(error?.message || "没有可用的 ComfyUI，请检查「ComfyUI 设置」。");
     }
+    const base = target.base;
+    const key = target.apiKey || "";
+    const headers = comfyHeaders({ apiKey: key });
+    try {
+      const types = await comfyObjectInfo(base, key);
+      const basePrompt = await comfyReadWorkflow(base, key, workflowPath, { offGroups: offGroups || [], types, force: true });
+      if (authoritative) clearBakedTemplates(basePrompt); // 02 无参考图，authoritative 只清烧死文本模板
+      let finalPrompt = injectPrompt(basePrompt, String(prompt || ""));
+      if (paramEdits && Object.keys(paramEdits).length) {
+        finalPrompt = helper.applyEdits(finalPrompt, capWfEdits(paramEdits));
+      }
 
-    const submitResp = await fetch(`${COMFY_PROXY}prompt?base=${encodeURIComponent(base)}`, {
-      method: "POST", headers, body: JSON.stringify({ prompt: finalPrompt }), signal, mode: "same-origin",
-    });
-    const submitText = await submitResp.text();
-    let submitPayload = null;
-    try { submitPayload = JSON.parse(submitText); } catch (_) { submitPayload = null; }
-    if (!submitResp.ok) {
-      const msg = submitPayload?.node_errors ? JSON.stringify(submitPayload.node_errors).slice(0, 200) : `HTTP ${submitResp.status}`;
-      throw new Error(`ComfyUI 提交失败：${msg}`);
-    }
-    const promptId = submitPayload?.prompt_id;
-    if (!promptId) throw new Error("ComfyUI 没有返回任务编号，无法跟踪结果。");
+      const submitResp = await fetch(`${COMFY_PROXY}prompt?base=${encodeURIComponent(base)}`, {
+        method: "POST", headers, body: JSON.stringify({ prompt: finalPrompt }), signal, mode: "same-origin",
+      });
+      const submitText = await submitResp.text();
+      let submitPayload = null;
+      try { submitPayload = JSON.parse(submitText); } catch (_) { submitPayload = null; }
+      if (!submitResp.ok) {
+        const msg = submitPayload?.node_errors ? JSON.stringify(submitPayload.node_errors).slice(0, 200) : `HTTP ${submitResp.status}`;
+        throw new Error(`ComfyUI 提交失败（${target.name || base}）：${msg}`);
+      }
+      const promptId = submitPayload?.prompt_id;
+      if (!promptId) throw new Error("ComfyUI 没有返回任务编号，无法跟踪结果。");
 
-    const deadline = Date.now() + COMFY_TIMEOUT_MS;
-    while (Date.now() < deadline) {
-      if (signal?.aborted) throw new Error("已停止生成。");
-      await sleep(COMFY_POLL_MS, signal);
-      const historyResp = await fetch(
-        `${COMFY_PROXY}history/${encodeURIComponent(promptId)}?base=${encodeURIComponent(base)}`,
-        { method: "GET", headers, signal, mode: "same-origin" },
-      );
-      const historyText = await historyResp.text();
-      let history = null;
-      try { history = JSON.parse(historyText); } catch (_) { history = null; }
-      if (!historyResp.ok) throw new Error(history?.error || `HTTP ${historyResp.status}`);
-      const entry = history?.[promptId];
-      if (!entry) continue;
-      const statusStr = entry.status?.status_str;
-      if (statusStr === "error") {
-        const messages = Array.isArray(entry.status?.messages) ? entry.status.messages : [];
-        let text = "";
-        for (const m of messages) {
-          const detail = Array.isArray(m) ? m[1] : null;
-          text = detail?.exception_message || detail?.message || (typeof m === "string" ? m : "") || text;
+      const deadline = Date.now() + comfyWaitMs();
+      while (Date.now() < deadline) {
+        if (signal?.aborted) throw new Error("已停止生成。");
+        await sleep(COMFY_POLL_MS, signal);
+        const historyResp = await fetch(
+          `${COMFY_PROXY}history/${encodeURIComponent(promptId)}?base=${encodeURIComponent(base)}`,
+          { method: "GET", headers, signal, mode: "same-origin" },
+        );
+        const historyText = await historyResp.text();
+        let history = null;
+        try { history = JSON.parse(historyText); } catch (_) { history = null; }
+        if (!historyResp.ok) throw new Error(history?.error || `HTTP ${historyResp.status}`);
+        const entry = history?.[promptId];
+        if (!entry) continue;
+        const statusStr = entry.status?.status_str;
+        if (statusStr === "error") {
+          const messages = Array.isArray(entry.status?.messages) ? entry.status.messages : [];
+          let text = "";
+          for (const m of messages) {
+            const detail = Array.isArray(m) ? m[1] : null;
+            text = detail?.exception_message || detail?.message || (typeof m === "string" ? m : "") || text;
+          }
+          throw new Error(text || "ComfyUI 执行失败");
         }
-        throw new Error(text || "ComfyUI 执行失败");
+        const outputs = helper.collectOutputs(entry);
+        const image = (outputs.images || [])[0];
+        if (image) {
+          const viewUrl = comfyViewUrl(base, image);
+          const blob = await comfyDownload(viewUrl, signal);
+          // comfySource：ComfyUI 输出目录里的原文件定位（存盘成功后由 story.js 删除原件，防双份）。
+          // base 取**本次那台**——多台时删原件/回溯都按生成机定位（云端机清理本就被 server 拒，静默跳过）。
+          return {
+            blob, mime: blob.type || "image/png", backendName: target.name,
+            comfySource: { base, name: String(image.filename || ""), subfolder: String(image.subfolder || ""), type: String(image.type || "output") },
+          }; // 已下载成 Blob，resultToBlob 走 {blob} 直传
+        }
+        if (entry.status?.status_str === "success" && !(outputs.images || []).length) {
+          throw new Error("ComfyUI 执行成功但没出图（检查工作流末端是否接了 SaveImage 等输出节点）。");
+        }
       }
-      const outputs = helper.collectOutputs(entry);
-      const image = (outputs.images || [])[0];
-      if (image) {
-        const viewUrl = comfyViewUrl(base, image);
-        const blob = await comfyDownload(viewUrl, signal);
-        // comfySource：ComfyUI 输出目录里的原文件定位（存盘成功后由 story.js 删除原件，防双份）
-        return {
-          blob, mime: blob.type || "image/png",
-          comfySource: { base, name: String(image.filename || ""), subfolder: String(image.subfolder || ""), type: String(image.type || "output") },
-        }; // 已下载成 Blob，resultToBlob 走 {blob} 直传
-      }
-      if (entry.status?.status_str === "success" && !(outputs.images || []).length) {
-        throw new Error("ComfyUI 执行成功但没出图（检查工作流末端是否接了 SaveImage 等输出节点）。");
-      }
+      throw new Error(`ComfyUI 生成超时（任务 ${promptId}，机器 ${target.name || base}；可能仍在该机排队，可到对应 ComfyUI 界面查看）。`);
+    } catch (error) {
+      // 批量里某台挂了：冷却它，后面的 worker 自然绕开（只对连接级错误，工作流报错不冷却）
+      if (POOL() && POOL().looksUnreachable(error)) POOL().markCooling(target.id);
+      throw error;
+    } finally {
+      if (POOL()) POOL().release(target.id);
     }
-    throw new Error(`ComfyUI 生成超时（任务 ${promptId}）。`);
   }
 
   function comfyViewUrl(base, item) {

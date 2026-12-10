@@ -2924,6 +2924,17 @@
   const ASSETS_DIR = "assets"; // 相对本集目录，存生成/上传的图片
   let confirmAbort = null; // 批量生成的中止器（顶部「停止」触发）
 
+  // ComfyUI 批量并发上限：同时提交给几台机器（真实并发= min(该值, 任务池机器数)）。
+  // 图片 API 后端不受影响（中转限流/计费，保持串行）。出图/出片共用一个值。
+  const COMFY_CONC_KEY = "manshiguang:story:comfy-concurrency";
+  let comfyConcurrency = 2;
+  try { const c = parseInt(localStorage.getItem(COMFY_CONC_KEY) || "", 10); if (Number.isFinite(c) && c >= 1 && c <= 8) comfyConcurrency = c; } catch (_) {}
+  function persistComfyConcurrency() { try { localStorage.setItem(COMFY_CONC_KEY, String(comfyConcurrency)); } catch (_) {} }
+  // 池机器数现读（comfy-pool.js 在 story 页加载；漏挂退 1=旧串行行为）
+  function comfyPoolSize() {
+    try { return window.__MS_COMFY_POOL__ ? window.__MS_COMFY_POOL__.poolSize() : 1; } catch (_) { return 1; }
+  }
+
   // 出图后端：api=画布图片 API（grsai/云雾），comfy=画布 ComfyUI（工作流出图）。选择沿用一次。
   const CONFIRM_BACKEND_KEY = "manshiguang:story:confirm-backend";
   let confirmBackend = "api";
@@ -3068,6 +3079,31 @@
     clearBtn.type = "button";
     const sheet = el("div", "wf-sheet");
     wrap.append(label, note, clearBtn, sheet);
+    // 批量并发：一行分段按钮（1..4），上限再被任务池机器数夹住。
+    // 出图/出片两条参数行共用同一 comfyConcurrency；任一处改动即时同步另一处。
+    const concSegs = [];
+    const concLabel = el("span", "task-label", "批量并发");
+    concLabel.title = "ComfyUI 批量生成同时提交给几台机器（自动分配挑任务池里最闲的）。实际并发 = min(这里, 任务池机器数)；1＝逐台串行。只影响 ComfyUI 后端，图片/视频 API 保持串行。";
+    wrap.appendChild(concLabel);
+    for (const n of [1, 2, 3, 4]) {
+      const b = el("button", "btn-ghost confirm-back wf-conc" + (comfyConcurrency === n ? " is-active" : ""), String(n));
+      b.type = "button";
+      b.addEventListener("click", () => {
+        comfyConcurrency = n;
+        persistComfyConcurrency();
+        document.querySelectorAll(".wf-conc").forEach((x) => x.classList.toggle("is-active", x.textContent === String(n)));
+        paintConcNote();
+      });
+      concSegs.push(b);
+      wrap.appendChild(b);
+    }
+    const concNote = el("span", "task-hint", "");
+    wrap.appendChild(concNote);
+    function paintConcNote() {
+      const pool = comfyPoolSize();
+      concNote.textContent = pool > 1 ? `（池内 ${pool} 台可用）` : "（任务池只有 1 台，先在「ComfyUI 设置」把机器勾进池才能并行）";
+    }
+    paintConcNote();
     let loadedPath = "";
     let loadedOffSig = "";
     let fields = [];
@@ -3290,7 +3326,7 @@
       }
       paint();
     }
-    wrap.reload = render;
+    wrap.reload = () => { paintConcNote(); return render(); };
     return wrap;
   }
 
@@ -3496,6 +3532,8 @@
         workflowPath: confirmComfyWorkflow,
         paramEdits: wfParamsImage[confirmComfyWorkflow] || {},
         offGroups, authoritative: confirmComfyAuth,
+        // 批量并发时 story-img 侧从池里挑空闲机（worker 数已按池大小封顶）。
+        backend: ctx.backend || "auto",
         signal,
       });
       const blob = await IMG.resultToBlob(result, signal);
@@ -4263,7 +4301,8 @@
     all.addEventListener("click", () => runBatch(items, ep, adopted, ratioOf, "missing", setGenActive));
   }
 
-  // 串行跑一批「生成→存盘→采用」，共享 abort（停止按钮）。kind 仅供 toast 措辞。
+  // 跑一批「生成→存盘→采用」，共享 abort（停止按钮）。kind 仅供 toast 措辞。
+  // comfy 后端走 N 路 worker（N=min(任务池机数, 用户并发上限)）；图片 API 后端保持串行（中转限流）。
   async function runBatch(items, ep, adopted, ratioOf, kind, setGenActive) {
     if (!confirmBackendReady()) {
       toast(confirmBackend === "comfy"
@@ -4285,48 +4324,54 @@
     confirmAbort = new AbortController();
     setGenActive(true);
     let ok = 0; let fail = 0;
-    for (const item of targets) {
-      if (confirmAbort.signal.aborted) break;
-      const card = document.querySelector(`.confirm-card[data-img-id="${CSS.escape(item.id)}"]`);
-      const genBtn = card?.querySelector(".confirm-gen");
-      const setStatus = (txt, cls) => {
-        if (!card) return;
-        const s = card.querySelector(".confirm-status");
-        if (s) s.textContent = txt;
-        card.classList.remove("is-adopted", "is-generating", "is-failed");
-        if (cls) card.classList.add(cls);
-      };
-      if (genBtn) genBtn.disabled = true;
-      setStatus("生成中…", "is-generating");
-      const prog = imageProgress(card);
-      prog.start(await imgComfySteps());
-      try {
-        const blob = await generateOne(item, { ep, ratioOf }, confirmAbort.signal);
-        const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
-        adopted[item.id] = name;
-        card.classList.remove("is-generating");
-        card.classList.add("is-adopted");
-        setStatus("已采用", "is-adopted");
-        adoptIntoCard(card, item.id, name);
-        ok += 1;
-        prog.stop(true);
-      } catch (error) {
-        card?.classList.remove("is-generating");
-        prog.stop(false);
-        const stopped = String(error?.message || "").startsWith("已停止");
-        if (!stopped) {
-          card?.classList.add("is-failed");
-          setStatus("生成失败", "is-failed");
-          fail += 1;
+    const par = confirmBackend === "comfy" ? Math.max(1, Math.min(comfyPoolSize(), comfyConcurrency)) : 1;
+    const queue = targets.slice();
+    const worker = async () => {
+      while (queue.length) {
+        if (confirmAbort.signal.aborted) return;
+        const item = queue.shift();
+        const card = document.querySelector(`.confirm-card[data-img-id="${CSS.escape(item.id)}"]`);
+        const genBtn = card?.querySelector(".confirm-gen");
+        const setStatus = (txt, cls) => {
+          if (!card) return;
+          const s = card.querySelector(".confirm-status");
+          if (s) s.textContent = txt;
+          card.classList.remove("is-adopted", "is-generating", "is-failed");
+          if (cls) card.classList.add(cls);
+        };
+        if (genBtn) genBtn.disabled = true;
+        setStatus("生成中…", "is-generating");
+        const prog = imageProgress(card);
+        prog.start(await imgComfySteps());
+        try {
+          const blob = await generateOne(item, { ep, ratioOf }, confirmAbort.signal);
+          const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
+          adopted[item.id] = name;
+          card.classList.remove("is-generating");
+          card.classList.add("is-adopted");
+          setStatus("已采用", "is-adopted");
+          adoptIntoCard(card, item.id, name);
+          ok += 1;
+          prog.stop(true);
+        } catch (error) {
+          card?.classList.remove("is-generating");
+          prog.stop(false);
+          const stopped = String(error?.message || "").startsWith("已停止");
+          if (!stopped) {
+            card?.classList.add("is-failed");
+            setStatus("生成失败", "is-failed");
+            fail += 1;
+          }
+          if (stopped) return;
+        } finally {
+          if (genBtn) genBtn.disabled = false;
         }
-        if (stopped) break;
-      } finally {
-        if (genBtn) genBtn.disabled = false;
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(par, queue.length) }, worker));
     setGenActive(false);
     confirmAbort = null;
-    toast(`已采用 ${ok} 张${fail ? `，${fail} 失败` : ""}`);
+    toast(`已采用 ${ok} 张${fail ? `，${fail} 失败` : ""}${par > 1 ? `（${par} 路并发）` : ""}`);
   }
 
   // 画布语音配置里「启用中」那张卡的 voiceName（只读 localStorage，不加载 voice-api-patch.js——
@@ -5090,6 +5135,7 @@
         prompt, images: blobs, audios, workflowPath: videoComfyWorkflow,
         paramEdits: edits, offGroups, authoritative: videoComfyAuth,
         onWarn: (msg) => toast(msg, true),
+        backend: "auto", // 任务池自动挑空闲机（批量并发由 runVideoBatch 限路）
         signal,
       });
       const blob = await VID.resultToBlob(result, signal);
@@ -5667,6 +5713,7 @@
     all.addEventListener("click", () => runVideoBatch(units, ep, refsByUnit, voicesByUnit, adoptedVideo, setVideoActive, manual));
   }
 
+  // comfy 后端走 N 路 worker（N=min(任务池机数, 用户并发上限)）；视频 API 后端保持串行。
   async function runVideoBatch(units, ep, refsByUnit, voicesByUnit, adoptedVideo, setVideoActive, manual) {
     if (!videoBackendReady()) {
       toast(videoBackend === "comfy" ? "ComfyUI 未就绪（缺已勾选的视频工作流），切「视频 API」或先去 ComfyUI 设置" : "视频 API 未就绪，先去「设置 · 视频API来源设置」", true);
@@ -5682,44 +5729,50 @@
     videoAbort = new AbortController();
     setVideoActive(true);
     let ok = 0; let fail = 0;
-    for (const unit of targets) {
-      if (videoAbort.signal.aborted) break;
-      const card = document.querySelector(`.video-card[data-unit-id="${CSS.escape(unit.id)}"]`);
-      const genBtn = card?.querySelector(".video-gen");
-      const setStatus = (txt, cls) => {
-        if (!card) return;
-        const s = card.querySelector(".confirm-status");
-        if (s) s.textContent = txt;
-        card.classList.remove("is-adopted", "is-generating", "is-failed");
-        if (cls) card.classList.add(cls);
-      };
-      if (genBtn) genBtn.disabled = true;
-      setStatus("出片中…", "is-generating");
-      const prog = videoProgress(card);
-      prog.start();
-      try {
-        const blob = await generateOneVideo(unit, refsByUnit[unit.id], voicesByUnit[unit.id], videoAbort.signal);
-        const name = await saveVideoBlob(ep, unit.id, blob, blob.type || "video/mp4", manual);
-        adoptedVideo[unit.id] = name;
-        card.classList.remove("is-generating");
-        card.classList.add("is-adopted");
-        setStatus("已出片", "is-adopted");
-        adoptIntoVideoCard(card, ep, name, manual);
-        ok += 1;
-        prog.stop(true);
-      } catch (error) {
-        card?.classList.remove("is-generating");
-        prog.stop(false);
-        const stopped = String(error?.message || "").startsWith("已停止");
-        if (!stopped) { card?.classList.add("is-failed"); setStatus("出片失败", "is-failed"); fail += 1; }
-        if (stopped) break;
-      } finally {
-        if (genBtn) genBtn.disabled = false;
+    const par = videoBackend === "comfy" ? Math.max(1, Math.min(comfyPoolSize(), comfyConcurrency)) : 1;
+    const queue = targets.slice();
+    const worker = async () => {
+      while (queue.length) {
+        if (videoAbort.signal.aborted) return;
+        const unit = queue.shift();
+        const card = document.querySelector(`.video-card[data-unit-id="${CSS.escape(unit.id)}"]`);
+        const genBtn = card?.querySelector(".video-gen");
+        const setStatus = (txt, cls) => {
+          if (!card) return;
+          const s = card.querySelector(".confirm-status");
+          if (s) s.textContent = txt;
+          card.classList.remove("is-adopted", "is-generating", "is-failed");
+          if (cls) card.classList.add(cls);
+        };
+        if (genBtn) genBtn.disabled = true;
+        setStatus("出片中…", "is-generating");
+        const prog = videoProgress(card);
+        prog.start();
+        try {
+          const blob = await generateOneVideo(unit, refsByUnit[unit.id], voicesByUnit[unit.id], videoAbort.signal);
+          const name = await saveVideoBlob(ep, unit.id, blob, blob.type || "video/mp4", manual);
+          adoptedVideo[unit.id] = name;
+          card.classList.remove("is-generating");
+          card.classList.add("is-adopted");
+          setStatus("已出片", "is-adopted");
+          adoptIntoVideoCard(card, ep, name, manual);
+          ok += 1;
+          prog.stop(true);
+        } catch (error) {
+          card?.classList.remove("is-generating");
+          prog.stop(false);
+          const stopped = String(error?.message || "").startsWith("已停止");
+          if (!stopped) { card?.classList.add("is-failed"); setStatus("出片失败", "is-failed"); fail += 1; }
+          if (stopped) return;
+        } finally {
+          if (genBtn) genBtn.disabled = false;
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(par, queue.length) }, worker));
     setVideoActive(false);
     videoAbort = null;
-    toast(`已出片 ${ok} 段${fail ? `，${fail} 失败` : ""}`);
+    toast(`已出片 ${ok} 段${fail ? `，${fail} 失败` : ""}${par > 1 ? `（${par} 路并发）` : ""}`);
   }
 
   // 单卡：单元信息 + 参考图槽（可手动改）+ 提示词折叠 + 视频缩略 + 操作。

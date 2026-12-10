@@ -50,6 +50,7 @@
 - 项目 handle 记录：键 `webdir:<uuid>:<encoded-name>`，**只写 token 记录、绝不覆盖 `bridge:default`**——否则换项目会把画布资产目录一起改掉。
 - 移除项目＝删注册表行 + 删 token 记录，不碰本地文件、不碰画布授权。
 - 剧集目录约定：`<root>/剧集/EPxxx/{原文.md,剧本.md,视觉设定.md,资产生图提示词.md,H3分镜.md}`，文件名精确匹配（大小写敏感），缺失显示「缺」不放假数据。
+- **ComfyUI 批量并发（`20261210-2`）**：`runBatch`/`runVideoBatch` 的 comfy 后端从串行改 N 路 worker 池，`N = min(任务池机数 comfyPoolSize(), 用户上限 comfyConcurrency)`；用户上限存 `manshiguang:story:comfy-concurrency`（默认 2，1..8），02/03 两条 ComfyUI 参数行共用的「批量并发」1/2/3/4 分段按钮改它（`wrap.reload` 重画池数提示）。**图片/视频 API 后端保持串行**（中转限流/计费，另案）。逐卡状态/进度/toast「（N 路并发）」；单卡失败不中断整批；顶部「停止」一次 abort 全停（signal 贯穿 sleep）。选机与换机容错全在 `canvas/comfy-pool.js`（画布/剧情同口径）。
 
 ## 消息契约
 - story iframe → 外壳：`{source:"manshiguang-story-embed",type:"request-directory",requestId}`（iframe 内点「添加项目」时，`showDirectoryPicker` 必须顶层窗口，同资产授权先例）。

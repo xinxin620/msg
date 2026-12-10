@@ -3,7 +3,9 @@
 
   // ComfyUI 设置：作为「模型与接口设置」里的独立侧栏 tab，插在「图片API来源设置」之后。
   // 不修改压缩 bundle；React 切换 tab 会重渲染 body，所以这里用 Observer 持续校正挂载状态。
+  // v3 起：可添加多台云端、勾选进「自动任务池」（并行）；选机/解析口径统一在 comfy-pool.js。
   const COMFY_KEY = "manshiguang:canvas-comfyui";
+  const POOL = () => window.__MS_COMFY_POOL__ || null; // 加载顺序保证先于本文件；取不到退本文件本地实现
   // 「存后删除原文件」开关：web-bridge.js 落盘后读同一个键决定是否调 /__comfy_cleanup/。
   const TAKEOVER_KEY = "manshiguang:canvas-comfy-takeover";
   const readTakeoverPref = () => { try { return window.localStorage.getItem(TAKEOVER_KEY) !== "0"; } catch (_) { return true; } };
@@ -16,10 +18,13 @@
   const LOCAL_ID = "local";
   const CLOUD_ID = "cloud";
 
-  const PROFILE_META = [
-    { id: LOCAL_ID, name: "本地 ComfyUI", icon: "🖥️", badge: "本机", placeholder: "http://127.0.0.1:8188", hint: "默认指向本机 8188 端口。地址变化后会自动重新检测。", hasKey: false },
-    { id: CLOUD_ID, name: "云端 ComfyUI", icon: "☁️", badge: "云端", placeholder: "https://your-comfyui-host.example", hint: "云端请使用 https 地址；服务需要鉴权时可填写访问密钥。", hasKey: true },
-  ];
+  // 内置两卡恒在、不可删；动态云端卡 id = cloud-<随机>，可删。图标/占位/提示按 kind 给。
+  const PROFILE_META = {
+    local: { icon: "🖥️", badge: "本机", placeholder: "http://127.0.0.1:8188", hint: "默认指向本机 8188 端口。地址变化后会自动重新检测。", hasKey: false },
+    cloud: { icon: "☁️", badge: "云端", placeholder: "https://your-comfyui-host.example", hint: "云端请使用 https 地址；服务需要鉴权时可填写访问密钥。", hasKey: true },
+  };
+  const metaFor = (profile) => PROFILE_META[(profile && profile.kind) || "cloud"] || PROFILE_META.cloud;
+
 
   let comfyState = null;
   let comfyActive = false;
@@ -44,7 +49,12 @@
     return true;
   }
 
-  function normalizeComfyUrl(raw) {
+  // 解析/校验全部委托 comfy-pool.js（唯一口径）；POOL 缺席（漏挂脚本）才退本文件旧算法，
+  // 退化结果只影响本页、且形状对齐 v3（poolIds 缺省=[activeId]），不把配置写坏。
+  function normalizeComfyUrl(raw) { return POOL() ? POOL().normalizeComfyUrl(raw) : localNormalizeUrl(raw); }
+  function comfyUrlError(raw) { return POOL() ? POOL().comfyUrlError(raw) : localUrlError(raw); }
+
+  function localNormalizeUrl(raw) {
     const text = String(raw || "").trim();
     if (!text) return "";
     const withScheme = /^https?:\/\//i.test(text) ? text : `http://${text}`;
@@ -54,11 +64,11 @@
     } catch { return withScheme.replace(/\/+$/, ""); }
   }
 
-  function comfyUrlError(raw) {
+  function localUrlError(raw) {
     const text = String(raw || "").trim();
     if (!text) return "请先填写 ComfyUI 服务地址。";
     let url;
-    try { url = new URL(normalizeComfyUrl(text)); } catch { return "地址格式无法识别，请填写完整 URL。"; }
+    try { url = new URL(localNormalizeUrl(text)); } catch { return "地址格式无法识别，请填写完整 URL。"; }
     if (url.protocol === "https:") return "";
     if (url.protocol !== "http:") return "只支持 http 或 https 地址。";
     const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
@@ -66,7 +76,7 @@
     return "";
   }
 
-  function normalizeSelectedWorkflow(value) {
+  function localNormalizeSelected(value) {
     if (!value || typeof value !== "object" || typeof value.path !== "string" || !value.path) return null;
     const parts = value.path.split("/").filter(Boolean);
     return {
@@ -81,26 +91,21 @@
   }
 
   function readComfyState() {
+    if (POOL()) return POOL().readComfyState();
+    // 退化路径：读 v2/v3 原样、补齐形状（只本页可见，不落盘除非用户改动）
     let stored = null;
     try { const raw = window.localStorage.getItem(COMFY_KEY); stored = raw ? JSON.parse(raw) : null; } catch { stored = null; }
-    const byId = new Map((Array.isArray(stored?.profiles) ? stored.profiles : []).map(item => [item?.id, item || {}]));
-    const profiles = PROFILE_META.map(meta => {
-      const saved = byId.get(meta.id) || {};
-      // 兼容旧版单选字段 selectedWorkflow
-      const legacy = normalizeSelectedWorkflow(saved.selectedWorkflow);
-      const list = Array.isArray(saved.selectedWorkflows)
-        ? saved.selectedWorkflows.map(normalizeSelectedWorkflow).filter(Boolean)
-        : (legacy ? [legacy] : []);
-      return {
-        id: meta.id,
-        name: typeof saved.name === "string" && saved.name.trim() ? saved.name.trim() : meta.name,
-        baseUrl: typeof saved.baseUrl === "string" ? saved.baseUrl : (meta.id === LOCAL_ID ? "http://127.0.0.1:8188" : ""),
-        apiKey: typeof saved.apiKey === "string" ? saved.apiKey : "",
-        selectedWorkflows: list,
-      };
-    });
+    const profiles = (Array.isArray(stored?.profiles) && stored.profiles.length ? stored.profiles : [{ id: LOCAL_ID }, { id: CLOUD_ID }]).map(saved => ({
+      id: saved.id,
+      kind: saved.kind || (saved.id === LOCAL_ID ? "local" : "cloud"),
+      name: typeof saved.name === "string" && saved.name.trim() ? saved.name.trim() : (saved.id === LOCAL_ID ? "本地 ComfyUI" : "云端 ComfyUI"),
+      baseUrl: typeof saved.baseUrl === "string" ? saved.baseUrl : (saved.id === LOCAL_ID ? "http://127.0.0.1:8188" : ""),
+      apiKey: typeof saved.apiKey === "string" ? saved.apiKey : "",
+      selectedWorkflows: (Array.isArray(saved.selectedWorkflows) ? saved.selectedWorkflows : (saved.selectedWorkflow ? [saved.selectedWorkflow] : [])).map(localNormalizeSelected).filter(Boolean),
+    }));
     const activeId = profiles.some(p => p.id === stored?.activeId) ? stored.activeId : "";
-    return { version: 2, activeId, profiles };
+    const poolIds = Array.isArray(stored?.poolIds) ? stored.poolIds.filter(id => profiles.some(p => p.id === id)) : (activeId ? [activeId] : []);
+    return { version: 3, activeId, poolIds, profiles };
   }
 
   // 单选兼容：旧代码读 profile.selectedWorkflow 时取第一项
@@ -134,19 +139,22 @@
 
   function saveComfyState() {
     if (!comfyState) return;
+    if (POOL()) { POOL().writeComfyState(comfyState); return; }
     try { window.localStorage.setItem(COMFY_KEY, JSON.stringify(comfyState)); } catch {}
     publishActiveComfy();
   }
 
-  function profileMeta(id) { return PROFILE_META.find(m => m.id === id) || PROFILE_META[0]; }
+  function profileMeta(id) { return metaFor(comfyProfile(id) || { id }); }
   function comfyProfile(id) { return comfyState?.profiles.find(p => p.id === id) || null; }
   function activeComfyProfile() { return comfyState?.activeId ? comfyProfile(comfyState.activeId) : null; }
+  function inPool(id) { return Array.isArray(comfyState?.poolIds) && comfyState.poolIds.includes(id); }
   function profileStillAt(id, url) {
     const current = comfyProfile(id);
     return Boolean(current && normalizeComfyUrl(current.baseUrl) === url);
   }
 
   function publishActiveComfy() {
+    if (POOL()) { POOL().publish(); return; }
     const active = activeComfyProfile();
     const baseUrl = active ? normalizeComfyUrl(active.baseUrl) : "";
     const selectedWorkflows = active ? selectedWorkflowsOf(active).map(item => ({ ...item })) : [];
@@ -284,6 +292,14 @@
       .ms-comfy__workflow-tag { margin-left: auto; padding: 2px 6px; border-radius: 999px; background: #8f7c6814; color: #8d7868; font-size: 9px; line-height: 1.4; flex: 0 0 auto; }
       .ms-comfy__workflow-tag.is-selected { background: #ff6a1a1a; color: #d9530d; }
       .ms-comfy__workflow-empty { grid-column: 1 / -1; padding: 9px 11px; border-radius: 10px; background: #8f7c680d; color: #8d7868; font-size: 11px; line-height: 1.65; }
+      .ms-comfy__pool-row { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border: 1px solid #8f7c681f; border-radius: 10px; background: #ffffffa6; cursor: pointer; }
+      .ms-comfy__pool-row input[type="checkbox"] { flex: 0 0 auto; width: 14px; height: 14px; accent-color: #ff6a1a; cursor: pointer; }
+      .ms-comfy__pool-row span { color: #4b3d33; font-size: 12px; font-weight: 700; }
+      .ms-comfy__pool-row em { color: #8d7868; font-size: 11px; font-style: normal; }
+      .ms-comfy__pool-badge { padding: 2px 8px; border-radius: 999px; background: #ff6a1a1a; color: #d9530d; font-size: 10px; font-weight: 700; }
+      .ms-comfy__pool-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1px dashed #d8c9bb; border-radius: 12px; }
+      .ms-comfy__pool-bar .ms-comfy__footnote { margin: 0; }
+      .ms-api-card__button--danger:hover:not(:disabled) { border-color: #b42318; color: #b42318; }
     `;
     document.head.appendChild(style);
   }
@@ -425,32 +441,54 @@
         <label class="ms-api-card__label" for="ms-comfy-key-${escapeHtml(profile.id)}">访问密钥（可选）</label>
         <input id="ms-comfy-key-${escapeHtml(profile.id)}" class="ms-api-card__input" data-ms-comfy-field="apiKey" type="password" autocomplete="off" value="${escapeHtml(profile.apiKey)}" placeholder="留空表示不需要" />
       </div>` : "";
+    // 动态云端卡才给「名称」框与删除钮（内置 local/cloud 恒在，保 id 稳定：旧钉定与置顶键靠它）
+    const removable = profile.kind !== "local" && profile.id !== LOCAL_ID && profile.id !== CLOUD_ID;
+    const nameField = removable ? `
+      <div class="ms-api-card__field">
+        <label class="ms-api-card__label" for="ms-comfy-name-${escapeHtml(profile.id)}">名称</label>
+        <input id="ms-comfy-name-${escapeHtml(profile.id)}" class="ms-api-card__input" data-ms-comfy-field="name" type="text" autocomplete="off" value="${escapeHtml(profile.name)}" placeholder="如 云端2" />
+      </div>` : "";
+    const pooled = inPool(profile.id);
     const status = runtime.status.get(profile.id) || { kind: "idle", text: "" };
     const resultClass = statusClass(status.kind);
     return `
-      <article class="ms-api-card${isActive ? " is-active" : ""}" data-comfy-id="${escapeHtml(profile.id)}">
+      <article class="ms-api-card${isActive ? " is-active" : ""}${pooled ? " is-pooled" : ""}" data-comfy-id="${escapeHtml(profile.id)}">
         <div class="ms-api-card__header">
           <div class="ms-api-card__identity">
             <span class="ms-api-card__icon" aria-hidden="true">${meta.icon}</span>
             <span class="ms-api-card__name">${escapeHtml(profile.name)}</span>
             <span class="ms-api-card__badge">${escapeHtml(meta.badge)}</span>
+            ${pooled ? '<span class="ms-comfy__pool-badge">任务池</span>' : ""}
           </div>
           <div class="ms-api-card__actions">
             <button type="button" class="ms-api-card__button" data-ms-comfy-action="test"${status.kind === "testing" ? " disabled" : ""}>${status.kind === "testing" ? "检测中…" : "测试连接"}</button>
-            <button type="button" class="ms-api-card__button ms-api-card__button--enable${isActive ? " is-active" : ""}" data-ms-comfy-action="enable"${isActive ? " disabled" : ""}>${isActive ? "已启用" : "启用"}</button>
+            <button type="button" class="ms-api-card__button ms-api-card__button--enable${isActive ? " is-active" : ""}" data-ms-comfy-action="enable"${isActive ? " disabled" : ""} title="这张卡的「工作流列表」勾选只在这里维护；生成时是否用它由「加入任务池」或节点「后端」决定">${isActive ? "当前配置" : "设为当前"}</button>
+            ${removable ? '<button type="button" class="ms-api-card__button ms-api-card__button--danger" data-ms-comfy-action="remove" title="删除这台机器（已勾选的工作流一并移除）">删除</button>' : ""}
           </div>
         </div>
         <div class="ms-api-card__form">
+          <label class="ms-comfy__pool-row">
+            <input type="checkbox" data-ms-comfy-pool="${escapeHtml(profile.id)}"${pooled ? " checked" : ""} />
+            <span>加入任务池</span>
+            <em>${pooled ? "生成时自动分配，会在多台之间并行摊任务" : "不进池：只能被节点「后端」下拉钉定使用"}</em>
+          </label>
           <label class="ms-api-card__field">
             <span class="ms-api-card__label">服务地址</span>
             <input class="ms-api-card__input" data-ms-comfy-field="baseUrl" type="text" autocomplete="off" value="${escapeHtml(profile.baseUrl)}" placeholder="${escapeHtml(meta.placeholder)}" />
           </label>
+          ${nameField}
           ${keyField}
           <p class="ms-comfy__hint">${escapeHtml(meta.hint)}</p>
           <p class="ms-comfy__result ${resultClass}"${status.text ? "" : " hidden"}>${escapeHtml(status.text)}</p>
-          ${isActive ? workflowPanelMarkup(profile) : `<p class="ms-comfy__inactive">未启用：连接正常也读不到工作流，点右上「启用」才会列出并勾选。</p>`}
+          ${isActive ? workflowPanelMarkup(profile) : `<p class="ms-comfy__inactive">非当前配置：连接正常也读不到工作流，点右上「设为当前」才会列出并勾选。</p>`}
         </div>
       </article>`;
+  }
+
+  function poolSummaryHtml() {
+    const members = POOL() ? POOL().poolMembers(comfyState) : (comfyState?.profiles || []).filter(p => inPool(p.id)).map(p => ({ name: p.name, base: normalizeComfyUrl(p.baseUrl) }));
+    if (!members.length) return '<p class="ms-comfy__footnote">任务池是空的——自动分配会退回当前配置那一台。要并行就把多台机器勾进池。</p>';
+    return `<p class="ms-comfy__footnote">任务池 ${members.length} 台：${members.map(m => escapeHtml(`${m.name}（${POOL() ? POOL().hostOf(m.base) : m.base}）`)).join("、")}。生成时挑队列最短的一台；单台自身仍是串行队列。</p>`;
   }
 
   function renderSection(force = false) {
@@ -468,7 +506,7 @@
     const nextHtml = `
       <div class="settings-section__header">
         <h3>ComfyUI 设置</h3>
-        <p>${active ? `当前启用：${escapeHtml(active.name)}` : "当前未启用"}。请求统一经本地 server.py 转发，无需修改 ComfyUI 的跨源启动参数。</p>
+        <p>${active ? `当前配置：${escapeHtml(active.name)}` : "当前未指定配置"}。请求统一经本地 server.py 转发，无需修改 ComfyUI 的跨源启动参数。</p>
       </div>
       <div class="ms-comfy__body">
         <p class="ms-comfy__note">
@@ -477,12 +515,16 @@
         </p>
         <label class="ms-comfy__note" style="display:flex;align-items:center;gap:8px;cursor:pointer">
           <input type="checkbox" data-ms-comfy-takeover${readTakeoverPref() ? " checked" : ""} />
-          存后删除原文件（生成图自动入库后，直接删除 ComfyUI 输出目录里的原件，不再存两份·不可还原）
+          存后删除原文件（生成图自动入库后，直接删除 ComfyUI 输出目录里的原件，不再存两份·不可还原·<b>只对本机地址生效</b>，云端机的原件会留在输出目录）
         </label>
         <div class="ms-comfy__list">
           ${(comfyState?.profiles || []).map(p => renderComfyCard(p, profileMeta(p.id), p.id === comfyState.activeId)).join("")}
         </div>
-        <p class="ms-comfy__footnote">本地与云端同一时间只会启用一个；切换后立即生效，配置仅保存在当前浏览器的本地存储中。</p>
+        <div class="ms-comfy__pool-bar">
+          <button type="button" class="ms-comfy__workflows-button ms-comfy__workflows-button--primary" data-ms-comfy-action="add-cloud">＋ 添加一台云端 ComfyUI</button>
+          ${poolSummaryHtml()}
+        </div>
+        <p class="ms-comfy__footnote">「当前配置」只决定在哪张卡上勾选工作流；实际提交给哪台由任务池（自动分配）或节点卡片的「后端」下拉（钉定某台）决定。配置仅保存在当前浏览器的本地存储中。</p>
       </div>
     `;
     if (force || section.__msComfyHtml !== nextHtml) {
@@ -782,6 +824,7 @@
       renderWorkflowPanel(profile);
       return;
     }
+    if (action === "remove") { removeCloudProfile(profile); return; }
     if (action === "enable") {
       if (comfyState.activeId === profile.id) return;
       runtime.details.clear();
@@ -789,7 +832,7 @@
       comfyState.activeId = profile.id;
       saveComfyState();
       renderSection(true);
-      if (invalid) setStatus(profile.id, "error", `已启用，但地址无效：${invalid}`);
+      if (invalid) setStatus(profile.id, "error", `设为当前配置，但地址无效：${invalid}`);
       else {
         testConnection(profile);
         ensureWorkflowList(profile);
@@ -821,6 +864,12 @@
       if (found) toggleWorkflow(found.profile, Number(workflowItem.dataset.msComfyWorkflowIndex));
       return;
     }
+    const addBtn = event.target?.closest?.('[data-ms-comfy-action="add-cloud"]');
+    if (addBtn && addBtn.closest(`#${SECTION_ID}`)) {
+      event.preventDefault();
+      addCloudProfile();
+      return;
+    }
     const trigger = event.target?.closest?.("[data-ms-comfy-action]");
     if (!trigger || !trigger.closest(`#${SECTION_ID}`)) return;
     const found = cardFor(trigger);
@@ -828,10 +877,48 @@
     handleAction(trigger.dataset.msComfyAction, found.profile);
   }
 
+  // 新云卡走 cloud-<随机> id：内置 local/cloud 的 id 永不被占，旧 comfyBackendId 钉定
+  // 与旧置顶键（`<profileId>::<path>`）都不会失效。
+  function addCloudProfile() {
+    const id = POOL() ? POOL().makeCloudId() : `cloud-${Date.now().toString(36)}`;
+    const n = (comfyState?.profiles || []).filter(p => p.kind === "cloud").length;
+    comfyState.profiles.push({ id, kind: "cloud", name: `云端${n}`, baseUrl: "", apiKey: "", selectedWorkflows: [] });
+    saveComfyState();
+    renderSection(true);
+    setStatus(id, "idle", "填写 https 服务地址后点「测试连接」。");
+  }
+
+  function removeCloudProfile(profile) {
+    if (!profile) return;
+    if (profile.kind === "local" || profile.id === LOCAL_ID || profile.id === CLOUD_ID) return;
+    comfyState.profiles = comfyState.profiles.filter(p => p.id !== profile.id);
+    comfyState.poolIds = (comfyState.poolIds || []).filter(pid => pid !== profile.id);
+    if (comfyState.activeId === profile.id) comfyState.activeId = "local";
+    // 按 baseUrl 清 runtime 缓存，同址的别的卡不受影响
+    const url = normalizeComfyUrl(profile.baseUrl);
+    if (url) { runtime.workflows.delete(url); runtime.details.forEach((_v, k) => { if (k.startsWith(`${url}::`)) runtime.details.delete(k); }); }
+    runtime.status.delete(profile.id);
+    saveComfyState();
+    renderSection(true);
+  }
+
   function handleChange(event) {
     const takeover = event.target;
     if (takeover?.matches?.("[data-ms-comfy-takeover]")) {
       writeTakeoverPref(takeover.checked);
+      return;
+    }
+    const poolBox = event.target;
+    if (poolBox?.matches?.("[data-ms-comfy-pool]")) {
+      const found = cardFor(poolBox);
+      if (!found) return;
+      const id = found.profile.id;
+      const list = Array.isArray(comfyState.poolIds) ? comfyState.poolIds : (comfyState.poolIds = []);
+      const index = list.indexOf(id);
+      if (poolBox.checked && index < 0) list.push(id);
+      if (!poolBox.checked && index >= 0) list.splice(index, 1);
+      saveComfyState();
+      renderSection(true); // 徽标与池概览要跟着变；勾选框不在文本输入路径上，强渲可接受
       return;
     }
     const checkbox = event.target;

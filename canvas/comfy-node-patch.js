@@ -2,7 +2,9 @@
   "use strict";
 
   // ComfyUI 节点补丁：建节点 + 侧栏/右键菜单入口 + ms-comfy-card 浮动卡片（外观镜像 ms-video-card）
+  // 多后端任务池：解析/选机在 comfy-pool.js（本文件只留同名薄封装，POOL 缺席才退旧算法）
   const COMFY_KEY = "manshiguang:canvas-comfyui";
+  const POOL = () => window.__MS_COMFY_POOL__ || null;
   const LABEL = "ComfyUI";
   const DROPDOWN_SEL = ".sidebar__dropdown";
   const SUBMENU_SEL = ".canvas-context-menu__submenu";
@@ -147,7 +149,7 @@
 
   function getStateReader() { return findCanvasStore(); }
 
-  function readComfyState() {
+  function legacyReadComfyState() {
     try {
       const raw = localStorage.getItem(COMFY_KEY);
       const stored = raw ? JSON.parse(raw) : null;
@@ -158,6 +160,8 @@
       { id: "cloud", name: "云端 ComfyUI", baseUrl: "", apiKey: "" },
     ]};
   }
+  // 口径唯一在 comfy-pool（v2→v3 迁移 + 兜底）；漏挂脚本才退旧解析（只读，不写配置）
+  function readComfyState() { return POOL() ? POOL().readComfyState() : legacyReadComfyState(); }
 
   function getSelectedComfyNode() {
     const r = getStateReader();
@@ -271,8 +275,9 @@
     } catch (_) { return withScheme.replace(/\/+$/, ""); }
   }
 
-  // 节点始终跟随「ComfyUI 设置」里启用的活动配置（卡片内不再单独切换）
+  // 「当前配置」卡：只决定卡片工作流下拉列谁的勾选；**生成时提交给哪台由任务池/后端下拉决定**
   function activeComfyProfile() {
+    if (POOL()) return POOL().activeProfile(readComfyState());
     const cs = readComfyState();
     return cs.profiles.find(p => p && p.id === cs.activeId) || cs.profiles[0] || null;
   }
@@ -666,6 +671,21 @@
       /* 节点绑定的工作流在设置里被取消勾选：名字保留（路径仍在节点数据里），
          但标红提示，避免用户对着下拉里查不到的项以为还能正常生成 */
       .${CARD_CLASS}__model-value.is-unchecked { color: #d15a4a; }
+      /* 后端行：紧凑一行，比工作流行矮，避免卡片多出两行等大控件 */
+      .${CARD_CLASS}__backend-row {
+        flex: 0 0 auto; display: flex; align-items: center; gap: 7px;
+        width: auto; max-width: 100%; min-width: 0; height: 26px; margin: 0 0 7px;
+        padding: 0 9px; color: var(--text-secondary); background: transparent;
+        border: 1px solid var(--panel-border); border-radius: 999px;
+        font-family: inherit; font-size: 12px; text-align: left; cursor: pointer;
+        box-sizing: border-box; transition: background 130ms ease, border-color 130ms ease;
+      }
+      .${CARD_CLASS}__backend-row:hover { background: var(--soft-hover); }
+      .${CARD_CLASS}__backend-label {
+        flex: none; color: var(--text-tertiary); font-size: 11px;
+      }
+      .${CARD_CLASS}__model-value.is-pinned { color: var(--accent); font-weight: 600; }
+      .${CARD_CLASS}__menu-badge[title] { cursor: help; }
       .${CARD_CLASS}__model-chevron { flex: none; color: var(--text-tertiary); font-size: 11px; }
       .${CARD_CLASS}__model-flex {
         flex: 0 0 auto; display: flex; align-items: center; gap: 7px; width: 100%;
@@ -1640,6 +1660,23 @@
     ctrlRow.style.marginBottom = "0";
     ctrlRow.append(workflowRow, reloadBtn, paramsBtn); c.appendChild(ctrlRow);
 
+    // 「后端」下拉：默认自动分配（任务池挑最闲的一台），也可钉定某台。
+    // 紧凑行样式，不与工作流行抢宽度。
+    const backendRow = document.createElement("button");
+    backendRow.type = "button"; backendRow.className = CARD_CLASS + "__backend-row";
+    backendRow.dataset.crow = "backend";
+    backendRow.setAttribute("aria-haspopup", "listbox");
+    backendRow.setAttribute("aria-expanded", "false");
+    const bkLabel = document.createElement("span"); bkLabel.className = CARD_CLASS + "__backend-label"; bkLabel.textContent = "后端";
+    const bkValue = document.createElement("span"); bkValue.className = CARD_CLASS + "__model-value";
+    const bkChevron = document.createElement("span"); bkChevron.className = CARD_CLASS + "__model-chevron"; bkChevron.textContent = "▾";
+    backendRow.append(bkLabel, bkValue, bkChevron);
+    backendRow.addEventListener("click", ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      toggleMenu("backend", backendRow);
+    }, true);
+    c.appendChild(backendRow);
+
     // 「以画布连线为准」开关：默认开。关掉＝完全按工作流原样（自带媒体/文本模板都不动）
     const authRow = document.createElement("label"); authRow.className = CARD_CLASS + "__auth-row";
     const authChk = document.createElement("input"); authChk.type = "checkbox"; authChk.className = CARD_CLASS + "__auth-chk";
@@ -1694,6 +1731,28 @@
         ? "该工作流已在「ComfyUI 设置」取消勾选：下拉里不再列出，但本节点仍按它生成。要换别的请从下拉另选，或回设置重新勾选。"
         : path;
     }
+    const bkValue = root.querySelector('[data-crow="backend"] .' + CARD_CLASS + "__model-value");
+    if (bkValue) {
+      const label = backendLabel(node);
+      bkValue.textContent = label.text;
+      bkValue.classList.toggle("is-pinned", label.pinned);
+      bkValue.title = label.pinned
+        ? `已钉定「${node.data.comfyBackendName || node.data.comfyBackendId}」：只提交给它，不自动换机（机器不可达会直接报错）。改回「自动分配」即按任务池空闲派发。`
+        : "自动分配：提交前查任务池各机 /queue，挑队列最短的一台。单台 ComfyUI 自身仍是串行队列，并行靠多台。";
+    }
+  }
+
+  // 后端行显示文案：钉定显示机器名（卡已删则标「已删除」并仍按自动执行），自动显示池概览
+  function backendLabel(node) {
+    const id = String(node?.data?.comfyBackendId || "");
+    if (!id) {
+      const members = POOL() ? POOL().poolMembers(readComfyState()) : [];
+      return { text: members.length > 1 ? `自动分配（池内 ${members.length} 台）` : "自动分配", pinned: false };
+    }
+    const cs = readComfyState();
+    const p = POOL() ? POOL().profileById(cs, id) : (cs.profiles || []).find(x => x.id === id);
+    if (!p) return { text: "自动分配（钉定的后端已删除）", pinned: false };
+    return { text: p.name || p.id, pinned: true };
   }
 
   function refreshModelLine() {
@@ -1877,9 +1936,16 @@
       return stored && typeof stored === "object" ? stored : {};
     } catch (_) { return {}; }
   }
+  // 置顶全局默认按「工作流路径」存：多机池下不同机器跑同一共享工作流，置顶理应同一套
+  // （旧键带 profileId 是单机时代残留）。读时兼容旧键，写只写新键。
   function pinStoreKey(node) {
-    const profile = activeComfyProfile();
-    return (profile ? profile.id : "local") + "::" + ((node && node.data.comfyWorkflowPath) || "");
+    return "wf::" + ((node && node.data.comfyWorkflowPath) || "");
+  }
+  function globalPinsFor(store, path) {
+    if (!path) return undefined;
+    if (`wf::${path}` in store) return store[`wf::${path}`];
+    const cs = readComfyState();
+    return store[(cs.activeId || "local") + "::" + path]; // 旧 profileId::path 兜底
   }
   function savePinStoreKey(key, ids) {
     if (key.endsWith("::")) return; // 未选工作流（路径为空）不持久化
@@ -2206,17 +2272,26 @@
     if (patchNodeData(node.id, { comfyParams: params })) { repaintParams(); showToast(wantLandscape ? "已切换为横屏" : "已切换为竖屏"); }
   }
 
-  // ======= 下拉菜单（工作流） =======
+  // ======= 下拉菜单（工作流 / 后端） =======
   function menuSignature() {
     const node = getSelectedComfyNode();
     if (!node) return "";
+    const kind = menu ? menu.dataset.kind : "";
+    const cs = readComfyState();
+    if (kind === "backend") {
+      const poolIds = [...(cs.poolIds || [])].sort().join(",");
+      const names = (cs.profiles || []).map(p => `${p.id}:${p.name}`).sort().join(",");
+      return ["backend", node.id, node.data.comfyBackendId || "", poolIds, names].join("|");
+    }
     const profile = activeComfyProfile();
     const checks = [...checkedPathsOf(profile)].sort().join(",");
-    return [menu ? menu.dataset.kind : "", node.id, profile ? profile.id : "", node.data.comfyWorkflowPath || "", checks].join("|");
+    return [kind, node.id, profile ? profile.id : "", node.data.comfyWorkflowPath || "", checks].join("|");
   }
 
   function buildMenuBody() {
-    const node = getSelectedComfyNode(); if (!node || !menu) return;
+    if (!getSelectedComfyNode() || !menu) return;
+    if (menu.dataset.kind === "backend") { buildBackendMenu(); return; }
+    const node = getSelectedComfyNode();
     menu.innerHTML = "";
     const header = document.createElement("div"); header.className = CARD_CLASS + "__menu-header";
     menu.appendChild(header);
@@ -2289,11 +2364,10 @@
         // 切工作流：旧 comfyParams 的 nodeId 多半对不上，清空避免脏参数。
         // 置顶此刻用全局默认「播种」一次（无记录则留空，常用参数由用户自己点 ☆），
         // 此后本节点独立演化，全局再变也不会同步过来——只有新选工作流的节点才继承。
-        const profile = activeComfyProfile();
-        const gKey = (profile ? profile.id : "local") + "::" + item.path;
-        const seed = readPinStore()[gKey];
         // 先按工作流真实旁路态算分组开关初值（首次启用/关闭与工作流里面保持一致），
         // 再一次性写入：raw 多半已缓存，读不到就退回空（全部启用）。
+        const profile = activeComfyProfile();
+        const seed = globalPinsFor(readPinStore(), item.path);
         const helper = window.__MS_COMFY_WORKFLOW__;
         const apply = (offGroups) => {
           patchNodeData(node.id, {
@@ -2317,6 +2391,74 @@
       }, true);
       menu.appendChild(btn);
     });
+  }
+
+  // 后端菜单：自动分配 + 池内机器在前、池外（仅可钉定）在后
+  function buildBackendMenu() {
+    const node = getSelectedComfyNode();
+    menu.innerHTML = "";
+    const header = document.createElement("div"); header.className = CARD_CLASS + "__menu-header";
+    header.textContent = "生成提交给哪台 ComfyUI";
+    menu.appendChild(header);
+    const cs = readComfyState();
+    const inPoolIds = new Set(cs.poolIds || []);
+    const currentId = String(node.data.comfyBackendId || "");
+
+    const auto = document.createElement("button");
+    auto.type = "button";
+    auto.className = CARD_CLASS + "__menu-item" + (!currentId ? " is-active" : "");
+    const autoName = document.createElement("span"); autoName.className = CARD_CLASS + "__menu-name";
+    autoName.textContent = "自动分配（空闲优先）";
+    auto.appendChild(autoName);
+    if (!currentId) { const badge = document.createElement("span"); badge.className = CARD_CLASS + "__menu-badge"; badge.textContent = "当前"; auto.appendChild(badge); }
+    auto.addEventListener("click", ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      patchNodeData(node.id, { comfyBackendId: "" }); // 空＝自动分配
+      closeMenu(); refreshCard();
+      showToast("本节点改回自动分配（按任务池空闲派发）", "success");
+    }, true);
+    menu.appendChild(auto);
+
+    const rows = [];
+    for (const p of cs.profiles || []) {
+      const base = normalizeComfyUrl(p.baseUrl);
+      if (!base) continue;
+      rows.push({ id: p.id, name: p.name || p.id, base, pooled: inPoolIds.has(p.id) });
+    }
+    rows.sort((a, b) => (b.pooled - a.pooled));
+    if (currentId && !rows.some(r => r.id === currentId)) {
+      rows.unshift({ id: currentId, name: `${node.data.comfyBackendName || currentId}（卡已删除）`, base: "", pooled: false });
+    }
+    for (const row of rows) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = CARD_CLASS + "__menu-item" + (currentId === row.id ? " is-active" : "");
+      btn.title = row.base || row.id;
+      const name = document.createElement("span"); name.className = CARD_CLASS + "__menu-name";
+      name.textContent = row.name;
+      btn.appendChild(name);
+      if (!row.pooled) {
+        const tag = document.createElement("span"); tag.className = CARD_CLASS + "__menu-badge"; tag.textContent = "池外";
+        tag.title = "未加入任务池：自动分配不会选它，只有钉定才用得上。";
+        btn.appendChild(tag);
+      }
+      if (currentId === row.id) {
+        const badge = document.createElement("span"); badge.className = CARD_CLASS + "__menu-badge"; badge.textContent = "当前";
+        btn.appendChild(badge);
+      }
+      btn.addEventListener("click", ev => {
+        ev.preventDefault(); ev.stopPropagation();
+        patchNodeData(node.id, { comfyBackendId: row.id, comfyBackendName: row.name });
+        closeMenu(); refreshCard();
+        showToast(`已钉定「${row.name}」：本节点只提交给它，不再自动换机`, "info");
+      }, true);
+      menu.appendChild(btn);
+    }
+    if (!rows.length) {
+      const empty = document.createElement("div"); empty.className = CARD_CLASS + "__menu-empty";
+      empty.textContent = "还没有填了服务地址的 ComfyUI，可在「ComfyUI 设置」添加。";
+      menu.appendChild(empty);
+    }
   }
 
   function positionMenu() {
@@ -2352,7 +2494,7 @@
 
   function closeMenu() {
     if (menu) {
-      const row = card && card.querySelector(`.${CARD_CLASS}__model-row[aria-expanded="true"]`);
+      const row = card && card.querySelector(`[data-crow][aria-expanded="true"]`);
       if (row) row.setAttribute("aria-expanded", "false");
       menu.remove();
       menu = null; menuAnchor = null;
@@ -2513,7 +2655,7 @@
     // 兜底：缺自定义节点（missing_node_type）。正常应在提交前预检拦下，这里防缓存时序漏网。
     const missCls = payload?.error?.extra_info?.class_type || "";
     if (payload?.error?.type === "missing_node_type" || /custom node may not be installed|node .*not found/i.test(top)) {
-      return `当前 ComfyUI 没有安装工作流用到的自定义节点${missCls ? `「${missCls}」` : ""}。请在本机装对应自定义节点包后重启，或到「ComfyUI 设置」把服务地址切到已装该节点的后端。（原始报错：${top}）`;
+      return `当前 ComfyUI 没有安装工作流用到的自定义节点${missCls ? `「${missCls}」` : ""}。请在本机装对应自定义节点包后重启，或在卡片「后端」下拉钉一台装了该节点的机器（也可到「ComfyUI 设置」改当前配置地址）。（原始报错：${top}）`;
     }
     const nodeErrors = payload?.node_errors || {};
     const parts = [];
@@ -2568,22 +2710,17 @@
     return payload;
   }
 
-  async function startRun(node, promptText) {
-    if (runningNodes.has(node.id)) { showToast("该节点正在生成中…", "error"); return; }
+  // 一次生成全程钉在同一台 target 上：读盘/上传注入/提交/轮询/取结果用同一 base+key，
+  // 失败直接 throw（换机与善后在 startRun）。member 保持 profile 字段形状，下游老调用点零改。
+  async function runOnTarget(node, promptText, target) {
     const data = node.data;
-    const profile = activeComfyProfile();
-    if (!profile || !normalizeComfyUrl(profile.baseUrl)) { showToast("请先配置 ComfyUI 服务地址", "error"); return; }
     const path = data.comfyWorkflowPath || "";
-    if (!path) { showToast("请先在卡片里选择一个 ComfyUI 工作流", "error"); return; }
     const helper = window.__MS_COMFY_WORKFLOW__;
-    if (!helper) { showToast("工作流转换模块未加载，请刷新页面重试", "error"); return; }
-
-    patchNodeData(node.id, { comfyPrompt: promptText || "", status: "running" });
-    refreshCard();
-    runningNodes.add(node.id);
-    const url = normalizeComfyUrl(profile.baseUrl);
+    const profile = target;
+    const url = target.base;
     const headers = { "Content-Type": "application/json", ...comfyHeaders(profile) };
-    try {
+    const pollMs = POOL() ? POOL().TIMEOUTS.pollMs : RUN_POLL_MS;
+    const maxWaitMs = POOL() ? POOL().TIMEOUTS.canvasWaitMs : RUN_MAX_WAIT_MS;
       // 每次生成强制重拉磁盘最新原文：用户在 ComfyUI 里改存工作流后画布不必刷页
       const raw = await ensureWorkflowRaw(profile, path, true);
       const verdict = helper.analyze(raw);
@@ -2666,8 +2803,8 @@
         missing = helper.missingClasses(finalPrompt, await ensureObjectInfo(url, profile));
       }
       if (missing.length) {
-        throw new Error(`这个工作流用到的自定义节点，当前 ComfyUI（${url}）没有安装：${missing.join("、")}。` +
-          "常见原因是工作流在别的机器/RunningHub 云端做的，那边装了对应节点包。解决：①在本机 ComfyUI 装缺的自定义节点包后重启；②或到「ComfyUI 设置」把服务地址切到已装这些节点的后端（如该工作流来源的云端）。");
+        throw new Error(`这台 ComfyUI（${url}）没有安装工作流用到的自定义节点：${missing.join("、")}。` +
+          "常见原因是工作流在别的机器/RunningHub 云端做的，那边装了对应节点包。解决：①在这台机器装缺的自定义节点包后重启；②或在卡片「后端」下拉钉一台已装这些节点的机器（池内各台都缺则先回「ComfyUI 设置」把该机器加进来）。");
       }
 
       // 无输出节点预检：ComfyUI 对没有任何 output_node=true 的 prompt 直接 400「Prompt has no outputs」，
@@ -2689,11 +2826,11 @@
       }
       const promptId = submitPayload?.prompt_id;
       if (!promptId) throw new Error("ComfyUI 没有返回任务编号，无法跟踪结果。");
-      showToast("任务已提交，等待 ComfyUI 执行…");
+      showToast(`任务已提交到「${target.name}」，等待执行…`);
 
       const startedAt = Date.now();
       for (;;) {
-        await sleep(RUN_POLL_MS);
+        await sleep(pollMs);
         const historyResp = await fetch(`${PROXY_PREFIX}history/${encodeURIComponent(promptId)}?base=${encodeURIComponent(url)}`, {
           method: "GET", cache: "no-store", headers: comfyHeaders(profile),
         });
@@ -2721,16 +2858,64 @@
             ...(outputs.audios || []).slice(0, 4).map(item => ({ kind: "audio", fileName: item.filename, subfolder: item.subfolder, type: item.type, viewUrl: viewUrl(url, item) })),
             ...(outputs.texts || []).slice(0, 4).map(text => ({ kind: "text", textContent: text })),
           ];
-          patchNodeData(node.id, { status: "success", results, activeResultIndex: 0 });
-          showToast(`生成完成：${outputs.images.length} 张图片${outputs.videos.length ? `、${outputs.videos.length} 个视频` : ""}${(outputs.audios || []).length ? `、${outputs.audios.length} 段音频` : ""}${(outputs.texts || []).length ? `、${outputs.texts.length} 段文本` : ""}`, "success");
+          patchNodeData(node.id, { status: "success", results, activeResultIndex: 0, comfyBackendId: target.id, comfyBackendName: target.name });
+          showToast(`「${target.name}」生成完成：${outputs.images.length} 张图片${outputs.videos.length ? `、${outputs.videos.length} 个视频` : ""}${(outputs.audios || []).length ? `、${outputs.audios.length} 段音频` : ""}${(outputs.texts || []).length ? `、${outputs.texts.length} 段文本` : ""}`, "success");
           break;
         }
-        if (Date.now() - startedAt > RUN_MAX_WAIT_MS) throw new Error("等待超过 30 分钟，已停止轮询。可在 ComfyUI 界面查看结果。");
+        if (Date.now() - startedAt > maxWaitMs) throw new Error(`「${target.name}」等待超时（任务可能仍在该机器排队），可到对应 ComfyUI 界面查看结果。`);
+      }
+  }
+
+  async function startRun(node, promptText) {
+    if (runningNodes.has(node.id)) { showToast("该节点正在生成中…", "error"); return; }
+    const data = node.data;
+    const path = data.comfyWorkflowPath || "";
+    if (!path) { showToast("请先在卡片里选择一个 ComfyUI 工作流", "error"); return; }
+    const helper = window.__MS_COMFY_WORKFLOW__;
+    if (!helper) { showToast("工作流转换模块未加载，请刷新页面重试", "error"); return; }
+
+    patchNodeData(node.id, { comfyPrompt: promptText || "", status: "running" });
+    refreshCard();
+    runningNodes.add(node.id);
+
+    const overrideId = String(data.comfyBackendId || "");
+    const tried = [];        // 自动分配换机时排除已试过的（连接级失败）
+    let noticeShown = false;
+    const onNotice = (text) => { if (!noticeShown) { noticeShown = true; showToast(text, "error"); } };
+
+    try {
+      if (!POOL()) {
+        // 漏挂 comfy-pool.js：退回「当前启用那台」，与改造前逐字节一致（不并行但不误派）
+        const profile = activeComfyProfile();
+        if (!profile || !normalizeComfyUrl(profile.baseUrl)) throw new Error("请先配置 ComfyUI 服务地址");
+        await runOnTarget(node, promptText, { id: profile.id, name: profile.name, base: normalizeComfyUrl(profile.baseUrl), ...profile });
+      } else {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const target = await POOL().pickTarget({ overrideId, excludeIds: tried, onNotice });
+          tried.push(target.id);
+          try {
+            await runOnTarget(node, promptText, target);
+            return; // 成功
+          } catch (error) {
+            // 只有「连不上」才换机重试一次；工作流自身报错/超时绝不换机（同镜像同盘必同错）
+            const pinned = Boolean(overrideId);
+            const unreachable = POOL().looksUnreachable(error);
+            if (pinned || !unreachable || attempt >= 1) throw error;
+            POOL().markCooling(target.id);
+            showToast(`「${target.name}」连不上，正在换一台重试…`, "error");
+          } finally {
+            POOL().release(target.id); // 每台 acquire 后必须 release（含换机那次）
+          }
+        }
       }
     } catch (error) {
       console.error("[ms-comfy] 执行失败:", error);
       patchNodeData(node.id, { status: "error", errorMessage: error?.message || String(error) });
-      showToast("生成失败：" + ((error && error.message) || "未知错误"), "error");
+      // 失败文案点名机器：多池下「哪台挂了」直接决定用户去查哪台 ComfyUI
+      const lastId = tried[tried.length - 1];
+      const last = lastId && POOL() ? POOL().profileById(readComfyState(), lastId) : null;
+      const who = last ? `「${last.name || last.id}」` : "";
+      showToast("生成失败" + who + "：" + ((error && error.message) || "未知错误"), "error");
     } finally {
       runningNodes.delete(node.id);
       if (card && lastNodeId === node.id) refreshCard();

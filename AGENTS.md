@@ -26,6 +26,7 @@
 
 ## 硬边界（必须记住，不展开）
 - `canvas/assets/index-*.js|.css` **只读禁改**，升级整体替换 + 重核桥接契约。
+- ComfyUI 多后端任务池：配置 v3（`manshiguang:canvas-comfyui`，`activeId`+`poolIds`+多 profiles），**选机/解析唯一在 `canvas/comfy-pool.js`**（`__MS_COMFY_POOL__`，四页共用）；池内多机并行、**单机自身队列仍串行**；上传/提交/取结果全程钉同一台；`/__comfy_cleanup/` 只清本机，云端机原件留共享盘。
 - 浏览器读不了任意 Windows 绝对路径；`webdir:<uuid>` 是 handle 键非路径；`showDirectoryPicker()` 须在点击处理首个 `await` 前调用；目录授权必须顶层窗口。
 - 无 Java/Spring/MySQL/消息队列，无数据库表；状态全在浏览器存储 + `C:\Users\liliang\msg`（明文 API 配置文件只放本人可控目录）。
 - 本地起停：`start.bat`/`stop.bat` → `python server.py 4173`（`/__health`、`/__open_folder`、`/__gallery_asset/`、`/__media/`、`/__media_index/`、`/__data/`、`/__comfy/`、`/__comfy_cleanup/`、`/__textapi/`）。

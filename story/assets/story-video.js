@@ -19,8 +19,11 @@
 
   const COMFY_KEY = "manshiguang:canvas-comfyui";
   const COMFY_PROXY = "/__comfy/";
+  // 池缺席（漏挂 comfy-pool.js）退本文件旧常量；进池后排队会推高墙钟时间，上限由池统一放宽
+  const POOL = () => window.__MS_COMFY_POOL__ || null;
   const COMFY_POLL_MS = 2000;
   const COMFY_TIMEOUT_MS = 15 * 60 * 1000;
+  const comfyWaitMs = () => (POOL() ? POOL().TIMEOUTS.storyWaitMs : COMFY_TIMEOUT_MS);
   const COMFY_HELPER = () => window.__MS_COMFY_WORKFLOW__;
   const IMG = () => window.__MS_STORY_IMG__;
 
@@ -327,13 +330,14 @@
     }
   }
 
+  // 解析口径唯一在 comfy-pool.js（v2→v3 迁移、activeProfile 兜底与画布/出图同一份）。
+  // 旧版这里 `activeId || "local"` 与他处 profiles[0] 口径分裂，并进 POOL 后消灭。
   function comfyConfig() {
-    const cs = readJson(COMFY_KEY, null);
+    const cs = POOL() ? POOL().readComfyState() : readJson(COMFY_KEY, null);
     const profiles = cs && Array.isArray(cs.profiles) ? cs.profiles : [
       { id: "local", name: "本地 ComfyUI", baseUrl: "http://127.0.0.1:8188", apiKey: "" },
     ];
-    const activeId = cs?.activeId || "local";
-    const profile = profiles.find((p) => p && p.id === activeId) || profiles[0] || null;
+    const profile = POOL() ? POOL().activeProfile(cs) : (profiles.find((p) => p && p.id === (cs?.activeId || "local")) || profiles[0] || null);
     if (!profile || !profile.baseUrl || !normalizeComfyUrl(profile.baseUrl)) {
       return { ready: false, missing: ["ComfyUI 服务地址", "请先到「设置 · ComfyUI 设置」填好并启用一个 ComfyUI"] };
     }
@@ -345,7 +349,8 @@
       .filter(Boolean);
     const missing = [];
     if (!paths.length) missing.push("没有已勾选的 ComfyUI 工作流，请到画布 ComfyUI 节点或「ComfyUI 设置」勾选");
-    return { ready: missing.length === 0, profile, base: url, key: profile.apiKey || "", workflows: paths, missing };
+    const pool = POOL() ? POOL().poolMembers(cs) : [];
+    return { ready: missing.length === 0, profile, base: url, key: profile.apiKey || "", workflows: paths, missing, pool, poolSize: pool.length };
   }
 
   function comfyReady() {
@@ -482,22 +487,41 @@
     return img.comfyWorkflowGroups(workflowPath);
   }
 
-  async function generateVideoComfy({ prompt, images = [], audios = [], videos = [], workflowPath, signal, paramEdits, offGroups, authoritative = true, onWarn } = {}) {
-    const helper = COMFY_HELPER();
-    if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
+  // backend=""或"auto"＝任务池自动挑最闲的一台；传 profileId＝钉定。上传参考媒体→提交→轮询→取片全程同一台。
+  async function generateVideoComfy(args = {}) {
     const cfg = comfyConfig();
     if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。`);
-    if (!workflowPath) throw new Error("没有选中 ComfyUI 视频工作流，请先在画布 ComfyUI 设置里勾选一个出视频的工作流。");
-    const base = cfg.base;
-    const headers = comfyHeaders(cfg.profile);
+    let target = { id: cfg.profile.id, name: cfg.profile.name, base: cfg.base, baseUrl: cfg.profile.baseUrl, apiKey: cfg.key };
+    try {
+      if (POOL()) target = await POOL().pickTarget({ overrideId: args.backend === "auto" ? "" : (args.backend || "") });
+    } catch (error) {
+      throw new Error(error?.message || "没有可用的 ComfyUI，请检查「ComfyUI 设置」。");
+    }
+    try {
+      return await runVideoComfy(target, args);
+    } catch (error) {
+      // 连接级失败才冷却（工作流自身报错冷却会误伤同盘其它任务的选机）
+      if (POOL() && POOL().looksUnreachable(error)) POOL().markCooling(target.id);
+      throw error;
+    } finally {
+      if (POOL()) POOL().release(target.id);
+    }
+  }
 
-    const types = await IMG().comfyObjectInfo(base, cfg.key);
-    const basePrompt = await comfyReadWorkflow(base, cfg.key, workflowPath, { offGroups: offGroups || [], types, force: true });
+  async function runVideoComfy(target, { prompt, images = [], audios = [], videos = [], workflowPath, signal, paramEdits, offGroups, authoritative = true, onWarn } = {}) {
+    const helper = COMFY_HELPER();
+    if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
+    if (!workflowPath) throw new Error("没有选中 ComfyUI 视频工作流，请先在画布 ComfyUI 设置里勾选一个出视频的工作流。");
+    const base = target.base;
+    const key = target.apiKey || "";
+    const headers = comfyHeaders({ apiKey: key });
+    const types = await IMG().comfyObjectInfo(base, key);
+    const basePrompt = await comfyReadWorkflow(base, key, workflowPath, { offGroups: offGroups || [], types, force: true });
     if (images.length) {
       const uploaded = [];
       for (let i = 0; i < images.length; i++) {
         const blob = images[i];
-        uploaded.push(await comfyUploadImage(blob, `ms_ref_${Date.now()}_${i}.png`, cfg.profile));
+        uploaded.push(await comfyUploadImage(blob, `ms_ref_${Date.now()}_${i}.png`, target));
       }
       // 传了图但工作流没有任何图片输入节点＝静默丢参考图，明确报错（不假装成功）。
       if (!IMG().applyRefImages(basePrompt, uploaded, { authoritative, types })) {
@@ -517,7 +541,7 @@
         for (let i = 0; i < audios.length; i++) {
           const { blob, fileName } = audios[i];
           const ext = /\.([a-z0-9]+)$/i.exec(String(fileName || ""))?.[1]?.toLowerCase() || "mp3";
-          upAudios.push(await comfyUploadMedia(blob, `ms_voice_${Date.now()}_${i}.${ext}`, cfg.profile, "参考音色"));
+          upAudios.push(await comfyUploadMedia(blob, `ms_voice_${Date.now()}_${i}.${ext}`, target, "参考音色"));
         }
         const res = IMG().applyRefAudios(basePrompt, upAudios, { authoritative, types });
         // 兜底：探测与注入判据若漂移（如 media_state 是连线来的），同样只告警不拦出片。
@@ -539,7 +563,7 @@
           throw new Error(`驱动视频 ${(blob.size / 1024 / 1024).toFixed(1)} MB，超过本机 ComfyUI 代理的 64MB 上限（超限会被拒成 HTTP 413）。先压码率/降分辨率/剪到本段时长再重出。`);
         }
         const ext = /\.([a-z0-9]+)$/i.exec(String(fileName || ""))?.[1]?.toLowerCase() || "mp4";
-        upVideos.push(await comfyUploadMedia(blob, `ms_drive_${Date.now()}_${i}.${ext}`, cfg.profile, "参考视频"));
+        upVideos.push(await comfyUploadMedia(blob, `ms_drive_${Date.now()}_${i}.${ext}`, target, "参考视频"));
       }
       const res = IMG().applyRefVideos(basePrompt, upVideos, { authoritative, types });
       if (!res.ok) throw new Error(`已上传 ${upVideos.length} 个驱动视频，但工作流的视频入口接不上（media_state 由连线提供时不覆写）。到画布把视频加载节点连上再存工作流。`);
@@ -567,7 +591,7 @@
     const promptId = submitPayload?.prompt_id;
     if (!promptId) throw new Error("ComfyUI 没有返回任务编号，无法跟踪结果。");
 
-    const deadline = Date.now() + COMFY_TIMEOUT_MS;
+    const deadline = Date.now() + comfyWaitMs();
     while (Date.now() < deadline) {
       if (signal?.aborted) throw new Error("已停止出片。");
       await sleep(COMFY_POLL_MS, signal);
