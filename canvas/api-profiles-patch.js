@@ -772,10 +772,6 @@
       .ms-api-model__chip.is-res {
         color: #2f5fb3;
       }
-      .ms-api-model__chip.is-warn {
-        color: #c0342b;
-        font-weight: 700;
-      }
       .ms-api-model__tag {
         margin-left: auto;
         padding: 2px 6px;
@@ -1900,7 +1896,6 @@
       if (Number.isFinite(credits) && credits > 0) {
         meta.push({ cls: "", text: `${credits.toLocaleString("zh-CN")}积分` });
       }
-      if (info?.spec?.status) meta.push({ cls: "is-warn", text: info.spec.status });
       const chips = meta.map(
         (m) => `<span class="ms-api-model__chip${m.cls ? " " + m.cls : ""}">${escapeHtml(m.text)}</span>`,
       );
