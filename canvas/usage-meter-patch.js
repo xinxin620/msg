@@ -549,7 +549,7 @@
   sync();
 
   window.__MS_USAGE__ = {
-    version: "20261210-6",
+    version: "20261210-7",
     read: () => readJson(KEY) || {},
     aggregate,
     prices: readPrices,

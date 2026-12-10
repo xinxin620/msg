@@ -745,14 +745,13 @@
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      /* 附加信息紧跟模型名同一行：纯文字 + 中点分隔，不做药丸盒（会换行显乱） */
+      /* 附加信息紧跟模型名同一行：纯文字 + 中点分隔，不做药丸盒（会换行显乱）。
+         chips 不压缩，挤压时由模型名省略号吸收——静默裁掉价格比截断名字更坏。 */
       .ms-api-model__chips {
         display: flex;
         align-items: baseline;
-        min-width: 0;
         gap: 5px;
-        flex: 0 1 auto;
-        overflow: hidden;
+        flex: 0 0 auto;
         white-space: nowrap;
       }
       .ms-api-model__chip {
@@ -2599,7 +2598,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261210-6",
+    version: "20261210-7",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
