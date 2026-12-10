@@ -730,10 +730,13 @@
     return items.find((item) => /香蕉\s*pro|nano-banana-pro/i.test(labelOf(item))) || items[0];
   }
 
-  // 节点下拉模型名后追加价目表单价（如「（0.12元/次）」）。价目表没有的返回裸名，不猜价。
+  // 节点下拉模型名后追加「（单价 · 分辨率）」（如「gpt-image-2.6（0.03元/次 · 1K）」）。
+  // 规格表没抄分辨率就只剩单价；两表都没有的返回裸名，不猜。
   function withPrice(base, model) {
     try {
-      return String(model || "") + (window.__MS_USAGE__?.priceLabel?.(base, model) || "");
+      const U = window.__MS_USAGE__;
+      const suffix = U?.priceSpecLabel?.(base, model) ?? U?.priceLabel?.(base, model) ?? "";
+      return String(model || "") + (suffix || "");
     } catch {
       return String(model || "");
     }
@@ -1018,6 +1021,7 @@
       .ms-model-list {
         display: flex;
         flex-direction: column;
+        gap: 3px;
         max-height: 280px;
         overflow-y: auto;
         padding: 4px 0;
@@ -1042,7 +1046,27 @@
         opacity: 0;
       }
       .ms-model-item.active .ms-model-item__icon { opacity: 1; }
-      .ms-model-item .name { font-size: 12px; }
+      .ms-model-item .name {
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ms-model-item .action-panel__model-info { min-width: 0; }
+      /* 「（0.14元/次 · 1K/2K/4K）」比裸价长，bundle 的 260px 会折行——图片节点下拉加宽 */
+      .action-panel--image .action-panel__dropdown--model { width: 320px; max-width: calc(100vw - 32px); }
+      /* 行间细线分界（用户：模型之间没有明显分界）。行有 14px 圆角，border-top 会在角上弯，
+         改用行首发丝的绝对定位横线（bundle 未占用这些行的 ::before）；左右内缩避开圆角。 */
+      .ms-model-item + .ms-model-item { position: relative; }
+      .ms-model-item + .ms-model-item::before {
+        content: "";
+        position: absolute;
+        top: -2px;
+        left: 12px;
+        right: 12px;
+        height: 1px;
+        background: var(--node-border, rgba(128, 128, 128, 0.22));
+      }
       .ms-model-list__error {
         padding: 6px 12px;
         font-size: 11px;

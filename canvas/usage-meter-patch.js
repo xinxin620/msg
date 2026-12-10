@@ -193,6 +193,17 @@
     return hit ? `（${hit.unit}${hit.label}）` : "";
   }
 
+  // 图片节点下拉用：单价 + 分辨率合成一个后缀「（0.03元/次 · 1K）」。
+  // 两项各查各的表（价目表可编辑 / 规格快照抄录），缺一就少一项，全缺返回空串＝裸名，不猜。
+  function priceSpecLabel(urlOrHost, model) {
+    const price = matchPrice(hostFrom(urlOrHost), model, readPrices());
+    const res = modelSpec(urlOrHost, model)?.res;
+    const parts = [];
+    if (price) parts.push(`${price.unit}${price.label}`);
+    if (res) parts.push(res);
+    return parts.length ? `（${parts.join(" · ")}）` : "";
+  }
+
   /* ---------- 计数 ---------- */
 
   function record(domain, host, model, ok) {
@@ -552,12 +563,13 @@
   sync();
 
   window.__MS_USAGE__ = {
-    version: "20261210-9",
+    version: "20261210-11",
     read: () => readJson(KEY) || {},
     aggregate,
     prices: readPrices,
     matchPrice,
     priceLabel,
+    priceSpecLabel,
     modelSpec,
   };
 })();
