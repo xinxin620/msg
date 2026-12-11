@@ -419,7 +419,9 @@
   }
 
   function money(value) {
-    return value.toFixed(3);   // 用户口径：价格统一保留 3 位小数（云雾单价同标准，见 yunwu-pricing round3）
+    // 用户口径：价格最多 3 位小数（与 yunwu-pricing round3 同标准）。
+    // 不用 toFixed 免得把 12.5 补成 12.500——按 round3 去尾零。
+    return String(Math.round(value * 1e3) / 1e3);
   }
 
   function renderPriceEditor(prices) {
