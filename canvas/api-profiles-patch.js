@@ -2122,8 +2122,9 @@
 
   // 「只看该组支持的模型」开关（跨浏览器记忆，独立于分组本身）：显式分组时把模型列表折叠到价目表点名支持该组的模型。
   const YUNWU_FILTER_KEY = "manshiguang:canvas-yunwu-list-filter";
+  // 默认开（无键＝true）：选了具体分组就自动折叠到该组支持的模型，想全看手动关（关态记 "0"）。
   function readYunwuListFilter() {
-    try { return localStorage.getItem(YUNWU_FILTER_KEY) === "1"; } catch { return false; }
+    try { return localStorage.getItem(YUNWU_FILTER_KEY) !== "0"; } catch { return true; }
   }
   function writeYunwuListFilter(on) {
     try { localStorage.setItem(YUNWU_FILTER_KEY, on ? "1" : "0"); } catch { /* 存不下只影响记忆 */ }
@@ -2984,7 +2985,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261211-17",
+    version: "20261211-18",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
