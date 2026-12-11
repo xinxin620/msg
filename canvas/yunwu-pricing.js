@@ -65,7 +65,7 @@
     { model: "gemini-3-pro-image", usd: 0.33, groups: ["Aistudio-Gemini-1", "Aistudio-Gemini-2", "Aistudio-Gemini-3", "Aistudio-Gemini-4", "Discounted-Banana-1", "Discounted-Banana-2", "Vertex-Gemini-2", "Vertex-Gemini-3"] },
     { model: "gemini-3-pro-image-preview", usd: 0.33, groups: ["Aistudio-Gemini-1", "Aistudio-Gemini-2", "Aistudio-Gemini-3", "Aistudio-Gemini-4", "Discounted-Banana-1", "Discounted-Banana-2", "Vertex-Gemini-2", "Vertex-Gemini-3"] },
     { model: "gemini-3.1-flash-image", usd: 0.1655, groups: ["Aistudio-Gemini-2", "Aistudio-Gemini-3", "Aistudio-Gemini-4", "Discounted-Banana-1", "Discounted-Banana-2", "Vertex-Gemini-2", "Vertex-Gemini-3"] },
-    { model: "gemini-3.1-flash-image-preview", usd: 0.1655, groups: ["Aistudio-Gemini-1", "Aistudio-Gemini-2", "Aistudio-Gemini-3", "Aistudio-Gemini-4", "Discounted-Banana-1", "Discounted-Banana-2", "Vertex-Gemini-2", "Vertex-Gemini-3"] },
+    { model: "gemini-3.1-flash-image-preview", usd: 0.1655, groups: ["Aistudio-Gemini-1", "Aistudio-Gemini-2", "Aistudio-Gemini-3", "Aistudio-Gemini-4", "Discounted-Banana-1", "Discounted-Banana-2", "Vertex-Gemini-2", "Vertex-Gemini-3"], gres: { "Discounted-Banana-1": "1K/2K/4K", "Discounted-Banana-2": "1K/2K/4K", "Aistudio-Gemini-1": "512/1K/2K/4K" } },   // 卡片分组价格表逐组证实（香蕉1 $0.0122/0.0183/0.0275、香蕉2 $0.017/0.0255/0.0383、AG-1 $0.0195(512)/0.0292/0.0438/0.0657＝牌价×倍率×⅔/1/1.5/2.25）；卡片「最大 4K」；其余组未截图＝不编
     { model: "gemini-3.1-flash-lite-image", usd: 0.12923, groups: ["Aistudio-Gemini-3", "Aistudio-Gemini-4", "Vertex-Gemini-2", "Vertex-Gemini-3"] },
     { model: "gemini-nano-banana-2.1", usd: 0.12923, groups: ["Aistudio-Gemini-2", "Aistudio-Gemini-3", "Aistudio-Gemini-4", "Discounted-Banana-1", "Discounted-Banana-2", "Vertex-Gemini-2", "Vertex-Gemini-3"], gres: { "Discounted-Banana-1": "1K/2K/4K", "Discounted-Banana-2": "1K/2K/4K" } },   // 卡片逐组证实香蕉1/2 三档（价 0.0095/0.0142/0.0321、0.0133/0.0199/0.0449 美元＝牌价×倍率×1/1.5/3.4）；其余 5 组未截图＝不编
     { model: "gemini-nano-banana-3", usd: 0.12923, groups: ["Aistudio-Gemini-3", "Aistudio-Gemini-4", "Discounted-Banana-1", "Discounted-Banana-2", "Vertex-Gemini-3"] },
@@ -225,7 +225,7 @@
 
   // 该模型全部可用分组里出现过的分辨率并集（按 1K<2K<4K<8K 排序）。云雾卡片正文就是这么写的
   // （如「gpt-image-2/3分组支持1k、2k、4k」），代表「这个模型总共能做到几 K」。
-  const RES_ORDER = { "1K": 1, "2K": 2, "4K": 3, "8K": 4 };
+  const RES_ORDER = { "512": 0, "1K": 1, "2K": 2, "4K": 3, "8K": 4 };
   function unionRes(entry) {
     if (!entry.gres) return "";
     const seen = [];
@@ -234,7 +234,7 @@
       if (!r) return;
       r.split("/").forEach((tok) => { if (tok && !seen.includes(tok)) seen.push(tok); });
     });
-    return seen.sort((a, b) => (RES_ORDER[a] || 99) - (RES_ORDER[b] || 99)).join("/");
+    return seen.sort((a, b) => (RES_ORDER[a] ?? 99) - (RES_ORDER[b] ?? 99)).join("/");
   }
 
   // 该分组在**全平台**被多少个图片模型支持（下拉/勾选框标数用：云雾各分组覆盖面差很多，
