@@ -734,6 +734,65 @@
         font-size: 11px;
         line-height: 1.5;
       }
+      .ms-yunwu-mine {
+        flex-basis: 100%;
+        border: 1px dashed #d8c9bb;
+        border-radius: 8px;
+        background: #fff;
+        padding: 0 8px 6px;
+      }
+      .ms-yunwu-mine > summary {
+        cursor: pointer;
+        color: #5f5146;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 5px 0;
+        list-style: none;
+        user-select: none;
+      }
+      .ms-yunwu-mine > summary::-webkit-details-marker { display: none; }
+      .ms-yunwu-mine > summary::before { content: "▸ "; color: #a08a76; }
+      .ms-yunwu-mine[open] > summary::before { content: "▾ "; }
+      .ms-yunwu-mine > summary:hover { color: #d9530d; }
+      .ms-yunwu-mine__tip {
+        margin: 2px 0 6px;
+        color: #8d7868;
+        font-size: 11px;
+        line-height: 1.5;
+      }
+      .ms-yunwu-mine__chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      .ms-yunwu-mine__chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border: 1px solid #e2d5c8;
+        border-radius: 999px;
+        padding: 2px 8px;
+        font-size: 11px;
+        color: #6b5d50;
+        cursor: pointer;
+        transition: border-color .12s ease, background .12s ease;
+      }
+      .ms-yunwu-mine__chip:hover { border-color: #ff6a1a; }
+      .ms-yunwu-mine__chip.is-on {
+        background: #fff1e6;
+        border-color: #ffb98a;
+        color: #c2410c;
+      }
+      .ms-yunwu-mine__chip input { accent-color: #ff6a1a; margin: 0; }
+      .ms-yunwu-mine__chip em {
+        font-style: normal;
+        color: #a08a76;
+      }
+      .ms-yunwu-mine__actions {
+        display: flex;
+        gap: 6px;
+        margin-top: 6px;
+      }
       .ms-api-models__list {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1915,13 +1974,40 @@
         if (openlux) {
           spec = { res: usage.yunwuRes?.(model) || "" };
           group = usage.yunwuPriceGroup?.(model) || "";
-          if (usage.yunwuSupports && !usage.yunwuSupports(model)) group = `${group}·不支持所选组`;
+          if (group && usage.yunwuSupports && !usage.yunwuSupports(model)) group = `${group}·不支持所选组`;
         } else {
           spec = usage.modelSpec?.(host, model) || null;
         }
       } catch { /* 同上 */ }
       return price || spec?.res ? { price, spec, group } : null;
     };
+  }
+
+  // 「Key 开通分组」勾选：云雾公开价目表列全平台分组，个人 Key 通常只开通其中几个。
+  // 勾选写入 __MS_YUNWU__.MINE_KEY（无键＝按全部，空数组＝全不勾）；只影响云雾单价/分辨率的估算口径，
+  // 不改真实路由。模型若一条已勾分组都不沾 → 显裸名不猜价（见 unit/priceRows 的 null 约定）。
+  // details 的展开态存模块变量，随分区重渲染保留（选组/勾组都会重渲染整块）。
+  let yunwuMineOpen = false;
+  function renderMinePanel(YW) {
+    const mine = YW.myGroups();
+    const isFiltered = mine.length < YW.GROUPS.length;
+    const chips = YW.GROUPS.map((g) => {
+      const on = mine.includes(g);
+      return `<label class="ms-yunwu-mine__chip${on ? " is-on" : ""}">
+        <input type="checkbox" data-ms-action="yunwu-mine" data-ms-group="${escapeHtml(g)}" ${on ? "checked" : ""} />
+        <span>${escapeHtml(g)}</span><em>${YW.groupCount(g)}</em>
+      </label>`;
+    }).join("");
+    return `
+      <details class="ms-yunwu-mine"${yunwuMineOpen ? " open" : ""}>
+        <summary data-ms-action="yunwu-mine-toggle">Key 开通分组（已勾 ${mine.length}/${YW.GROUPS.length}${isFiltered ? "" : " · 未筛选＝按全部计"}）</summary>
+        <p class="ms-yunwu-mine__tip">只展示并估算你 API Key 开通的分组：没勾的组进不了上方下拉、也不参与「智能」档最低组估算；模型若一条开通组都不沾则显裸名不猜价。数字＝该组在全平台支持的模型数。</p>
+        <div class="ms-yunwu-mine__chips">${chips}</div>
+        <div class="ms-yunwu-mine__actions">
+          <button type="button" class="ms-api-models__button" data-ms-action="yunwu-mine-all">全选</button>
+          <button type="button" class="ms-api-models__button" data-ms-action="yunwu-mine-none">全不选</button>
+        </div>
+      </details>`;
   }
 
   function renderModelSection(profile) {
@@ -1969,6 +2055,7 @@
         })
       : "";
     const usage = window.__MS_USAGE__;
+    const YW = window.__MS_YUNWU__;
     const groupRow = profile.builtin && usage?.yunwuGroupOptions
       ? `
       <div class="ms-api-models__group">
@@ -1976,7 +2063,8 @@
         <select id="ms-yunwu-card-group" class="ms-api-models__group-select" data-ms-action="yunwu-group">
           ${usage.yunwuGroupOptions(usage.yunwuGroup())}
         </select>
-        <span class="ms-api-models__group-hint">切档后下方列表的单价与分辨率同步重算（分组价＝牌价×倍率×6.7）。只改估算口径，不改实际路由。</span>
+        ${YW ? renderMinePanel(YW) : ""}
+        <span class="ms-api-models__group-hint">切档后下方列表的单价与分辨率同步重算（分组价＝牌价×倍率×6.7，留 3 位小数）。只改估算口径，不改实际路由。</span>
       </div>`
       : "";
     return `
@@ -2490,6 +2578,8 @@
   }
 
   function handleClick(event) {
+    // 云雾卡「Key 开通分组」面板（展开态 / 全选 / 全不选）先走这里，命中即返回。
+    if (handleMineClick(event)) return;
     const actionButton = event.target.closest("[data-ms-action]");
     if (!actionButton) return;
     const action = actionButton.dataset.msAction;
@@ -2642,12 +2732,64 @@
     }
   }
 
+  // 云雾卡「Key 开通分组」面板的按钮：summary 展开态、全选/全不选。命中返回 true（由 handleClick 提前 return）。
+  // `<summary>` 的原生展开（activation behavior）在 click 事件派发给监听器**之后**才跑，
+  // 所以这里读到的 `details.open` 仍是旧值，取反即点完后的新态——记进模块变量让分区重渲染后保持展开
+  // （toggle 事件不冒泡，委托不到，只能这样预判）。
+  function handleMineClick(event) {
+    const toggle = event.target.closest?.('[data-ms-action="yunwu-mine-toggle"]');
+    if (toggle) {
+      const details = toggle.closest("details");
+      if (details) yunwuMineOpen = !details.open;
+      return true;
+    }
+    const section = minePanel();
+    if (event.target.closest?.('[data-ms-action="yunwu-mine-all"]')) {
+      section?.querySelectorAll('[data-ms-action="yunwu-mine"]').forEach((box) => { box.checked = true; });
+      applyMineGroups();
+      return true;
+    }
+    if (event.target.closest?.('[data-ms-action="yunwu-mine-none"]')) {
+      section?.querySelectorAll('[data-ms-action="yunwu-mine"]').forEach((box) => { box.checked = false; });
+      applyMineGroups();
+      return true;
+    }
+    return false;
+  }
+
+  // 面板 DOM（云雾卡模型列表分区）；缺卡/缺分区时返回 null，调用方不得改动筛选。
+  function minePanel() {
+    if (!window.__MS_YUNWU__) return null;
+    const section = modelSectionFor(BUILTIN_ID);
+    return section?.querySelector(".ms-yunwu-mine") ? section : null;
+  }
+
+  // 读回勾选框状态 → 写 MINE_KEY → 广播（用量页/别的 tab/story/motion 一起同步）。
+  // 全勾＝等价于不设筛选，清键回到「按全部」：否则下次抓到新分组会被旧全量列表锁死。
+  function applyMineGroups() {
+    const section = minePanel();
+    if (!section) return;
+    const YW = window.__MS_YUNWU__;
+    const next = [...section.querySelectorAll('[data-ms-action="yunwu-mine"]')]
+      .filter((box) => box.checked)
+      .map((box) => box.dataset.msGroup);
+    YW.writeMine(next.length === YW.GROUPS.length ? null : next);
+    yunwuMineOpen = true;
+    window.dispatchEvent(new Event("manshiguang:yunwu-group"));
+    if (!next.length) showStatus("已取消全部分组：云雾模型显裸名不猜价。", true);
+  }
+
   function handleChange(event) {
     // 云雾卡「模型列表」计价分组：落盘 + 重渲染该卡（行内单价/分辨率随档变）。
     const groupSelect = event.target.closest?.('[data-ms-action="yunwu-group"]');
     if (groupSelect) {
       // 落盘并广播；重渲染走下面的 manshiguang:yunwu-group 监听（与用量页/别的 tab 同一收口）。
       window.__MS_USAGE__?.yunwuSetGroup?.(groupSelect.value);
+      return;
+    }
+    // 「Key 开通分组」单个勾选：change 时（checkbox 已翻转）重算并广播。
+    if (event.target.closest?.('[data-ms-action="yunwu-mine"]')) {
+      applyMineGroups();
       return;
     }
     const checkbox = event.target.closest("[data-ms-model]");
@@ -2670,7 +2812,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261211-3",
+    version: "20261211-4",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
@@ -2720,7 +2862,11 @@
     // storage 事件只在「非写入方」frame 触发，重读不会回写、不 ping-pong；
     // 出图请求路径 model-patch 本就实时读 localStorage，这里只让管理器界面同步显示。
     window.addEventListener("storage", (event) => {
-      if (event.key === (window.__MS_YUNWU__?.GROUP_KEY || "manshiguang:canvas-yunwu-group")) {
+      const YW = window.__MS_YUNWU__;
+      if (
+        event.key === (YW?.GROUP_KEY || "manshiguang:canvas-yunwu-group") ||
+        event.key === (YW?.MINE_KEY || "manshiguang:canvas-yunwu-groups")
+      ) {
         refreshBuiltinModelSection();
         return;
       }

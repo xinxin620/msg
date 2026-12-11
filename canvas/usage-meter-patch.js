@@ -36,6 +36,8 @@
   // 分组选择**每次渲染现读 localStorage**（用量页与云雾卡「模型列表」两个下拉、story/motion 页共用同键，
   // 谁改另一边下次渲染即拿到新值，不存在缓存分叉）。
   const yunwuGroupNow = () => (YW ? YW.readGroup() : YUNWU_AUTO);
+  // 「Key 开通分组」勾选后的可选项（云雾卡里勾；没勾＝按全部）。同样每次现读，绝不缓存。
+  const yunwuMyGroups = () => (YW ? YW.myGroups() : YUNWU_GROUPS.slice());
   function yunwuPriceRows(group) {
     if (YW) return YW.priceRows(group);
     return [];   // 模块没加载：云雾价目整段缺席＝显裸名，不猜价
@@ -44,21 +46,24 @@
     return YW ? YW.res(model, YW.readGroup()) : "";
   }
   // 行内标的分组名（当前档，= 那个价实际所属的组）：显式组＝组名，auto＝「智能」。
+  // 模型在已开通分组下无可用组（unit 为 null＝不猜价）时返回空串——别顶着「智能」显一个没价的组名。
   function yunwuPriceGroup(model) {
-    return YW ? YW.priceGroup(model, YW.readGroup()) : "";
+    if (!YW) return "";
+    if (YW.unit(model, YW.readGroup()) == null) return "";
+    return YW.priceGroup(model, YW.readGroup());
   }
   // 该模型是否支持当前计价分组（不支持→价/分辨率已静默回落最低组，调用方要显式警示）。
   function yunwuSupports(model) {
     return YW ? YW.supports(model, YW.readGroup()) : true;
   }
   // 分组下拉的 <option> 列表（用量页与云雾卡共用同一份文案，避免两处漂移）。
-  // 只列「智能路由 + 真实分组」——云雾从不按牌价扣费（牌价是美元基准，实付＝牌价×分组倍率），
-  // 故不提供「牌价档」，免得显一个没人会付的价误导。
+  // 只列「智能路由 + Key 已开通分组」——云雾从不按牌价扣费（牌价是美元基准，实付＝牌价×分组倍率），
+  // 没开通的组也用不上，故不进下拉。模型数按当前勾选口径算（勾选后为 0 的组不进「全选」列表）。
   function yunwuGroupOptions(sel) {
     const opt = (v, label) => `<option value="${escapeHtml(v)}"${sel === v ? " selected" : ""}>${escapeHtml(label)}</option>`;
     return [
       opt(YUNWU_AUTO, "智能路由（系统选组，≈最低组实付）"),
-      ...YUNWU_GROUPS.map((g) => opt(g, `${g}（×${YUNWU_RATIO[g]} · ${YW ? YW.groupCount(g) : "?"}个模型）`)),
+      ...yunwuMyGroups().map((g) => opt(g, `${g}（×${YUNWU_RATIO[g]} · ${YW ? YW.groupCount(g) : "?"}个模型）`)),
     ].join("");
   }
 
@@ -414,7 +419,7 @@
   }
 
   function money(value) {
-    return value >= 0.01 ? value.toFixed(2) : value.toFixed(4);
+    return value.toFixed(3);   // 用户口径：价格统一保留 3 位小数（云雾单价同标准，见 yunwu-pricing round3）
   }
 
   function renderPriceEditor(prices) {
@@ -565,6 +570,14 @@
   });
   // 反向：云雾卡「模型列表」里的分组下拉改了 → 本页价目/估算同步重算
   window.addEventListener("manshiguang:yunwu-group", () => { if (active) renderSection(); });
+  // 别的 tab/frame 改了计价档或「Key 开通分组」勾选 → 重渲染（同页写入走上面的自定义事件）。
+  window.addEventListener("storage", (event) => {
+    const keys = [
+      (YW && YW.GROUP_KEY) || "manshiguang:canvas-yunwu-group",
+      (YW && YW.MINE_KEY) || "manshiguang:canvas-yunwu-groups",
+    ];
+    if (active && keys.includes(event.key)) renderSection();
+  });
 
   document.addEventListener("click", (event) => {
     const navItem = event.target?.closest?.(".settings-sidebar__item");
@@ -624,7 +637,7 @@
   sync();
 
   window.__MS_USAGE__ = {
-    version: "20261211-3",
+    version: "20261211-4",
     read: () => readJson(KEY) || {},
     aggregate,
     prices: readPrices,

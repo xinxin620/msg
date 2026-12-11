@@ -19,8 +19,14 @@
   // 重要边界：画布/导演台请求云雾时**不带分组参数**（bundle 与补丁都只发 Authorization），
   // 实际走哪个分组由云雾按 API Key 服务端决定。所以本模块的「分组」只是**计价口径**，
   // 不是路由器——切档只改显示单价与估算，不改变真实扣费线路。绝不假装能选路。
+  //
+  // 「我的分组」（Key 开通的分组）：公开价目表列的是全平台分组，个人 Key 通常只开通其中几个，
+  // 没开通的组既进不了下拉，也不参与「智能」档的最低组估算；模型一组不沾＝显裸名不猜价
+  // （云雾从不按牌价直扣，没有可用组就没有可算的实付口径）。未勾选＝不筛选（视为全部）。
+  // 单价一律四舍五入到**小数点后 3 位**（用户口径）。
 
   const GROUP_KEY = "manshiguang:canvas-yunwu-group";
+  const MINE_KEY = "manshiguang:canvas-yunwu-groups";   // JSON 数组；无键＝全部
   const RATE = 6.7;
   const AUTO = "auto";   // 智能路由：取该模型最低倍率分组（≈实付下限）
   const LIST = "list";   // 已废弃的「牌价档」哨兵：云雾从不按牌价扣费，readGroup 遇旧值回落 auto
@@ -92,24 +98,51 @@
   };
 
   const GROUPS = [...new Set(IMG.flatMap((e) => e.groups))].sort();
-  const round4 = (n) => Math.round(n * 1e4) / 1e4;
+  const round3 = (n) => Math.round(n * 1e3) / 1e3;
   const find = (model) => IMG.find((e) => e.model === String(model || "").trim()) || null;
 
+  // 「我的分组」：JSON 数组存 MINE_KEY；**无键＝未设置＝按全部计**（新用户零配置即旧行为），
+  // 空数组＝显式全不勾（云雾价全部不估＝显裸名）。读取时滤掉没倍率的野值。
+  function readMine() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(MINE_KEY) || "null");
+      if (!Array.isArray(raw)) return null;
+      return raw.filter((g) => g in RATIO);
+    } catch { return null; }
+  }
+  function writeMine(list) {
+    try {
+      if (!Array.isArray(list)) localStorage.removeItem(MINE_KEY);
+      else localStorage.setItem(MINE_KEY, JSON.stringify(list.filter((g) => g in RATIO)));
+    } catch { /* 存不下只影响持久化 */ }
+  }
+  // 下拉该列哪些组（我的分组过滤后）。
+  function myGroups() {
+    const mine = readMine();
+    return mine ? GROUPS.filter((g) => mine.includes(g)) : GROUPS.slice();
+  }
+  // 该模型在「我的分组」下真正可用的组（有倍率 且 已开通）。
+  function usableGroups(entry) {
+    const mine = readMine();
+    return entry.groups.filter((g) => g in RATIO && (!mine || mine.includes(g)));
+  }
+
   // 该模型在当前档实际生效的分组名（auto→最低倍率组；指定组不可用→回落最低组）。
+  // 无可用组（模型不沾任何已开通组）→ ""，调用方显裸名，绝不回落牌价。
   function effectiveGroup(entry, group) {
-    const usable = entry.groups.filter((g) => g in RATIO);
+    const usable = usableGroups(entry);
     if (!usable.length) return "";
     if (group && group !== AUTO && usable.includes(group)) return group;
     return usable.reduce((a, b) => (RATIO[b] < RATIO[a] ? b : a));
   }
 
-  // 元单价＝牌价(美元)×生效分组倍率×6.7——云雾只有这一种实付口径（牌价本身从不直接扣费）。
-  // 表里没有返回 null（调用方不显示，不猜）。
+  // 元单价＝牌价(美元)×生效分组倍率×6.7，**保留 3 位小数**（用户口径）。
+  // 表里没有、或该模型在已开通分组下无可用组：返回 null（调用方显裸名，不猜）。
   function unit(model, group) {
     const entry = find(model);
     if (!entry) return null;
     const g = effectiveGroup(entry, group);
-    return g ? round4(entry.usd * RATIO[g] * RATE) : round4(entry.usd * RATE);
+    return g ? round3(entry.usd * RATIO[g] * RATE) : null;
   }
 
   // 该模型全部可用分组里出现过的分辨率并集（按 1K<2K<4K<8K 排序）。云雾卡片正文就是这么写的
@@ -118,7 +151,7 @@
   function unionRes(entry) {
     if (!entry.gres) return "";
     const seen = [];
-    entry.groups.forEach((name) => {
+    usableGroups(entry).forEach((name) => {
       const r = entry.gres[name];
       if (!r) return;
       r.split("/").forEach((tok) => { if (tok && !seen.includes(tok)) seen.push(tok); });
@@ -126,19 +159,22 @@
     return seen.sort((a, b) => (RES_ORDER[a] || 99) - (RES_ORDER[b] || 99)).join("/");
   }
 
-  // 该分组被多少个图片模型支持（下拉选项标数用：云雾各分组覆盖面差很多，
-  // 如 MJ-3 有 11 个模型、Xai-Grok-1 只有 1 个——选窄组时大片模型会回落，得让人有预期）。
+  // 该分组在**全平台**被多少个图片模型支持（下拉/勾选框标数用：云雾各分组覆盖面差很多，
+  // 如 MJ-3 有 11 个模型、Xai-Grok-1 只有 1 个——勾窄组时大片模型会回落，得让人有预期）。
+  // 不随「我的分组」过滤：勾选框要如实显每组本身的覆盖，方便决定开不开。
   function groupCount(group) {
-    return IMG.reduce((n, e) => n + (e.groups.includes(group) ? 1 : 0), 0);
+    return IMG.reduce((n, e) => n + (e.groups.includes(group) && group in RATIO ? 1 : 0), 0);
   }
 
-  // 该模型是否支持指定分组（auto 恒支持）。不支持的组，价/分辨率会静默回落最低组——
-  // 调用方必须用这个把「回落」显式告诉用户，不能让回落价顶着所选组名。
+  // 该模型在当前口径下是否有价可算（无可用组＝false；auto 恒有＝最低可用组，但无可用组时为 false）。
+  // 不支持所选组时价/组名/分辨率会静默回落可用组——调用方必须显式告诉用户，不能让回落价顶着所选组名。
   function supports(model, group) {
     const entry = find(model);
     if (!entry) return false;
+    const usable = usableGroups(entry);
+    if (!usable.length) return false;
     const g = group || AUTO;
-    return g === AUTO || entry.groups.includes(g);
+    return g === AUTO || usable.includes(g);
   }
 
   // 支持分辨率：
@@ -164,32 +200,40 @@
   }
 
   // 摊成价目表行（host/model/unit/label/source/prefix），供画布 DEFAULT_PRICES 与导演台共用。
+  // 无可用分组的模型（一条「我的分组」都不沾）整行不进表：连 bundle 预设价也不给——预设是历史实测，
+  // 分组口径以用户勾选为准，调用方显裸名不猜。
   function priceRows(group) {
     const g = group || AUTO;
-    return IMG.map((e) => {
+    const out = [];
+    IMG.forEach((e) => {
+      const u = unit(e.model, g);
+      if (u == null) return;
       const preset = PRESET[e.model];
       if (preset && g === AUTO) {
-        return { host: "openlux", model: e.model, unit: preset.unit, label: preset.label, source: "云雾预设", prefix: true };
+        out.push({ host: "openlux", model: e.model, unit: preset.unit, label: preset.label, source: "云雾预设", prefix: true });
+        return;
       }
-      return { host: "openlux", model: e.model, unit: unit(e.model, g), label: "元/次", source: "云雾分组价×6.7", prefix: Boolean(preset) };
+      out.push({ host: "openlux", model: e.model, unit: u, label: "元/次", source: "云雾分组价×6.7", prefix: Boolean(preset) });
     });
+    return out;
   }
 
   // 读当前计价分组。牌价档已废（云雾从不按牌价扣费，实付＝牌价×分组倍率），
-  // 旧浏览器存的 "list" 一律回落 auto，避免显一个没人会付的价。
+  // 旧浏览器存的 "list" 一律回落 auto；选的组被移出「我的分组」同样回落 auto（不显用不了的价）。
   function readGroup() {
     let g = "";
     try { g = String(localStorage.getItem(GROUP_KEY) || ""); } catch { return AUTO; }
     if (!g || g === LIST) return AUTO;
-    return g;
+    return myGroups().includes(g) ? g : AUTO;
   }
   function writeGroup(value) {
     try { localStorage.setItem(GROUP_KEY, value || AUTO); } catch { /* 存不下只影响持久化 */ }
   }
 
   const api = {
-    GROUP_KEY, RATE, AUTO, LIST, RATIO, IMG, PRESET, GROUPS,
-    unit, res, priceRows, effectiveGroup, priceGroup, supports, groupCount, readGroup, writeGroup,
+    GROUP_KEY, MINE_KEY, RATE, AUTO, LIST, RATIO, IMG, PRESET, GROUPS,
+    unit, res, priceRows, effectiveGroup, priceGroup, supports, groupCount,
+    readGroup, writeGroup, readMine, writeMine, myGroups, usableGroups,
   };
   const target = typeof window !== "undefined" ? window : globalThis;
   target.__MS_YUNWU__ = api;
