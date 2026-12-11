@@ -2050,13 +2050,12 @@
     }, delay);
   }
 
-  // 首次进面板：没手动勾过、或已有结果只是旧的模型推断时，补一次精确识别（billing）。
-  // 老用户早已拉过模型、不会再触发 fetchModelCatalog，光靠拉取时写会永远轮不到；
-  // 手动覆盖或已是 billing 结果则不动（少发一次请求）。
+  // 首次拿到 profileState 就补一次精确识别（billing）。老用户早已拉过模型、不会再触发
+  // fetchModelCatalog，光靠拉取时写会永远轮不到。**手动只是范围收窄，不再压住 billing 查询**——
+  // 只要还没拿到 billing 结果就发一次（已是 billing 才跳过，少发请求）。幂等，多处调用安全。
   function seedKeyedGroups() {
     const YW = window.__MS_YUNWU__;
     if (!YW?.billingGroups) return;
-    if (YW.readMine()) return;
     if (YW.keyedSource?.() === "billing") return;
     const builtin = profileState?.profiles?.find((item) => item.id === BUILTIN_ID);
     if (!builtin) return;
@@ -2071,36 +2070,38 @@
     refreshKeyGroups(builtin);
   }
   function renderMinePanel(YW) {
-    const mine = YW.myGroups();
+    const shown = YW.myGroups();
     const source = YW.mineSource ? YW.mineSource() : "all";
-    const chips = YW.GROUPS.map((g) => {
-      const on = mine.includes(g);
+    // 硬上限＝Key 开通范围（billing/detect），没识别到才退回全平台。勾选只在这个范围内收窄。
+    const ceiling = YW.ceilingGroups ? YW.ceilingGroups() : YW.GROUPS.slice();
+    const chips = ceiling.map((g) => {
+      const on = shown.includes(g);
       return `<label class="ms-yunwu-mine__chip${on ? " is-on" : ""}">
         <input type="checkbox" data-ms-action="yunwu-mine" data-ms-group="${escapeHtml(g)}" ${on ? "checked" : ""} />
         <span>${escapeHtml(g)}</span><em>${YW.groupCount(g)}</em>
       </label>`;
     }).join("");
-    const head = {
-      billing: `你的 Key 开通 ${mine.length} 个分组（计费接口，精确）`,
-      key: `按你的 Key 拉到的模型识别 ${mine.length} 个分组`,
-      detect: `按你的 Key 拉到的模型识别 ${mine.length} 个分组`,
-      manual: `已手动指定 ${mine.length}/${YW.GROUPS.length} 个分组`,
+    const narrowed = source === "manual";
+    const headBase = {
+      billing: `你的 Key 开通 ${ceiling.length} 个分组（计费接口，精确）`,
+      key: `按你的 Key 拉到的模型识别 ${ceiling.length} 个分组`,
+      detect: `按你的 Key 拉到的模型识别 ${ceiling.length} 个分组`,
       all: "未识别到分组 · 暂按全平台计",
-    }[source];
+    }[narrowed ? (YW.keyedSource?.() || "all") : source] || `已选 ${shown.length} 个分组`;
+    const head = narrowed ? `${headBase}，已手动收窄到 ${shown.length} 个` : headBase;
     const tip = {
-      billing: "下面已按云雾计费接口返回的分组精确勾选——这就是该 Key 真实开通的组，不是推断。没开通的组用不上也不会出现。改勾选即覆盖自动结果；点「恢复自动」回到按 Key 识别。",
-      key: "计费接口没取到分组，暂按该 Key 拉到的模型反推（属推断）：某组一个模型都没出现才判没开通；共享同一批模型的组（如 Gpt-Image-1/2/3）接口分不出，会一并保留。改勾选即覆盖；点「恢复自动」重试按 Key 识别。",
-      manual: "你已手动指定分组，覆盖按 Key 的自动识别。点「恢复自动」改回按 Key 识别。",
-      all: "填好云雾 API 密钥后会自动按该 Key 开通的分组识别；也可在此手动勾选。",
-    }[source] || "";
+      billing: "下面就是云雾计费接口返回的、该 Key 真实开通的分组（不是推断）——没开通的组进不了下拉，也不在这里出现。想只看其中几个可取消勾选（只减不增），点「恢复全部」改回全用。",
+      key: "计费接口没取到，暂按该 Key 拉到的模型反推（属推断）：某组一个模型都没出现才判没开通；共享同批模型的组（如 Gpt-Image-1/2/3）接口分不出，会一并保留。想只看其中几个可取消勾选，点「恢复全部」改回全用。",
+      detect: "计费接口没取到，暂按该 Key 拉到的模型反推（属推断）：某组一个模型都没出现才判没开通；共享同批模型的组（如 Gpt-Image-1/2/3）接口分不出，会一并保留。想只看其中几个可取消勾选，点「恢复全部」改回全用。",
+      all: "填好云雾 API 密钥后会自动按该 Key 开通的分组识别；在此之前先按全平台分组，可在此取消勾选只看其中几个。",
+    }[narrowed ? (YW.keyedSource?.() || "all") : source] || "";
     return `
       <details class="ms-yunwu-mine"${yunwuMineOpen ? " open" : ""}>
         <summary data-ms-action="yunwu-mine-toggle">计价分组范围：${escapeHtml(head)}</summary>
-        <p class="ms-yunwu-mine__tip">${tip} 没勾的组进不了上方下拉、也不参与「智能」档最低组估算；模型若一条勾选组都不沾则显裸名不猜价。数字＝该组在全平台支持的模型数。</p>
+        <p class="ms-yunwu-mine__tip">${tip} 取消勾选的组进不了上方下拉、也不参与「智能」档最低组估算；模型若一条勾选组都不沾则显裸名不猜价。数字＝该组在全平台支持的模型数。</p>
         <div class="ms-yunwu-mine__chips">${chips}</div>
         <div class="ms-yunwu-mine__actions">
-          <button type="button" class="ms-api-models__button" data-ms-action="yunwu-mine-auto">恢复自动</button>
-          <button type="button" class="ms-api-models__button" data-ms-action="yunwu-mine-all">全选</button>
+          <button type="button" class="ms-api-models__button" data-ms-action="yunwu-mine-auto">恢复全部</button>
           <button type="button" class="ms-api-models__button" data-ms-action="yunwu-mine-none">全不选</button>
         </div>
       </details>`;
@@ -2853,18 +2854,13 @@
       return true;
     }
     const section = minePanel();
-    if (event.target.closest?.('[data-ms-action="yunwu-mine-all"]')) {
-      section?.querySelectorAll('[data-ms-action="yunwu-mine"]').forEach((box) => { box.checked = true; });
-      applyMineGroups();
-      return true;
-    }
     if (event.target.closest?.('[data-ms-action="yunwu-mine-none"]')) {
       section?.querySelectorAll('[data-ms-action="yunwu-mine"]').forEach((box) => { box.checked = false; });
       applyMineGroups();
       return true;
     }
     if (event.target.closest?.('[data-ms-action="yunwu-mine-auto"]')) {
-      // 恢复自动：清掉手动覆盖，回到按 Key 识别的分组（billing 精确 > 模型反推；皆无＝按全部）。
+      // 恢复全部：清掉手动收窄，回到该 Key 开通的完整分组（billing 精确 > 模型反推；皆无＝按全部）。
       // 之前只拿到推断结果的，顺带重试一次计费接口。
       window.__MS_YUNWU__?.writeMine(null);
       const YW = window.__MS_YUNWU__;
@@ -2934,7 +2930,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261211-7",
+    version: "20261211-8",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);

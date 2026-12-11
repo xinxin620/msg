@@ -23,16 +23,17 @@
   // 「我的分组」（Key 开通的分组）：公开价目表列的是全平台分组，个人 Key 通常只开通其中几个，
   // 没开通的组既进不了下拉，也不参与「智能」档的最低组估算；模型一组不沾＝显裸名不猜价
   // （云雾从不按牌价直扣，没有可用组就没有可算的实付口径）。
-  // 默认口径＝**该 Key 开通的分组**：首选云雾计费接口 `GET {base}/v1/dashboard/billing/subscription`
+  // 口径＝**该 Key 开通的分组是硬上限**：首选云雾计费接口 `GET {base}/v1/dashboard/billing/subscription`
   // （带 Key），返回体 `group` 逗号串就是令牌真实开通组（2026-12-11 实测逐字与控制台一致，精确非推断）；
-  // 接口不可用才退回按 `/v1/models` 拉到的模型反推（detectGroups，宽松推断）。无需手勾；
-  // 勾选面板只是覆盖手段。三者皆无＝按全部（旧行为）。
+  // 接口不可用才退回按 `/v1/models` 拉到的模型反推（detectGroups，宽松推断）。三者皆无＝按全部（旧行为）。
+  // 手动勾选只能在「开通范围内」进一步收窄（只减不增），永远放不开通范围外的组——
+  // 故下拉绝不会出现你没申请的分组。
   // 单价一律四舍五入到**小数点后 3 位**（用户口径）。
 
   const GROUP_KEY = "manshiguang:canvas-yunwu-group";
   const MINE_KEY = "manshiguang:canvas-yunwu-groups";   // JSON 数组；无键＝看推断，无推断＝全部
   const KEYED_KEY = "manshiguang:canvas-yunwu-key-groups"; // 该 Key 开通的分组（自动）
-  const ALL_SENTINEL = "all";      // 手动「全平台」哨兵（旧版误存的 28 项全量数组视同未设置）
+  const ALL_SENTINEL = "all";      // 旧版「全选」哨兵，现视同「不收窄」（等同无键，用整个开通范围）
   const RATE = 6.7;
   const AUTO = "auto";   // 智能路由：取该模型最低倍率分组（≈实付下限）
   const LIST = "list";   // 已废弃的「牌价档」哨兵：云雾从不按牌价扣费，readGroup 遇旧值回落 auto
@@ -107,28 +108,33 @@
   const round3 = (n) => Math.round(n * 1e3) / 1e3;
   const find = (model) => IMG.find((e) => e.model === String(model || "").trim()) || null;
 
-  // 「我的分组」手动覆盖：JSON 数组存 MINE_KEY；**无键＝未设置＝用 Key 识别的结果**
-  // （没识别到才退回按全部），空数组＝显式全不勾（云雾价全部不估＝显裸名）。读取时滤掉没倍率的野值。
-  // 全量勾选存哨兵 `"all"`（不再存 28 项数组）；**旧版误存的全量数组视同未设置**（返回 null）——
-  // 否则「全选」过一次就把 billing 精确识别永久压住，用户看到的还是全平台 28 组。
-  // 真想要全平台价目：新「全平台」按钮写哨兵，语义与旧全量数组一致（显 28 组、来源算手动）。
+  // 「我的分组」＝下拉真正列出的组。口径（20261211-8 重做）：
+  //   **Key 开通范围（billing 精确 / detect 兜底）是硬上限**，下拉绝不超过它——
+  //   用户没开通的组既进不了下拉，也不参与「智能」档估算（云雾按 Key 服务端路由，没开通就用不上）。
+  //   手动勾选（MINE_KEY）只能在「开通范围内」**进一步收窄**，不能放开范围外的组。
+  // MINE_KEY 三态：无键/哨兵/全范围数组＝不收窄（用整个开通范围）；空数组＝显式全不勾（云雾价全不估）；
+  // 非空子集＝只留这些。旧版把「全选」误存成全量数组、或存了范围外的组，现在都被开通范围自然过滤掉，自愈。
+  function ceilingGroups() {
+    return readKeyed() || GROUPS.slice();   // 没识别到开通范围才退回全平台（旧行为）
+  }
   function readMine() {
     try {
       const raw = JSON.parse(localStorage.getItem(MINE_KEY) || "null");
-      if (raw === ALL_SENTINEL) return GROUPS.slice();
-      if (!Array.isArray(raw)) return null;
+      if (raw === ALL_SENTINEL) return null;      // 旧「全选」哨兵＝不收窄
+      if (!Array.isArray(raw)) return null;       // 无键＝用整个开通范围
       const kept = raw.filter((g) => g in RATIO);
-      return kept.length >= GROUPS.length ? null : kept;
+      return kept.length ? kept : [];             // 空数组＝显式全不勾（与 null 区分）
     } catch { return null; }
   }
   function writeMine(list) {
     try {
-      if (!Array.isArray(list)) localStorage.removeItem(MINE_KEY);
-      else {
-        const kept = list.filter((g) => g in RATIO);
-        // 全量＝哨兵（与旧全量数组区分开，不被「视同未设置」规则吞掉）
-        localStorage.setItem(MINE_KEY, JSON.stringify(kept.length >= GROUPS.length ? ALL_SENTINEL : kept));
-      }
+      if (!Array.isArray(list)) { localStorage.removeItem(MINE_KEY); return; }
+      const kept = list.filter((g) => g in RATIO);
+      // 勾满开通范围＝不收窄，清键交回 Key 口径（开通范围日后变化时自动跟上，不被旧快照锁死）。
+      const ceiling = readKeyed();
+      const full = ceiling ? kept.length >= ceiling.length : kept.length >= GROUPS.length;
+      if (full) localStorage.removeItem(MINE_KEY);
+      else localStorage.setItem(MINE_KEY, JSON.stringify(kept));
     } catch { /* 存不下只影响持久化 */ }
   }
 
@@ -177,27 +183,24 @@
     } catch { /* 存不下只影响持久化 */ }
   }
 
-  // 下拉该列哪些组：手动勾选 > Key 推断 > 全部（没配过也没拉过模型时保持旧行为）。
+  // 下拉该列哪些组＝**开通范围 ∩ 手动收窄**。Key 没开通的组永远不进（硬上限），
+  // 手动只能在开通范围内进一步挑几个；没识别到开通范围才退回全平台（旧行为）。
   function myGroups() {
+    const ceiling = ceilingGroups();
     const mine = readMine();
-    if (mine) return GROUPS.filter((g) => mine.includes(g));
-    const keyed = readKeyed();
-    return keyed ? GROUPS.filter((g) => keyed.includes(g)) : GROUPS.slice();
+    return mine === null ? ceiling : ceiling.filter((g) => mine.includes(g));
   }
   // 当前口径的来源，面板如实标注用（别把推断说成事实）：
-  // manual＝手动勾选 > billing＝计费接口精确开通 > detect＝模型反推（兜底） > all＝未识别。
+  // manual＝在开通范围内进一步手动收窄 > billing＝计费接口精确开通 > detect＝模型反推（兜底） > all＝未识别。
   function mineSource() {
-    if (readMine()) return "manual";
     const keyed = keyedSource();
+    if (readMine() !== null) return "manual";
     return keyed || "all";
   }
-  // 该模型在「我的分组」下真正可用的组（有倍率 且 已开通）。
+  // 该模型在「我的分组」下真正可用的组（有倍率 且 在当前生效集合里）。
   function usableGroups(entry) {
-    const mine = readMine();
-    if (mine) return entry.groups.filter((g) => g in RATIO && mine.includes(g));
-    const keyed = readKeyed();
-    if (keyed) return entry.groups.filter((g) => g in RATIO && keyed.includes(g));
-    return entry.groups.filter((g) => g in RATIO);
+    const eff = new Set(myGroups());
+    return entry.groups.filter((g) => g in RATIO && eff.has(g));
   }
 
   // 该模型在当前档实际生效的分组名（auto→最低倍率组；指定组不可用→回落最低组）。
@@ -306,7 +309,7 @@
   const api = {
     GROUP_KEY, MINE_KEY, KEYED_KEY, ALL_SENTINEL, RATE, AUTO, LIST, RATIO, IMG, PRESET, GROUPS,
     unit, res, priceRows, effectiveGroup, priceGroup, supports, groupCount,
-    readGroup, writeGroup, readMine, writeMine, myGroups, usableGroups,
+    readGroup, writeGroup, readMine, writeMine, myGroups, usableGroups, ceilingGroups,
     detectGroups, billingGroups, readKeyed, writeKeyed, mineSource, keyedSource,
   };
   const target = typeof window !== "undefined" ? window : globalThis;
