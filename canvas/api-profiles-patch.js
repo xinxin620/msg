@@ -1989,17 +1989,86 @@
   // details 的展开态存模块变量，随分区重渲染保留（选组/勾组都会重渲染整块）。
   let yunwuMineOpen = false;
 
-  // 首次进面板：没手动勾过、也没反推记录时，用云雾卡已缓存的模型列表补一次反推。
+  // Key 开通分组：首选云雾计费接口（`/v1/dashboard/billing/subscription` 带 Key，返回体
+  // `group` 逗号串＝令牌真实开通组，精确非推断），接口不可用才退回按 /v1/models 模型反推。
+  // 结果写 KEYED_KEY（带来源标记）；手动勾选（MINE_KEY）始终优先，不动它。
+  const keyGroupsRuntime = { timer: null, attempted: new Map(), inflight: new Set() };
+  async function refreshKeyGroups(profile, fallbackModels) {
+    const YW = window.__MS_YUNWU__;
+    if (!YW?.billingGroups || !profile) return;
+    if (keyGroupsRuntime.inflight.has(profile.id)) return;
+    keyGroupsRuntime.inflight.add(profile.id);
+    const apiKey = modelFetchKey(profile);
+    const base = effectiveBase(profile);
+    const signature = `${base}\n${apiKey}`;
+    keyGroupsRuntime.attempted.set(profile.id, signature);
+    const before = JSON.stringify(YW.readKeyed() || []);
+    try {
+      let groups = [];
+      if (apiKey && base) {
+        try {
+          const response = await requestModelsUpstream(
+            `${base}/v1/dashboard/billing/subscription`,
+            { headers: { Accept: "application/json", Authorization: `Bearer ${apiKey}` }, credentials: "omit" },
+          );
+          if (response.ok) {
+            const payload = await response.json().catch(() => null);
+            groups = YW.billingGroups(payload?.group);
+          }
+        } catch { /* 接口失败退回模型反推 */ }
+      }
+      if (groups.length) {
+        YW.writeKeyed(groups, "billing");
+      } else if (YW.detectGroups) {
+        const models = Array.isArray(fallbackModels) ? fallbackModels : profile.modelCatalog;
+        const detected = YW.detectGroups(models);
+        if (detected.length) YW.writeKeyed(detected, "detect");
+        else if (YW.keyedSource?.() === "detect") localStorage.removeItem(YW.KEYED_KEY);
+      }
+      if (JSON.stringify(YW.readKeyed() || []) !== before) {
+        window.dispatchEvent(new Event("manshiguang:yunwu-group"));
+      }
+    } finally {
+      keyGroupsRuntime.inflight.delete(profile.id);
+    }
+  }
+
+  // Key/Base URL 改动后防抖重查开通分组（billing 结果只属于查询时那个 Key，换 Key 必须重查）。
+  function scheduleKeyGroups(profile, delay = MODEL_FETCH_DEBOUNCE_MS) {
+    if (!profile?.builtin || !window.__MS_YUNWU__) return;
+    const base = effectiveBase(profile);
+    if (!base || !modelFetchKey(profile)) return;
+    if (keyGroupsRuntime.attempted.get(profile.id) === `${base}\n${modelFetchKey(profile)}`) return;
+    if (keyGroupsRuntime.timer) window.clearTimeout(keyGroupsRuntime.timer);
+    keyGroupsRuntime.timer = window.setTimeout(() => {
+      keyGroupsRuntime.timer = null;
+      const current = profileState?.profiles?.find((item) => item.id === profile.id);
+      if (!current) return;
+      const currentSig = `${effectiveBase(current)}\n${modelFetchKey(current)}`;
+      if (keyGroupsRuntime.attempted.get(current.id) === currentSig) return;
+      refreshKeyGroups(current);
+    }, delay);
+  }
+
+  // 首次进面板：没手动勾过、或已有结果只是旧的模型推断时，补一次精确识别（billing）。
   // 老用户早已拉过模型、不会再触发 fetchModelCatalog，光靠拉取时写会永远轮不到；
-  // 已有任一键则不动（手动覆盖优先，反推结果也不反复覆盖）。
+  // 手动覆盖或已是 billing 结果则不动（少发一次请求）。
   function seedKeyedGroups() {
     const YW = window.__MS_YUNWU__;
-    if (!YW?.detectGroups) return;
-    if (YW.readMine() || YW.readKeyed()) return;
+    if (!YW?.billingGroups) return;
+    if (YW.readMine()) return;
+    if (YW.keyedSource?.() === "billing") return;
     const builtin = profileState?.profiles?.find((item) => item.id === BUILTIN_ID);
-    const models = builtin?.modelCatalog;
-    if (!Array.isArray(models) || !models.length) return;
-    YW.writeKeyed(YW.detectGroups(models));
+    if (!builtin) return;
+    // 无 Key 时不发请求；有缓存模型列表先反推顶上，有 Key 再走 billing 覆盖。
+    if (!modelFetchKey(builtin)) {
+      if (!YW.readKeyed()) {
+        const detected = YW.detectGroups?.(builtin.modelCatalog) || [];
+        if (detected.length) YW.writeKeyed(detected, "detect");
+      }
+      return;
+    }
+    refreshKeyGroups(builtin);
   }
   function renderMinePanel(YW) {
     const mine = YW.myGroups();
@@ -2012,15 +2081,18 @@
       </label>`;
     }).join("");
     const head = {
-      key: `按你的 Key 自动识别 ${mine.length} 个分组`,
+      billing: `你的 Key 开通 ${mine.length} 个分组（计费接口，精确）`,
+      key: `按你的 Key 拉到的模型识别 ${mine.length} 个分组`,
+      detect: `按你的 Key 拉到的模型识别 ${mine.length} 个分组`,
       manual: `已手动指定 ${mine.length}/${YW.GROUPS.length} 个分组`,
       all: "未识别到分组 · 暂按全平台计",
     }[source];
     const tip = {
-      key: "下面已按该 Key 拉到的模型自动勾选（云雾接口不返回分组名，属推断）：某组一个模型都没出现才判你没开通、剔除；共享同一批模型的组（如 Gpt-Image-1/2/3）接口分不出，会一并保留。改勾选即覆盖自动结果；点「恢复自动」回到按 Key 识别。",
-      manual: "你已手动指定分组，覆盖按 Key 的自动识别。点「恢复自动」改回按 Key 拉到的模型识别。",
-      all: "点「拉取全部模型」后会按该 Key 能用的模型自动识别分组；也可在此手动勾选。",
-    }[source];
+      billing: "下面已按云雾计费接口返回的分组精确勾选——这就是该 Key 真实开通的组，不是推断。没开通的组用不上也不会出现。改勾选即覆盖自动结果；点「恢复自动」回到按 Key 识别。",
+      key: "计费接口没取到分组，暂按该 Key 拉到的模型反推（属推断）：某组一个模型都没出现才判没开通；共享同一批模型的组（如 Gpt-Image-1/2/3）接口分不出，会一并保留。改勾选即覆盖；点「恢复自动」重试按 Key 识别。",
+      manual: "你已手动指定分组，覆盖按 Key 的自动识别。点「恢复自动」改回按 Key 识别。",
+      all: "填好云雾 API 密钥后会自动按该 Key 开通的分组识别；也可在此手动勾选。",
+    }[source] || "";
     return `
       <details class="ms-yunwu-mine"${yunwuMineOpen ? " open" : ""}>
         <summary data-ms-action="yunwu-mine-toggle">计价分组范围：${escapeHtml(head)}</summary>
@@ -2322,17 +2394,10 @@
       const previous = new Set(profile.selectedModels);
       const retained = models.filter((model) => previous.has(model));
       profile.modelCatalog = models;
-      // 云雾：/v1/models 按令牌分组过滤，故用这次拉到的模型反推该 Key 开通的计价分组，
-      // 存成默认口径（手动勾选优先）。detectGroups 空＝没推出来＝不筛选，保持旧行为。
-      const YW = window.__MS_YUNWU__;
-      if (profile.builtin && YW?.detectGroups) {
-        const detected = YW.detectGroups(models);
-        const before = JSON.stringify(YW.readKeyed() || []);
-        YW.writeKeyed(detected);
-        if (JSON.stringify(detected) !== before) {
-          window.dispatchEvent(new Event("manshiguang:yunwu-group"));
-        }
-      }
+      // 云雾：优先按计费接口精确识别该 Key 开通的计价分组，拿不到才用这次拉到的模型反推兜底
+      // （手动勾选优先）。refreshKeyGroups 内部变了才广播。
+      const keyGroupsTask =
+        profile.builtin && window.__MS_YUNWU__ ? refreshKeyGroups(profile, models) : null;
       profile.selectedModels =
         !profile.modelsFetchedAt || sourceChanged
           ? imageModelCandidates(models)
@@ -2345,11 +2410,13 @@
       saveProfileState();
       refreshModelSection(profile.id);
       if (manual) {
+        if (keyGroupsTask) await keyGroupsTask.catch(() => {});
         const YWm = window.__MS_YUNWU__;
         const keyed = YWm?.readKeyed?.();
+        const src = YWm?.keyedSource?.();
         const tail = keyed
-          ? `按该 Key 反推出 ${keyed.length} 个计价分组（${keyed.join("、")}），已用于下方估价。`
-          : "未能从模型列表反推计价分组，暂按全平台分组估价。";
+          ? `${src === "billing" ? "按该 Key 开通" : "按模型反推该 Key 可用"} ${keyed.length} 个计价分组（${keyed.join("、")}），已用于下方估价。`
+          : "未能识别该 Key 的计价分组，暂按全平台分组估价。";
         showStatus(`已拉取 ${models.length} 个模型，并默认勾选其中 ${profile.selectedModels.length} 个图片模型。${tail}`);
       }
     } catch (error) {
@@ -2770,6 +2837,7 @@
     saveProfileState();
     if (key === "apiKey" || key === "baseUrl") {
       scheduleAutoFetch(found.profile);
+      scheduleKeyGroups(found.profile);
     }
   }
 
@@ -2796,8 +2864,14 @@
       return true;
     }
     if (event.target.closest?.('[data-ms-action="yunwu-mine-auto"]')) {
-      // 恢复自动：清掉手动覆盖，回到按 Key 拉到的模型反推的分组（没反推到＝按全部）。
+      // 恢复自动：清掉手动覆盖，回到按 Key 识别的分组（billing 精确 > 模型反推；皆无＝按全部）。
+      // 之前只拿到推断结果的，顺带重试一次计费接口。
       window.__MS_YUNWU__?.writeMine(null);
+      const YW = window.__MS_YUNWU__;
+      const builtin = profileState?.profiles?.find((item) => item.id === BUILTIN_ID);
+      if (YW && builtin && YW.keyedSource?.() !== "billing" && modelFetchKey(builtin)) {
+        refreshKeyGroups(builtin);
+      }
       yunwuMineOpen = true;
       window.dispatchEvent(new Event("manshiguang:yunwu-group"));
       return true;
@@ -2860,7 +2934,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261211-5",
+    version: "20261211-6",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
