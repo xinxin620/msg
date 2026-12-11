@@ -52,6 +52,8 @@
   // 图片·按次模型表。usd＝牌价，groups＝该模型可用分组，gres＝云雾描述里**逐组写明**的支持分辨率。
   // gres 只抄描述点名的（云雾原文确实按分组区分分辨率，如「gpt-image-2分组支持1k、2k、4k」），
   // 没点名的模型/分组一律不填＝不显示，绝不按分组名反推。
+  // maxres＝云雾卡片「最大」栏写像素（如 2160x3840）没标几 K 时的口径：长边折 K 档后**向下兼容**
+  // （4K＝1K/2K/4K 都出得来）。gres 与 maxres 并存时 gres 优先（逐组点名更精确）。
   const IMG = [
     { model: "doubao-seedream-3-0-t2i-250415", usd: 0.015, groups: ["Volcengine-1", "Volcengine-2", "Volcengine-3"] },
     { model: "doubao-seedream-4-0-250828", usd: 0.03, groups: ["Volcengine-1", "Volcengine-2", "Volcengine-3"] },
@@ -71,7 +73,7 @@
     { model: "gpt-image-2.5-flare-c", usd: 0.16, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"], gres: { "Gpt-Image-1": "1K", "Gpt-Image-2": "1K/2K/4K", "Gpt-Image-3": "1K/2K/4K" } },
     { model: "gpt-image-2.5-sunburst-c", usd: 0.16, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"], gres: { "Gpt-Image-1": "1K", "Gpt-Image-2": "1K/2K/4K", "Gpt-Image-3": "1K/2K/4K" } },
     { model: "gpt-image-2.6-flare-c", usd: 0.16, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"] },
-    { model: "gpt-image-2.6-sunburst-c", usd: 0.16, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"] },
+    { model: "gpt-image-2.6-sunburst-c", usd: 0.16, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"], maxres: "4K" },   // 卡片「最大 2160x3840」长边≈4K 档，向下兼容
     { model: "grok-imagine-image", usd: 0.02, groups: ["Xai-Grok-1"] },
     { model: "mj_blend", usd: 0.3, groups: ["MJ-3"] },
     { model: "mj_high_variation", usd: 0.3, groups: ["MJ-3"] },
@@ -224,8 +226,11 @@
   // 该模型全部可用分组里出现过的分辨率并集（按 1K<2K<4K<8K 排序）。云雾卡片正文就是这么写的
   // （如「gpt-image-2/3分组支持1k、2k、4k」），代表「这个模型总共能做到几 K」。
   const RES_ORDER = { "1K": 1, "2K": 2, "4K": 3, "8K": 4 };
+  // maxres（卡片只写像素、没逐组标几 K）＝模型上限，**向下兼容**：4K → 1K/2K/4K 都出得来。
+  const RES_DOWN = { "1K": ["1K"], "2K": ["1K", "2K"], "4K": ["1K", "2K", "4K"], "8K": ["1K", "2K", "4K", "8K"] };
+  const downRes = (max) => (RES_DOWN[max] || [max]).join("/");
   function unionRes(entry) {
-    if (!entry.gres) return "";
+    if (!entry.gres) return entry.maxres ? downRes(entry.maxres) : "";
     const seen = [];
     usableGroups(entry).forEach((name) => {
       const r = entry.gres[name];
@@ -259,10 +264,12 @@
   //   显式选某分组 → 按**生效分组**显该组点名的分辨率（Gpt-Image-1 只 1K、Gpt-Image-2 到 4K）；
   //     该模型不支持所选组时随回落组（与行内那个价一一对应）。
   // 描述没点名的模型一律空＝不显示，绝不按分组名反推。
+  // 只有 maxres（卡片像素折档）的模型：不分组显同一套向下兼容档（卡片本就未按组区分）。
   function res(model, group) {
     const entry = find(model);
-    if (!entry || !entry.gres) return "";
+    if (!entry) return "";
     const g = group || AUTO;
+    if (!entry.gres) return entry.maxres ? downRes(entry.maxres) : "";
     return g === AUTO ? unionRes(entry) : entry.gres[effectiveGroup(entry, g)] || "";
   }
 
