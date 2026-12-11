@@ -86,7 +86,7 @@
     { model: "mj_upscale", usd: 0.15, groups: ["MJ-3"] },
     { model: "mj_variation", usd: 0.3, groups: ["MJ-3"] },
     { model: "mj_zoom", usd: 0.3, groups: ["MJ-3"] },
-    { model: "muse-image", usd: 0.01, groups: ["Special-Muse-1"] },
+    { model: "muse-image", usd: 0.01, groups: ["Special-Muse-1"], gres: { "Special-Muse-1": "1K" } },   // 卡片「最大 1024x1024」＝只 1K，分组价格表无高档（用户截图 2026-12-11）
     { model: "pixverse-image-template", usd: 0.001471, groups: ["Audio&Video-2", "Pix-CN-1", "Pix-GL-1"] },
     { model: "qwen-image-2.0-2026-03-03", usd: 0.029412, groups: ["Alibaba-image-1"] },
     { model: "qwen-image-3.0", usd: 0.001, groups: ["Alibaba-image-2"] },
