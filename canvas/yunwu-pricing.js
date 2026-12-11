@@ -22,11 +22,14 @@
   //
   // 「我的分组」（Key 开通的分组）：公开价目表列的是全平台分组，个人 Key 通常只开通其中几个，
   // 没开通的组既进不了下拉，也不参与「智能」档的最低组估算；模型一组不沾＝显裸名不猜价
-  // （云雾从不按牌价直扣，没有可用组就没有可算的实付口径）。未勾选＝不筛选（视为全部）。
+  // （云雾从不按牌价直扣，没有可用组就没有可算的实付口径）。
+  // 默认按**你 Key 拉到的模型反推**（云雾 /v1/models 按令牌分组过滤）自动收敛，无需手勾；
+  // 勾选面板只是覆盖手段（接口不返回分组名，反推可能偏保守）。三者皆无＝按全部（旧行为）。
   // 单价一律四舍五入到**小数点后 3 位**（用户口径）。
 
   const GROUP_KEY = "manshiguang:canvas-yunwu-group";
-  const MINE_KEY = "manshiguang:canvas-yunwu-groups";   // JSON 数组；无键＝全部
+  const MINE_KEY = "manshiguang:canvas-yunwu-groups";   // JSON 数组；无键＝看推断，无推断＝全部
+  const KEYED_KEY = "manshiguang:canvas-yunwu-key-groups"; // 由 Key 拉到的模型反推的分组（自动）
   const RATE = 6.7;
   const AUTO = "auto";   // 智能路由：取该模型最低倍率分组（≈实付下限）
   const LIST = "list";   // 已废弃的「牌价档」哨兵：云雾从不按牌价扣费，readGroup 遇旧值回落 auto
@@ -101,8 +104,8 @@
   const round3 = (n) => Math.round(n * 1e3) / 1e3;
   const find = (model) => IMG.find((e) => e.model === String(model || "").trim()) || null;
 
-  // 「我的分组」：JSON 数组存 MINE_KEY；**无键＝未设置＝按全部计**（新用户零配置即旧行为），
-  // 空数组＝显式全不勾（云雾价全部不估＝显裸名）。读取时滤掉没倍率的野值。
+  // 「我的分组」手动覆盖：JSON 数组存 MINE_KEY；**无键＝未设置＝用 Key 反推的结果**
+  // （没反推到才退回按全部），空数组＝显式全不勾（云雾价全部不估＝显裸名）。读取时滤掉没倍率的野值。
   function readMine() {
     try {
       const raw = JSON.parse(localStorage.getItem(MINE_KEY) || "null");
@@ -116,15 +119,52 @@
       else localStorage.setItem(MINE_KEY, JSON.stringify(list.filter((g) => g in RATIO)));
     } catch { /* 存不下只影响持久化 */ }
   }
-  // 下拉该列哪些组（我的分组过滤后）。
+
+  // 按 Key 反推分组：云雾 /v1/models **按令牌分组过滤**（不带 Key 才是平台全量），拉到的模型集合
+  // 就是该 Key 能用的。判据取**可靠的那一面**：某组支持的模型**一个都没出现**＝该组基本没开通（剔除）；
+  // 只要出现一个＝可能走这组（保留）。不能用「全部命中」——云雾很多组共享**完全相同**的模型集
+  // （Gpt-Image-1/2/3、各 Gemini、Alibaba-1/2/3…），接口根本区分不出你具体是哪条，强行二选一反而误删。
+  // 故同簇组要么全留要么全去，「智能」档取簇内最低组，与实付下限一致。云雾不返回分组名，
+  // 这是**推断**（偏宽松，宁可多留几个可选项也不误删你用得到的组），勾选面板可手动收窄/放宽。
+  function detectGroups(models) {
+    const have = new Set((models || []).map((m) => String(m || "").trim()));
+    if (!have.size) return [];
+    return GROUPS.filter((g) => IMG.some((e) => e.groups.includes(g) && have.has(e.model)));
+  }
+  function readKeyed() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEYED_KEY) || "null");
+      if (!Array.isArray(raw)) return null;
+      const list = raw.filter((g) => g in RATIO);
+      return list.length ? list : null;   // 空＝没推断出来，不锁死
+    } catch { return null; }
+  }
+  function writeKeyed(list) {
+    try {
+      if (!Array.isArray(list) || !list.length) localStorage.removeItem(KEYED_KEY);
+      else localStorage.setItem(KEYED_KEY, JSON.stringify(list.filter((g) => g in RATIO)));
+    } catch { /* 存不下只影响持久化 */ }
+  }
+
+  // 下拉该列哪些组：手动勾选 > Key 推断 > 全部（没配过也没拉过模型时保持旧行为）。
   function myGroups() {
     const mine = readMine();
-    return mine ? GROUPS.filter((g) => mine.includes(g)) : GROUPS.slice();
+    if (mine) return GROUPS.filter((g) => mine.includes(g));
+    const keyed = readKeyed();
+    return keyed ? GROUPS.filter((g) => keyed.includes(g)) : GROUPS.slice();
+  }
+  // 当前口径的来源，面板如实标注用（别把推断说成事实）。
+  function mineSource() {
+    if (readMine()) return "manual";
+    return readKeyed() ? "key" : "all";
   }
   // 该模型在「我的分组」下真正可用的组（有倍率 且 已开通）。
   function usableGroups(entry) {
     const mine = readMine();
-    return entry.groups.filter((g) => g in RATIO && (!mine || mine.includes(g)));
+    if (mine) return entry.groups.filter((g) => g in RATIO && mine.includes(g));
+    const keyed = readKeyed();
+    if (keyed) return entry.groups.filter((g) => g in RATIO && keyed.includes(g));
+    return entry.groups.filter((g) => g in RATIO);
   }
 
   // 该模型在当前档实际生效的分组名（auto→最低倍率组；指定组不可用→回落最低组）。
@@ -231,9 +271,10 @@
   }
 
   const api = {
-    GROUP_KEY, MINE_KEY, RATE, AUTO, LIST, RATIO, IMG, PRESET, GROUPS,
+    GROUP_KEY, MINE_KEY, KEYED_KEY, RATE, AUTO, LIST, RATIO, IMG, PRESET, GROUPS,
     unit, res, priceRows, effectiveGroup, priceGroup, supports, groupCount,
     readGroup, writeGroup, readMine, writeMine, myGroups, usableGroups,
+    detectGroups, readKeyed, writeKeyed, mineSource,
   };
   const target = typeof window !== "undefined" ? window : globalThis;
   target.__MS_YUNWU__ = api;

@@ -1984,13 +1984,26 @@
   }
 
   // 「Key 开通分组」勾选：云雾公开价目表列全平台分组，个人 Key 通常只开通其中几个。
-  // 勾选写入 __MS_YUNWU__.MINE_KEY（无键＝按全部，空数组＝全不勾）；只影响云雾单价/分辨率的估算口径，
-  // 不改真实路由。模型若一条已勾分组都不沾 → 显裸名不猜价（见 unit/priceRows 的 null 约定）。
+  // 默认按 Key 拉到的模型反推（见 seedKeyedGroups / fetchModelCatalog）；手动勾选写 MINE_KEY 覆盖。
+  // 只影响云雾单价/分辨率的估算口径，不改真实路由。模型若一条勾选分组都不沾 → 显裸名不猜价（见 unit/priceRows 的 null 约定）。
   // details 的展开态存模块变量，随分区重渲染保留（选组/勾组都会重渲染整块）。
   let yunwuMineOpen = false;
+
+  // 首次进面板：没手动勾过、也没反推记录时，用云雾卡已缓存的模型列表补一次反推。
+  // 老用户早已拉过模型、不会再触发 fetchModelCatalog，光靠拉取时写会永远轮不到；
+  // 已有任一键则不动（手动覆盖优先，反推结果也不反复覆盖）。
+  function seedKeyedGroups() {
+    const YW = window.__MS_YUNWU__;
+    if (!YW?.detectGroups) return;
+    if (YW.readMine() || YW.readKeyed()) return;
+    const builtin = profileState?.profiles?.find((item) => item.id === BUILTIN_ID);
+    const models = builtin?.modelCatalog;
+    if (!Array.isArray(models) || !models.length) return;
+    YW.writeKeyed(YW.detectGroups(models));
+  }
   function renderMinePanel(YW) {
     const mine = YW.myGroups();
-    const isFiltered = mine.length < YW.GROUPS.length;
+    const source = YW.mineSource ? YW.mineSource() : "all";
     const chips = YW.GROUPS.map((g) => {
       const on = mine.includes(g);
       return `<label class="ms-yunwu-mine__chip${on ? " is-on" : ""}">
@@ -1998,12 +2011,23 @@
         <span>${escapeHtml(g)}</span><em>${YW.groupCount(g)}</em>
       </label>`;
     }).join("");
+    const head = {
+      key: `按你的 Key 自动识别 ${mine.length} 个分组`,
+      manual: `已手动指定 ${mine.length}/${YW.GROUPS.length} 个分组`,
+      all: "未识别到分组 · 暂按全平台计",
+    }[source];
+    const tip = {
+      key: "下面已按该 Key 拉到的模型自动勾选（云雾接口不返回分组名，属推断）：某组一个模型都没出现才判你没开通、剔除；共享同一批模型的组（如 Gpt-Image-1/2/3）接口分不出，会一并保留。改勾选即覆盖自动结果；点「恢复自动」回到按 Key 识别。",
+      manual: "你已手动指定分组，覆盖按 Key 的自动识别。点「恢复自动」改回按 Key 拉到的模型识别。",
+      all: "点「拉取全部模型」后会按该 Key 能用的模型自动识别分组；也可在此手动勾选。",
+    }[source];
     return `
       <details class="ms-yunwu-mine"${yunwuMineOpen ? " open" : ""}>
-        <summary data-ms-action="yunwu-mine-toggle">Key 开通分组（已勾 ${mine.length}/${YW.GROUPS.length}${isFiltered ? "" : " · 未筛选＝按全部计"}）</summary>
-        <p class="ms-yunwu-mine__tip">只展示并估算你 API Key 开通的分组：没勾的组进不了上方下拉、也不参与「智能」档最低组估算；模型若一条开通组都不沾则显裸名不猜价。数字＝该组在全平台支持的模型数。</p>
+        <summary data-ms-action="yunwu-mine-toggle">计价分组范围：${escapeHtml(head)}</summary>
+        <p class="ms-yunwu-mine__tip">${tip} 没勾的组进不了上方下拉、也不参与「智能」档最低组估算；模型若一条勾选组都不沾则显裸名不猜价。数字＝该组在全平台支持的模型数。</p>
         <div class="ms-yunwu-mine__chips">${chips}</div>
         <div class="ms-yunwu-mine__actions">
+          <button type="button" class="ms-api-models__button" data-ms-action="yunwu-mine-auto">恢复自动</button>
           <button type="button" class="ms-api-models__button" data-ms-action="yunwu-mine-all">全选</button>
           <button type="button" class="ms-api-models__button" data-ms-action="yunwu-mine-none">全不选</button>
         </div>
@@ -2298,6 +2322,17 @@
       const previous = new Set(profile.selectedModels);
       const retained = models.filter((model) => previous.has(model));
       profile.modelCatalog = models;
+      // 云雾：/v1/models 按令牌分组过滤，故用这次拉到的模型反推该 Key 开通的计价分组，
+      // 存成默认口径（手动勾选优先）。detectGroups 空＝没推出来＝不筛选，保持旧行为。
+      const YW = window.__MS_YUNWU__;
+      if (profile.builtin && YW?.detectGroups) {
+        const detected = YW.detectGroups(models);
+        const before = JSON.stringify(YW.readKeyed() || []);
+        YW.writeKeyed(detected);
+        if (JSON.stringify(detected) !== before) {
+          window.dispatchEvent(new Event("manshiguang:yunwu-group"));
+        }
+      }
       profile.selectedModels =
         !profile.modelsFetchedAt || sourceChanged
           ? imageModelCandidates(models)
@@ -2310,7 +2345,12 @@
       saveProfileState();
       refreshModelSection(profile.id);
       if (manual) {
-        showStatus(`已拉取 ${models.length} 个模型，并默认勾选其中 ${profile.selectedModels.length} 个图片模型。`);
+        const YWm = window.__MS_YUNWU__;
+        const keyed = YWm?.readKeyed?.();
+        const tail = keyed
+          ? `按该 Key 反推出 ${keyed.length} 个计价分组（${keyed.join("、")}），已用于下方估价。`
+          : "未能从模型列表反推计价分组，暂按全平台分组估价。";
+        showStatus(`已拉取 ${models.length} 个模型，并默认勾选其中 ${profile.selectedModels.length} 个图片模型。${tail}`);
       }
     } catch (error) {
       profile.modelsError = error?.message || String(error);
@@ -2464,6 +2504,7 @@
       saveProfileState();
       syncActiveToCanvas();
       apiStorageRuntime.profileLoaded = true;
+      seedKeyedGroups();
     }
 
     nativeCard.classList.add("ms-api-native-card");
@@ -2754,6 +2795,13 @@
       applyMineGroups();
       return true;
     }
+    if (event.target.closest?.('[data-ms-action="yunwu-mine-auto"]')) {
+      // 恢复自动：清掉手动覆盖，回到按 Key 拉到的模型反推的分组（没反推到＝按全部）。
+      window.__MS_YUNWU__?.writeMine(null);
+      yunwuMineOpen = true;
+      window.dispatchEvent(new Event("manshiguang:yunwu-group"));
+      return true;
+    }
     return false;
   }
 
@@ -2764,8 +2812,8 @@
     return section?.querySelector(".ms-yunwu-mine") ? section : null;
   }
 
-  // 读回勾选框状态 → 写 MINE_KEY → 广播（用量页/别的 tab/story/motion 一起同步）。
-  // 全勾＝等价于不设筛选，清键回到「按全部」：否则下次抓到新分组会被旧全量列表锁死。
+  // 读回勾选框状态 → 写 MINE_KEY（手动覆盖，原样存，含全勾/全不勾）→ 广播。
+  // 不再把「全勾」当清键：清键＝恢复自动（见 yunwu-mine-auto），二者语义不同。
   function applyMineGroups() {
     const section = minePanel();
     if (!section) return;
@@ -2773,7 +2821,7 @@
     const next = [...section.querySelectorAll('[data-ms-action="yunwu-mine"]')]
       .filter((box) => box.checked)
       .map((box) => box.dataset.msGroup);
-    YW.writeMine(next.length === YW.GROUPS.length ? null : next);
+    YW.writeMine(next);
     yunwuMineOpen = true;
     window.dispatchEvent(new Event("manshiguang:yunwu-group"));
     if (!next.length) showStatus("已取消全部分组：云雾模型显裸名不猜价。", true);
@@ -2812,7 +2860,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261211-4",
+    version: "20261211-5",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
@@ -2865,7 +2913,8 @@
       const YW = window.__MS_YUNWU__;
       if (
         event.key === (YW?.GROUP_KEY || "manshiguang:canvas-yunwu-group") ||
-        event.key === (YW?.MINE_KEY || "manshiguang:canvas-yunwu-groups")
+        event.key === (YW?.MINE_KEY || "manshiguang:canvas-yunwu-groups") ||
+        event.key === (YW?.KEYED_KEY || "manshiguang:canvas-yunwu-key-groups")
       ) {
         refreshBuiltinModelSection();
         return;

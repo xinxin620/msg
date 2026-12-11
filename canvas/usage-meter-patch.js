@@ -572,11 +572,12 @@
   });
   // 反向：云雾卡「模型列表」里的分组下拉改了 → 本页价目/估算同步重算
   window.addEventListener("manshiguang:yunwu-group", () => { if (active) renderSection(); });
-  // 别的 tab/frame 改了计价档或「Key 开通分组」勾选 → 重渲染（同页写入走上面的自定义事件）。
+  // 别的 tab/frame 改了计价档 / 「Key 开通分组」勾选 / Key 反推分组 → 重渲染（同页写入走上面的自定义事件）。
   window.addEventListener("storage", (event) => {
     const keys = [
       (YW && YW.GROUP_KEY) || "manshiguang:canvas-yunwu-group",
       (YW && YW.MINE_KEY) || "manshiguang:canvas-yunwu-groups",
+      (YW && YW.KEYED_KEY) || "manshiguang:canvas-yunwu-key-groups",
     ];
     if (active && keys.includes(event.key)) renderSection();
   });
@@ -639,7 +640,7 @@
   sync();
 
   window.__MS_USAGE__ = {
-    version: "20261211-4",
+    version: "20261211-5",
     read: () => readJson(KEY) || {},
     aggregate,
     prices: readPrices,
