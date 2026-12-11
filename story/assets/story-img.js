@@ -174,12 +174,11 @@
   // localStorage["manshiguang:canvas-usage-prices"]（画布可编辑），没有就用这份默认，
   // 规则与画布 matchPrice 一致：host 命中 + 模型名精确/前缀、最长名优先、未命中显裸名不猜价。
   // 改价要同时改 canvas/usage-meter-patch.js（同一份控制台快照，别只改一处）。
+  // 云雾 openlux 行唯一在 canvas/yunwu-pricing.js（__MS_YUNWU__，四页共用）：读同一份「计价分组」
+  // localStorage["manshiguang:canvas-yunwu-group"]，按分组实时生成，别在这写死。缺模块时云雾不显示价。
   const PRICE_KEY = "manshiguang:canvas-usage-prices";
+  const YW = window.__MS_YUNWU__ || null;
   const DEFAULT_PRICES = [
-    { host: "openlux", model: "gemini-3-pro-image-preview", unit: 0.16, label: "元/张", prefix: true },
-    { host: "openlux", model: "gemini-3.1-flash-image", unit: 0.082, label: "元/张", prefix: true },
-    { host: "openlux", model: "gpt-image-2.5-sunburst-c", unit: 0.15, label: "元/张", prefix: true },
-    { host: "openlux", model: "gpt-image-2-c", unit: 0.11, label: "元/次", prefix: true },
     { host: "grsai", model: "gpt-image-2.6", unit: 0.03 },
     { host: "grsai", model: "gpt-image-2.6-sunburst", unit: 0.14 },
     { host: "grsai", model: "gpt-image-2.6-flare", unit: 0.13 },
@@ -202,17 +201,20 @@
     { host: "grsai", model: "nano-banana-pro-vip", unit: 0.5 },
   ];
   function readPriceTable() {
+    let list = null;
     try {
       const stored = JSON.parse(localStorage.getItem(PRICE_KEY) || "null");
       if (Array.isArray(stored)) {
-        const list = stored.filter((e) => e && e.model && Number.isFinite(Number(e.unit))).map((e) => ({
+        list = stored.filter((e) => e && e.model && Number.isFinite(Number(e.unit))).map((e) => ({
           host: String(e.host || "").trim(), model: String(e.model).trim(), unit: Number(e.unit),
           label: String(e.label || "元/次").trim() || "元/次", prefix: !!e.prefix,
         }));
-        if (list.length) return list;
+        if (!list.length) list = null;
       }
     } catch (_) {}
-    return DEFAULT_PRICES.map((e) => ({ ...e }));
+    const base = (list || DEFAULT_PRICES).map((e) => ({ ...e }));
+    const rest = base.filter((e) => !/openlux/i.test(e.host));
+    return YW ? rest.concat(YW.priceRows(YW.readGroup())) : rest;
   }
   function hostFrom(value) {
     const s = String(value || "");
@@ -272,12 +274,15 @@
     return best;
   }
   // 确认台图片模型下拉用：「（0.03元/次 · 1K）」。缺一少一项、全缺空串＝裸名，不猜。
+  // 云雾分辨率是**逐分组**口径（__MS_YUNWU__.res）：只有显式选了分组、且云雾描述点名过该组才有值。
   function priceSpecLabel(base, model) {
     const p = findPrice(base, model);
-    const r = findRes(base, model);
+    const openlux = /openlux/i.test(hostFrom(base));
+    const r = openlux ? null : findRes(base, model);
+    const res = openlux ? (YW ? YW.res(model, YW.readGroup()) : "") : (r ? r.res : "");
     const parts = [];
     if (p) parts.push(`${p.unit}${p.label || "元/次"}`);
-    if (r) parts.push(r.res);
+    if (res) parts.push(res);
     return parts.length ? `（${parts.join(" · ")}）` : "";
   }
 

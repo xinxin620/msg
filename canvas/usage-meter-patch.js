@@ -17,6 +17,7 @@
   const STYLE_ID = "ms-usage-style";
   const TAB_ID = "ms-usage-tab-btn";
   const SECTION_ID = "ms-usage-section";
+  const GROUP_ID = "ms-usage-yunwu-group";
   const VIEW_CLASS = "ms-usage-view";
   const RETENTION_DAYS = 90;
 
@@ -24,12 +25,25 @@
   // 来源标注：bundle=画布内置写死；截图=用户提供的控制台页面。
   // 价目表：host 关键字 + 模型名。默认 prefix:false＝**只精确匹配**（目录名一一对应，绝不猜价）；
   // prefix:true 只给「同一模型按尺寸换名」的云雾预设用（如 gemini-3.1-flash-image → …-preview-4k）。
+  // 云雾 openlux 计价数据与分组口径唯一在 canvas/yunwu-pricing.js（__MS_YUNWU__，四页共用）：
+  // 分组价(元)＝牌价(美元)×倍率×6.7；画布请求不带分组参数（云雾按 Key 服务端路由），
+  // 用量页的「计价分组」下拉只是**估算口径**，不改实发线路。缺模块时云雾价目整段缺席＝显裸名。
+  const YW = window.__MS_YUNWU__ || null;
+  const YUNWU_AUTO = (YW && YW.AUTO) || "auto";
+  const YUNWU_LIST = (YW && YW.LIST) || "list";
+  const GROUP_KEY = (YW && YW.GROUP_KEY) || "manshiguang:canvas-yunwu-group";
+  const YUNWU_RATIO = (YW && YW.RATIO) || {};
+  const YUNWU_GROUPS = (YW && YW.GROUPS) || [];
+  function yunwuPriceRows(group) {
+    if (YW) return YW.priceRows(group);
+    return [];   // 模块没加载：云雾价目整段缺席＝显裸名，不猜价
+  }
+  function yunwuRes(model, group) {
+    return YW ? YW.res(model, group) : "";
+  }
+
+  // 只列 Grsai；云雾 openlux 行由 readPrices() 按当前「计价分组」实时注入（见 yunwuPriceRows）。
   const DEFAULT_PRICES = [
-    // 云雾 openlux：bundle 预设 label 写死（尺寸会换名，故 prefix）
-    { host: "openlux", model: "gemini-3-pro-image-preview", unit: 0.16, label: "元/张", source: "云雾预设", prefix: true },
-    { host: "openlux", model: "gemini-3.1-flash-image", unit: 0.082, label: "元/张", source: "云雾预设", prefix: true },
-    { host: "openlux", model: "gpt-image-2.5-sunburst-c", unit: 0.15, label: "元/张", source: "云雾预设", prefix: true },
-    { host: "openlux", model: "gpt-image-2-c", unit: 0.11, label: "元/次", source: "云雾预设", prefix: true },
     // Grsai 控制台「每次调用」（用户截图，2026-12-10 两批共 20 个模型）
     { host: "grsai", model: "gpt-image-2.6", unit: 0.03, label: "元/次", source: "Grsai 控制台" },
     { host: "grsai", model: "gpt-image-2.6-sunburst", unit: 0.14, label: "元/次", source: "Grsai 控制台" },
@@ -143,11 +157,13 @@
 
   function readPrices() {
     const stored = readJson(PRICE_KEY);
-    if (Array.isArray(stored)) {
-      const list = stored.map(normalizePrice).filter(Boolean);
-      if (list.length) return list;
-    }
-    return DEFAULT_PRICES.map((entry) => ({ ...entry }));
+    const base = Array.isArray(stored)
+      ? stored.map(normalizePrice).filter(Boolean)
+      : DEFAULT_PRICES.map((entry) => ({ ...entry }));
+    // 云雾行永远按当前「计价分组」重算（分组选择是云雾价的唯一调档入口；手动编辑的
+    // openlux 行会被覆盖，Grsai/自定义行原样保留）
+    const rest = base.filter((entry) => !/openlux/i.test(entry.host));
+    return rest.concat(yunwuPriceRows(yunwuGroup));
   }
 
   function savePrices(list) {
@@ -195,9 +211,11 @@
 
   // 图片节点下拉用：单价 + 分辨率合成一个后缀「（0.03元/次 · 1K）」。
   // 两项各查各的表（价目表可编辑 / 规格快照抄录），缺一就少一项，全缺返回空串＝裸名，不猜。
+  // 云雾分辨率走 gres（描述逐组写明才抄），按当前计价分组取该组分辨率。
   function priceSpecLabel(urlOrHost, model) {
-    const price = matchPrice(hostFrom(urlOrHost), model, readPrices());
-    const res = modelSpec(urlOrHost, model)?.res;
+    const host = hostFrom(urlOrHost);
+    const price = matchPrice(host, model, readPrices());
+    const res = /openlux/i.test(host) ? yunwuRes(model, yunwuGroup) : modelSpec(urlOrHost, model)?.res;
     const parts = [];
     if (price) parts.push(`${price.unit}${price.label}`);
     if (res) parts.push(res);
@@ -300,6 +318,11 @@
   let active = false;
   let range = "7"; // today | 7 | 30 | all
   let showPrices = false;
+  // 云雾计价分组（auto=智能路由取最低组 / list=牌价 / 具体分组名）。存 localStorage，
+  // story/motion 页的 story-img.js 读同一键，跨页一致。
+  let yunwuGroup = (() => {
+    try { return String(localStorage.getItem(GROUP_KEY) || YUNWU_AUTO) || YUNWU_AUTO; } catch { return YUNWU_AUTO; }
+  })();
 
   function installStyles() {
     if (document.getElementById(STYLE_ID)) return;
@@ -331,6 +354,11 @@
       .ms-usage__price-del { height: 30px; border: 1px solid #b4231855; border-radius: 8px; background: #fff; color: #b42318; font: inherit; font-size: 12px; cursor: pointer; }
       .ms-usage__price-add { align-self: start; height: 30px; padding: 0 14px; border: 1px solid #ff6a1a; border-radius: 999px; background: #fff4ec; color: #d9530d; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
       .ms-usage__footnote { margin: 0; padding: 0 4px; color: #8d7868; font-size: 11px; line-height: 1.7; }
+      .ms-usage__group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid #8f7c681f; border-radius: 12px; background: #ffffff8f; }
+      .ms-usage__group > label { color: #5f5146; font-size: 12px; font-weight: 700; white-space: nowrap; }
+      .ms-usage__group-select { height: 30px; padding: 0 8px; border: 1px solid #d8c9bb; border-radius: 8px; background: #fff; color: #2f251c; font: inherit; font-size: 12px; cursor: pointer; }
+      .ms-usage__group-select:hover { border-color: #ff6a1a; }
+      .ms-usage__group-hint { color: #8d7868; font-size: 11px; line-height: 1.6; }
     `;
     document.head.appendChild(style);
   }
@@ -431,6 +459,15 @@
           <button type="button" class="ms-usage__ghost" data-ms-usage="prices">价目表（${prices.length}）</button>
           <button type="button" class="ms-usage__reset" data-ms-usage="reset">清空计数</button>
         </div>
+        <div class="ms-usage__group">
+          <label for="${GROUP_ID}">云雾计价分组</label>
+          <select id="${GROUP_ID}" class="ms-usage__group-select">
+            <option value="${YUNWU_AUTO}"${yunwuGroup === YUNWU_AUTO ? " selected" : ""}>智能路由（最低分组，≈实付下限）</option>
+            <option value="${YUNWU_LIST}"${yunwuGroup === YUNWU_LIST ? " selected" : ""}>牌价档（未分组上限）</option>
+            ${YUNWU_GROUPS.map((g) => `<option value="${escapeHtml(g)}"${yunwuGroup === g ? " selected" : ""}>${escapeHtml(g)}（×${YUNWU_RATIO[g]}）</option>`).join("")}
+          </select>
+          <span class="ms-usage__group-hint">只改估算/下拉显示的云雾单价口径，不改实际路由（云雾按 Key 服务端选组）。</span>
+        </div>
         ${showPrices ? renderPriceEditor(prices) : ""}
         ${rows.length
           ? `<table class="ms-usage__table">
@@ -505,6 +542,14 @@
 
   document.addEventListener("input", handlePriceInput);
 
+  // 云雾计价分组：换档即重算 openlux 行、重渲染（含下方价目表与估算花费）
+  document.addEventListener("change", (event) => {
+    if (!section || event.target?.id !== GROUP_ID) return;
+    yunwuGroup = event.target.value || YUNWU_AUTO;
+    try { localStorage.setItem(GROUP_KEY, yunwuGroup); } catch { /* 存不下只影响持久化 */ }
+    renderSection();
+  });
+
   document.addEventListener("click", (event) => {
     const navItem = event.target?.closest?.(".settings-sidebar__item");
     if (navItem) {
@@ -563,7 +608,7 @@
   sync();
 
   window.__MS_USAGE__ = {
-    version: "20261210-11",
+    version: "20261211-1",
     read: () => readJson(KEY) || {},
     aggregate,
     prices: readPrices,
