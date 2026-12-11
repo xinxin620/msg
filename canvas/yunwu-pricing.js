@@ -32,6 +32,7 @@
   const GROUP_KEY = "manshiguang:canvas-yunwu-group";
   const MINE_KEY = "manshiguang:canvas-yunwu-groups";   // JSON 数组；无键＝看推断，无推断＝全部
   const KEYED_KEY = "manshiguang:canvas-yunwu-key-groups"; // 该 Key 开通的分组（自动）
+  const ALL_SENTINEL = "all";      // 手动「全平台」哨兵（旧版误存的 28 项全量数组视同未设置）
   const RATE = 6.7;
   const AUTO = "auto";   // 智能路由：取该模型最低倍率分组（≈实付下限）
   const LIST = "list";   // 已废弃的「牌价档」哨兵：云雾从不按牌价扣费，readGroup 遇旧值回落 auto
@@ -106,19 +107,28 @@
   const round3 = (n) => Math.round(n * 1e3) / 1e3;
   const find = (model) => IMG.find((e) => e.model === String(model || "").trim()) || null;
 
-  // 「我的分组」手动覆盖：JSON 数组存 MINE_KEY；**无键＝未设置＝用 Key 反推的结果**
-  // （没反推到才退回按全部），空数组＝显式全不勾（云雾价全部不估＝显裸名）。读取时滤掉没倍率的野值。
+  // 「我的分组」手动覆盖：JSON 数组存 MINE_KEY；**无键＝未设置＝用 Key 识别的结果**
+  // （没识别到才退回按全部），空数组＝显式全不勾（云雾价全部不估＝显裸名）。读取时滤掉没倍率的野值。
+  // 全量勾选存哨兵 `"all"`（不再存 28 项数组）；**旧版误存的全量数组视同未设置**（返回 null）——
+  // 否则「全选」过一次就把 billing 精确识别永久压住，用户看到的还是全平台 28 组。
+  // 真想要全平台价目：新「全平台」按钮写哨兵，语义与旧全量数组一致（显 28 组、来源算手动）。
   function readMine() {
     try {
       const raw = JSON.parse(localStorage.getItem(MINE_KEY) || "null");
+      if (raw === ALL_SENTINEL) return GROUPS.slice();
       if (!Array.isArray(raw)) return null;
-      return raw.filter((g) => g in RATIO);
+      const kept = raw.filter((g) => g in RATIO);
+      return kept.length >= GROUPS.length ? null : kept;
     } catch { return null; }
   }
   function writeMine(list) {
     try {
       if (!Array.isArray(list)) localStorage.removeItem(MINE_KEY);
-      else localStorage.setItem(MINE_KEY, JSON.stringify(list.filter((g) => g in RATIO)));
+      else {
+        const kept = list.filter((g) => g in RATIO);
+        // 全量＝哨兵（与旧全量数组区分开，不被「视同未设置」规则吞掉）
+        localStorage.setItem(MINE_KEY, JSON.stringify(kept.length >= GROUPS.length ? ALL_SENTINEL : kept));
+      }
     } catch { /* 存不下只影响持久化 */ }
   }
 
@@ -294,7 +304,7 @@
   }
 
   const api = {
-    GROUP_KEY, MINE_KEY, KEYED_KEY, RATE, AUTO, LIST, RATIO, IMG, PRESET, GROUPS,
+    GROUP_KEY, MINE_KEY, KEYED_KEY, ALL_SENTINEL, RATE, AUTO, LIST, RATIO, IMG, PRESET, GROUPS,
     unit, res, priceRows, effectiveGroup, priceGroup, supports, groupCount,
     readGroup, writeGroup, readMine, writeMine, myGroups, usableGroups,
     detectGroups, billingGroups, readKeyed, writeKeyed, mineSource, keyedSource,
