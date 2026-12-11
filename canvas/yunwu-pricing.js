@@ -52,8 +52,8 @@
   // 图片·按次模型表。usd＝牌价，groups＝该模型可用分组，gres＝云雾描述里**逐组写明**的支持分辨率。
   // gres 只抄描述点名的（云雾原文确实按分组区分分辨率，如「gpt-image-2分组支持1k、2k、4k」），
   // 没点名的模型/分组一律不填＝不显示，绝不按分组名反推。
-  // 例外：gpt-image-2.6-sunburst-c 描述没写分辨率，但用户确认按同族口径维护——
-  // 卡片「最大 2160x3840」是 **Gpt-Image-2/3 组**才能到 4K，Gpt-Image-1 组只出 1K（逐组，非一刀切）。
+  // 例外：gpt-image-2.6 两条（sunburst-c/flare-c）描述没写分辨率，但用户确认按同族 2.5 口径维护——
+  // 卡片「最大 2160x3840」是 **Gpt-Image-2/3 组**才能到 4K（向下兼容 1K/2K/4K），Gpt-Image-1 组只出 1K（逐组，非一刀切）。
   const IMG = [
     { model: "doubao-seedream-3-0-t2i-250415", usd: 0.015, groups: ["Volcengine-1", "Volcengine-2", "Volcengine-3"] },
     { model: "doubao-seedream-4-0-250828", usd: 0.03, groups: ["Volcengine-1", "Volcengine-2", "Volcengine-3"] },
@@ -72,7 +72,7 @@
     { model: "gpt-image-2-c", usd: 0.12, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"], gres: { "Gpt-Image-1": "1K", "Gpt-Image-2": "1K/2K/4K", "Gpt-Image-3": "1K" } },
     { model: "gpt-image-2.5-flare-c", usd: 0.16, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"], gres: { "Gpt-Image-1": "1K", "Gpt-Image-2": "1K/2K/4K", "Gpt-Image-3": "1K/2K/4K" } },
     { model: "gpt-image-2.5-sunburst-c", usd: 0.16, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"], gres: { "Gpt-Image-1": "1K", "Gpt-Image-2": "1K/2K/4K", "Gpt-Image-3": "1K/2K/4K" } },
-    { model: "gpt-image-2.6-flare-c", usd: 0.16, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"] },
+    { model: "gpt-image-2.6-flare-c", usd: 0.16, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"], gres: { "Gpt-Image-1": "1K", "Gpt-Image-2": "1K/2K/4K", "Gpt-Image-3": "1K/2K/4K" } },   // 描述未点名，按同族 2.5 逐组口径（用户确认 2026-12-11）
     { model: "gpt-image-2.6-sunburst-c", usd: 0.16, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"], gres: { "Gpt-Image-1": "1K", "Gpt-Image-2": "1K/2K/4K", "Gpt-Image-3": "1K/2K/4K" } },   // 描述未点名，按同族 2.5 逐组口径（用户确认 2026-12-11）
     { model: "grok-imagine-image", usd: 0.02, groups: ["Xai-Grok-1"] },
     { model: "mj_blend", usd: 0.3, groups: ["MJ-3"] },
