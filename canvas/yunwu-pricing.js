@@ -67,7 +67,7 @@
     { model: "gemini-3.1-flash-image", usd: 0.1655, groups: ["Aistudio-Gemini-2", "Aistudio-Gemini-3", "Aistudio-Gemini-4", "Discounted-Banana-1", "Discounted-Banana-2", "Vertex-Gemini-2", "Vertex-Gemini-3"] },
     { model: "gemini-3.1-flash-image-preview", usd: 0.1655, groups: ["Aistudio-Gemini-1", "Aistudio-Gemini-2", "Aistudio-Gemini-3", "Aistudio-Gemini-4", "Discounted-Banana-1", "Discounted-Banana-2", "Vertex-Gemini-2", "Vertex-Gemini-3"] },
     { model: "gemini-3.1-flash-lite-image", usd: 0.12923, groups: ["Aistudio-Gemini-3", "Aistudio-Gemini-4", "Vertex-Gemini-2", "Vertex-Gemini-3"] },
-    { model: "gemini-nano-banana-2.1", usd: 0.12923, groups: ["Aistudio-Gemini-2", "Aistudio-Gemini-3", "Aistudio-Gemini-4", "Discounted-Banana-1", "Discounted-Banana-2", "Vertex-Gemini-2", "Vertex-Gemini-3"] },
+    { model: "gemini-nano-banana-2.1", usd: 0.12923, groups: ["Aistudio-Gemini-2", "Aistudio-Gemini-3", "Aistudio-Gemini-4", "Discounted-Banana-1", "Discounted-Banana-2", "Vertex-Gemini-2", "Vertex-Gemini-3"], gres: { "Discounted-Banana-1": "1K/2K/4K", "Discounted-Banana-2": "1K/2K/4K" } },   // 卡片逐组证实香蕉1/2 三档（价 0.0095/0.0142/0.0321、0.0133/0.0199/0.0449 美元＝牌价×倍率×1/1.5/3.4）；其余 5 组未截图＝不编
     { model: "gemini-nano-banana-3", usd: 0.12923, groups: ["Aistudio-Gemini-3", "Aistudio-Gemini-4", "Discounted-Banana-1", "Discounted-Banana-2", "Vertex-Gemini-3"] },
     { model: "gpt-image-2-c", usd: 0.12, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"], gres: { "Gpt-Image-1": "1K", "Gpt-Image-2": "1K/2K/4K", "Gpt-Image-3": "1K" } },
     { model: "gpt-image-2.5-flare-c", usd: 0.16, groups: ["Gpt-Image-1", "Gpt-Image-2", "Gpt-Image-3"], gres: { "Gpt-Image-1": "1K", "Gpt-Image-2": "1K/2K/4K", "Gpt-Image-3": "1K/2K/4K" } },
