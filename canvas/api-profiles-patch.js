@@ -1911,9 +1911,11 @@
       try {
         // 云雾分辨率不在 grsai 规格表里：按当前计价分组现取 gres（描述点名才显，不编）；
         // 单价也要标出它属于哪个分组（云雾同模型多组差价近 10 倍，光显一个数说不清是啥价）。
+        // 模型不支持所选组时价已静默回落最低组——组名标的是回落组，另加「不支持」警示。
         if (openlux) {
           spec = { res: usage.yunwuRes?.(model) || "" };
           group = usage.yunwuPriceGroup?.(model) || "";
+          if (usage.yunwuSupports && !usage.yunwuSupports(model)) group = `${group}·不支持所选组`;
         } else {
           spec = usage.modelSpec?.(host, model) || null;
         }
@@ -2668,7 +2670,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261211-2",
+    version: "20261211-3",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);

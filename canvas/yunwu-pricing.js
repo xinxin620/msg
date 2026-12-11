@@ -126,25 +126,41 @@
     return seen.sort((a, b) => (RES_ORDER[a] || 99) - (RES_ORDER[b] || 99)).join("/");
   }
 
+  // 该分组被多少个图片模型支持（下拉选项标数用：云雾各分组覆盖面差很多，
+  // 如 MJ-3 有 11 个模型、Xai-Grok-1 只有 1 个——选窄组时大片模型会回落，得让人有预期）。
+  function groupCount(group) {
+    return IMG.reduce((n, e) => n + (e.groups.includes(group) ? 1 : 0), 0);
+  }
+
+  // 该模型是否支持指定分组（auto 恒支持）。不支持的组，价/分辨率会静默回落最低组——
+  // 调用方必须用这个把「回落」显式告诉用户，不能让回落价顶着所选组名。
+  function supports(model, group) {
+    const entry = find(model);
+    if (!entry) return false;
+    const g = group || AUTO;
+    return g === AUTO || entry.groups.includes(g);
+  }
+
   // 支持分辨率：
   //   auto（智能路由）→ 该模型跨分组的能力并集（云雾卡片正文写的「最多能做到几 K」）——
   //     系统选组、用户不知道会落到哪组，显「总共支持几 K」最诚实。
-  //   显式选某分组 → 只显该组点名的分辨率（如 Gpt-Image-1 只 1K、Gpt-Image-2 到 4K），
-  //     与行内那个分组价严格一一对应（切组时价与分辨率同步变）。
+  //   显式选某分组 → 按**生效分组**显该组点名的分辨率（Gpt-Image-1 只 1K、Gpt-Image-2 到 4K）；
+  //     该模型不支持所选组时随回落组（与行内那个价一一对应）。
   // 描述没点名的模型一律空＝不显示，绝不按分组名反推。
   function res(model, group) {
     const entry = find(model);
     if (!entry || !entry.gres) return "";
     const g = group || AUTO;
-    return g === AUTO ? unionRes(entry) : entry.gres[group] || "";
+    return g === AUTO ? unionRes(entry) : entry.gres[effectiveGroup(entry, g)] || "";
   }
 
-  // 行内标的分组名：显式选组＝该组名（与那个价对应）；auto＝「智能」（系统选组）。
+  // 行内标的分组名＝**那个价实际所属的组**：显式选组且模型支持→组名；选了不支持的组→
+  // 回落组名（调用方配合 supports() 加「不支持」警示）；auto→「智能」。
   function priceGroup(model, group) {
     const entry = find(model);
     if (!entry) return "";
     const g = group || AUTO;
-    return g === AUTO ? "智能" : group;
+    return g === AUTO ? "智能" : effectiveGroup(entry, g);
   }
 
   // 摊成价目表行（host/model/unit/label/source/prefix），供画布 DEFAULT_PRICES 与导演台共用。
@@ -173,7 +189,7 @@
 
   const api = {
     GROUP_KEY, RATE, AUTO, LIST, RATIO, IMG, PRESET, GROUPS,
-    unit, res, priceRows, effectiveGroup, priceGroup, readGroup, writeGroup,
+    unit, res, priceRows, effectiveGroup, priceGroup, supports, groupCount, readGroup, writeGroup,
   };
   const target = typeof window !== "undefined" ? window : globalThis;
   target.__MS_YUNWU__ = api;

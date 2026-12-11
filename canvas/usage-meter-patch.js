@@ -43,9 +43,13 @@
   function yunwuRes(model) {
     return YW ? YW.res(model, YW.readGroup()) : "";
   }
-  // 行内标的分组名（当前档）：显式组＝组名，auto＝「智能」。
+  // 行内标的分组名（当前档，= 那个价实际所属的组）：显式组＝组名，auto＝「智能」。
   function yunwuPriceGroup(model) {
     return YW ? YW.priceGroup(model, YW.readGroup()) : "";
+  }
+  // 该模型是否支持当前计价分组（不支持→价/分辨率已静默回落最低组，调用方要显式警示）。
+  function yunwuSupports(model) {
+    return YW ? YW.supports(model, YW.readGroup()) : true;
   }
   // 分组下拉的 <option> 列表（用量页与云雾卡共用同一份文案，避免两处漂移）。
   // 只列「智能路由 + 真实分组」——云雾从不按牌价扣费（牌价是美元基准，实付＝牌价×分组倍率），
@@ -54,7 +58,7 @@
     const opt = (v, label) => `<option value="${escapeHtml(v)}"${sel === v ? " selected" : ""}>${escapeHtml(label)}</option>`;
     return [
       opt(YUNWU_AUTO, "智能路由（系统选组，≈最低组实付）"),
-      ...YUNWU_GROUPS.map((g) => opt(g, `${g}（×${YUNWU_RATIO[g]}）`)),
+      ...YUNWU_GROUPS.map((g) => opt(g, `${g}（×${YUNWU_RATIO[g]} · ${YW ? YW.groupCount(g) : "?"}个模型）`)),
     ].join("");
   }
 
@@ -620,7 +624,7 @@
   sync();
 
   window.__MS_USAGE__ = {
-    version: "20261211-2",
+    version: "20261211-3",
     read: () => readJson(KEY) || {},
     aggregate,
     prices: readPrices,
@@ -633,6 +637,7 @@
     yunwuGroup: yunwuGroupNow,
     yunwuRes,
     yunwuPriceGroup,
+    yunwuSupports,
     yunwuSetGroup(value) {
       try { localStorage.setItem(GROUP_KEY, value || YUNWU_AUTO); } catch { /* 存不下只影响持久化 */ }
       window.dispatchEvent(new Event("manshiguang:yunwu-group"));
