@@ -729,6 +729,17 @@
         cursor: pointer;
       }
       .ms-api-models__group-select:hover { border-color: #ff6a1a; }
+      .ms-api-models__group-filter {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        color: #6b5645;
+        cursor: pointer;
+        user-select: none;
+      }
+      .ms-api-models__group-filter:has(input:disabled) { opacity: 0.45; cursor: not-allowed; }
+      .ms-api-models__group-filter input { accent-color: #ff6a1a; cursor: inherit; }
       .ms-api-models__group-hint {
         color: #8d7868;
         font-size: 11px;
@@ -2109,6 +2120,23 @@
       </details>`;
   }
 
+  // 「只看该组支持的模型」开关（跨浏览器记忆，独立于分组本身）：显式分组时把模型列表折叠到价目表点名支持该组的模型。
+  const YUNWU_FILTER_KEY = "manshiguang:canvas-yunwu-list-filter";
+  function readYunwuListFilter() {
+    try { return localStorage.getItem(YUNWU_FILTER_KEY) === "1"; } catch { return false; }
+  }
+  function writeYunwuListFilter(on) {
+    try { localStorage.setItem(YUNWU_FILTER_KEY, on ? "1" : "0"); } catch { /* 存不下只影响记忆 */ }
+  }
+  function visibleModelsFor(profile, models) {
+    const YW = window.__MS_YUNWU__;
+    const usage = window.__MS_USAGE__;
+    if (!profile?.builtin || !YW) return models;
+    const g = String(usage?.yunwuGroup?.() || "");
+    if (!g || g === YW.AUTO || !readYunwuListFilter()) return models;
+    return models.filter((m) => YW.inGroup(m, g));
+  }
+
   function renderModelSection(profile) {
     const loading = modelRuntime.loading.has(profile.id);
     const models = listableModels(profile);
@@ -2119,8 +2147,15 @@
       effectiveBase(profile) !== profile.modelsBaseUrl,
     );
     const infoOf = modelInfoLookup(modelHost(effectiveBase(profile)));
+    const usage = window.__MS_USAGE__;
+    const YW = window.__MS_YUNWU__;
+    const groupNow = profile.builtin ? String(usage?.yunwuGroup?.() || "") : "";
+    const filterActive = Boolean(profile.builtin && YW && groupNow && groupNow !== YW.AUTO && readYunwuListFilter());
+    const visible = visibleModelsFor(profile, models);
+    const hiddenCount = models.length - visible.length;
+    const visibleSelected = visible.filter((m) => selected.has(m)).length;
     let hasInfo = false;
-    const rows = models.map((model) => {
+    const rows = visible.map((model) => {
       const image = isImageModel(model);
       const info = infoOf(model);
       if (info) hasInfo = true;
@@ -2153,8 +2188,6 @@
           minute: "2-digit",
         })
       : "";
-    const usage = window.__MS_USAGE__;
-    const YW = window.__MS_YUNWU__;
     const groupRow = profile.builtin && usage?.yunwuGroupOptions
       ? `
       <div class="ms-api-models__group">
@@ -2162,6 +2195,10 @@
         <select id="ms-yunwu-card-group" class="ms-api-models__group-select" data-ms-action="yunwu-group">
           ${usage.yunwuGroupOptions(usage.yunwuGroup())}
         </select>
+        <label class="ms-api-models__group-filter" title="${groupNow && groupNow !== YW?.AUTO ? "只列价目表点名支持该分组的模型（未收录的也隐藏）" : "选具体分组后可用；智能路由档不折叠"}">
+          <input type="checkbox" data-ms-action="yunwu-list-filter" ${filterActive ? "checked" : ""} ${groupNow && groupNow !== YW?.AUTO ? "" : "disabled"} />
+          <span>只看该组支持的模型</span>
+        </label>
         ${YW ? renderMinePanel(YW) : ""}
         <span class="ms-api-models__group-hint">切档后下方列表的单价与分辨率同步重算（分组价＝牌价×倍率×6.7，留 3 位小数）。只改估算口径，不改实际路由。</span>
       </div>`
@@ -2170,7 +2207,7 @@
       <div class="ms-api-models__toolbar">
         <div class="ms-api-models__heading">
           <span class="ms-api-models__title">模型列表</span>
-          <span class="ms-api-models__count">已选择 ${selected.size} 个 / 共 ${models.length} 个</span>
+          <span class="ms-api-models__count">已选择 ${visibleSelected} 个 / 共 ${visible.length} 个${filterActive && hiddenCount ? `（另 ${hiddenCount} 个不支持所选组已隐藏）` : ""}</span>
           ${fetchedAt ? `<span class="ms-api-models__time">最近拉取 ${escapeHtml(fetchedAt)}</span>` : ""}
         </div>
         <div class="ms-api-models__actions">
@@ -2187,12 +2224,18 @@
       }
       ${sourceChanged ? '<div class="ms-api-models__note is-warning">接口地址已变更，请重新拉取该地址的模型。</div>' : ""}
       ${hasInfo ? (profile.builtin
-        ? '<div class="ms-api-models__note">云雾单价与分辨率按上方「计价分组」实时算（牌价×倍率×6.7），数据抓自云雾公开定价页，会过期；描述没点名的模型显裸名。</div>'
+        ? `<div class="ms-api-models__note">云雾单价与分辨率按上方「计价分组」实时算（牌价×倍率×6.7），数据抓自云雾公开定价页，会过期；描述没点名的模型显裸名。${filterActive ? `已按「${escapeHtml(groupNow)}」折叠：价目表未点名支持该组的 ${hiddenCount} 个模型不显示。` : ""}</div>`
         : '<div class="ms-api-models__note">单价与规格是平台控制台的本地抄录快照，会过期；悬停模型行看说明。可在「用量统计」里改价。</div>') : ""}
       ${profile.modelsError ? `<div class="ms-api-models__note is-error">拉取失败：${escapeHtml(profile.modelsError)}</div>` : ""}
-      ${models.length
+      ${visible.length
         ? `<div class="ms-api-models__list">${rows}</div>`
-        : `<div class="ms-api-models__empty">${loading ? "正在从平台拉取模型列表…" : "填写 API Key 与 Base URL 后会自动拉取；也可以点击「拉取全部模型」。"}</div>`}
+        : `<div class="ms-api-models__empty">${
+            filterActive && models.length
+              ? `没有模型点名支持「${escapeHtml(groupNow)}」（价目表未收录该组的模型已隐藏）。关掉「只看该组支持的模型」看全部。`
+              : loading
+                ? "正在从平台拉取模型列表…"
+                : "填写 API Key 与 Base URL 后会自动拉取；也可以点击「拉取全部模型」。"
+          }</div>`}
     `;
   }
 
@@ -2745,7 +2788,8 @@
 
     if (action === "models-images") {
       modelScrollRuntime.pending = captureModelScroll(actionButton);
-      profile.selectedModels = listableModels(profile);
+      // 折叠生效时只勾「看得见」的（隐藏的未点名支持所选组，勾了反而对不上列表）
+      profile.selectedModels = visibleModelsFor(profile, listableModels(profile));
       saveProfileState();
       syncModelSelectionUi(profile.id);
       settleModelScroll(actionButton);
@@ -2914,6 +2958,12 @@
       applyMineGroups();
       return;
     }
+    // 「只看该组支持的模型」开关：记忆新值后重渲染云雾卡（列表折叠/展开）。
+    if (event.target.closest?.('[data-ms-action="yunwu-list-filter"]')) {
+      writeYunwuListFilter(Boolean(event.target.checked));
+      refreshModelSection(BUILTIN_ID);
+      return;
+    }
     const checkbox = event.target.closest("[data-ms-model]");
     if (!checkbox) return;
     const found = profileCardFor(checkbox);
@@ -2934,7 +2984,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261211-16",
+    version: "20261211-17",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);

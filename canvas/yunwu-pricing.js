@@ -244,6 +244,13 @@
     return IMG.reduce((n, e) => n + (e.groups.includes(group) && group in RATIO ? 1 : 0), 0);
   }
 
+  // 该模型是否**点名支持**某分组（价目表收录 且 enable_groups 含它）。未收录＝false（调用方按「不确定」处理）。
+  // 与 supports() 区别：supports 问「当前口径下有没有价」，这里问「是不是这个组的成员」，供列表按组折叠。
+  function inGroup(model, group) {
+    const entry = find(model);
+    return Boolean(entry && group && entry.groups.includes(group));
+  }
+
   // 该模型在当前口径下是否有价可算（无可用组＝false；auto 恒有＝最低可用组，但无可用组时为 false）。
   // 不支持所选组时价/组名/分辨率会静默回落可用组——调用方必须显式告诉用户，不能让回落价顶着所选组名。
   function supports(model, group) {
@@ -310,7 +317,7 @@
 
   const api = {
     GROUP_KEY, MINE_KEY, KEYED_KEY, ALL_SENTINEL, RATE, AUTO, LIST, RATIO, IMG, PRESET, GROUPS,
-    unit, res, priceRows, effectiveGroup, priceGroup, supports, groupCount,
+    unit, res, priceRows, effectiveGroup, priceGroup, supports, groupCount, inGroup,
     readGroup, writeGroup, readMine, writeMine, myGroups, usableGroups, ceilingGroups,
     detectGroups, billingGroups, readKeyed, writeKeyed, mineSource, keyedSource,
   };
