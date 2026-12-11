@@ -23,7 +23,7 @@
   const GROUP_KEY = "manshiguang:canvas-yunwu-group";
   const RATE = 6.7;
   const AUTO = "auto";   // 智能路由：取该模型最低倍率分组（≈实付下限）
-  const LIST = "list";   // 牌价档：不乘倍率（未分组上限，实际几乎不会按这个扣）
+  const LIST = "list";   // 已废弃的「牌价档」哨兵：云雾从不按牌价扣费，readGroup 遇旧值回落 auto
 
   // 分组倍率（公开 group_ratio，仅列图片模型用到的）
   const RATIO = {
@@ -99,25 +99,52 @@
   function effectiveGroup(entry, group) {
     const usable = entry.groups.filter((g) => g in RATIO);
     if (!usable.length) return "";
-    if (group && group !== AUTO && group !== LIST && usable.includes(group)) return group;
+    if (group && group !== AUTO && usable.includes(group)) return group;
     return usable.reduce((a, b) => (RATIO[b] < RATIO[a] ? b : a));
   }
 
-  // 元单价：牌价×倍率×汇率。LIST 档不乘倍率（牌价上限）。表里没有返回 null（调用方不显示，不猜）。
+  // 元单价＝牌价(美元)×生效分组倍率×6.7——云雾只有这一种实付口径（牌价本身从不直接扣费）。
+  // 表里没有返回 null（调用方不显示，不猜）。
   function unit(model, group) {
     const entry = find(model);
     if (!entry) return null;
-    if (group === LIST) return round4(entry.usd * RATE);
     const g = effectiveGroup(entry, group);
     return g ? round4(entry.usd * RATIO[g] * RATE) : round4(entry.usd * RATE);
   }
 
-  // 逐组写明的支持分辨率：只有「显式选了某个分组且描述点名过该组」才返回，auto/牌价档返回空。
+  // 该模型全部可用分组里出现过的分辨率并集（按 1K<2K<4K<8K 排序）。云雾卡片正文就是这么写的
+  // （如「gpt-image-2/3分组支持1k、2k、4k」），代表「这个模型总共能做到几 K」。
+  const RES_ORDER = { "1K": 1, "2K": 2, "4K": 3, "8K": 4 };
+  function unionRes(entry) {
+    if (!entry.gres) return "";
+    const seen = [];
+    entry.groups.forEach((name) => {
+      const r = entry.gres[name];
+      if (!r) return;
+      r.split("/").forEach((tok) => { if (tok && !seen.includes(tok)) seen.push(tok); });
+    });
+    return seen.sort((a, b) => (RES_ORDER[a] || 99) - (RES_ORDER[b] || 99)).join("/");
+  }
+
+  // 支持分辨率：
+  //   auto（智能路由）→ 该模型跨分组的能力并集（云雾卡片正文写的「最多能做到几 K」）——
+  //     系统选组、用户不知道会落到哪组，显「总共支持几 K」最诚实。
+  //   显式选某分组 → 只显该组点名的分辨率（如 Gpt-Image-1 只 1K、Gpt-Image-2 到 4K），
+  //     与行内那个分组价严格一一对应（切组时价与分辨率同步变）。
+  // 描述没点名的模型一律空＝不显示，绝不按分组名反推。
   function res(model, group) {
     const entry = find(model);
     if (!entry || !entry.gres) return "";
-    if (!group || group === AUTO || group === LIST) return "";
-    return entry.gres[group] || "";
+    const g = group || AUTO;
+    return g === AUTO ? unionRes(entry) : entry.gres[group] || "";
+  }
+
+  // 行内标的分组名：显式选组＝该组名（与那个价对应）；auto＝「智能」（系统选组）。
+  function priceGroup(model, group) {
+    const entry = find(model);
+    if (!entry) return "";
+    const g = group || AUTO;
+    return g === AUTO ? "智能" : group;
   }
 
   // 摊成价目表行（host/model/unit/label/source/prefix），供画布 DEFAULT_PRICES 与导演台共用。
@@ -132,8 +159,13 @@
     });
   }
 
+  // 读当前计价分组。牌价档已废（云雾从不按牌价扣费，实付＝牌价×分组倍率），
+  // 旧浏览器存的 "list" 一律回落 auto，避免显一个没人会付的价。
   function readGroup() {
-    try { return String(localStorage.getItem(GROUP_KEY) || "") || AUTO; } catch { return AUTO; }
+    let g = "";
+    try { g = String(localStorage.getItem(GROUP_KEY) || ""); } catch { return AUTO; }
+    if (!g || g === LIST) return AUTO;
+    return g;
   }
   function writeGroup(value) {
     try { localStorage.setItem(GROUP_KEY, value || AUTO); } catch { /* 存不下只影响持久化 */ }
@@ -141,7 +173,7 @@
 
   const api = {
     GROUP_KEY, RATE, AUTO, LIST, RATIO, IMG, PRESET, GROUPS,
-    unit, res, priceRows, effectiveGroup, readGroup, writeGroup,
+    unit, res, priceRows, effectiveGroup, priceGroup, readGroup, writeGroup,
   };
   const target = typeof window !== "undefined" ? window : globalThis;
   target.__MS_YUNWU__ = api;

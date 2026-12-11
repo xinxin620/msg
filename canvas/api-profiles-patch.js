@@ -699,6 +699,41 @@
         cursor: not-allowed;
         opacity: .52;
       }
+      .ms-api-models__group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+        padding: 7px 10px;
+        border: 1px solid #8f7c681f;
+        border-radius: 10px;
+        background: #fffaf5;
+      }
+      .ms-api-models__group > label {
+        color: #5f5146;
+        font-size: 12px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .ms-api-models__group-select {
+        height: 28px;
+        max-width: 260px;
+        padding: 0 8px;
+        border: 1px solid #d8c9bb;
+        border-radius: 8px;
+        background: #fff;
+        color: #2f251c;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .ms-api-models__group-select:hover { border-color: #ff6a1a; }
+      .ms-api-models__group-hint {
+        color: #8d7868;
+        font-size: 11px;
+        line-height: 1.5;
+      }
       .ms-api-models__list {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -771,6 +806,10 @@
       }
       .ms-api-model__chip.is-res {
         color: #2f5fb3;
+      }
+      .ms-api-model__chip.is-group {
+        color: #6b5d50;
+        font-weight: 600;
       }
       .ms-api-model__tag {
         margin-left: auto;
@@ -1861,16 +1900,25 @@
     } catch {
       return () => null;
     }
+    const openlux = /openlux/i.test(host);
     return (model) => {
       let price = null;
       let spec = null;
+      let group = "";
       try {
         price = usage.matchPrice(host, model, prices);
       } catch { /* 价目表异常只丢单价，不影响勾选 */ }
       try {
-        spec = usage.modelSpec?.(host, model) || null;
+        // 云雾分辨率不在 grsai 规格表里：按当前计价分组现取 gres（描述点名才显，不编）；
+        // 单价也要标出它属于哪个分组（云雾同模型多组差价近 10 倍，光显一个数说不清是啥价）。
+        if (openlux) {
+          spec = { res: usage.yunwuRes?.(model) || "" };
+          group = usage.yunwuPriceGroup?.(model) || "";
+        } else {
+          spec = usage.modelSpec?.(host, model) || null;
+        }
       } catch { /* 同上 */ }
-      return price || spec ? { price, spec } : null;
+      return price || spec?.res ? { price, spec, group } : null;
     };
   }
 
@@ -1891,6 +1939,7 @@
       if (info) hasInfo = true;
       const credits = Number(info?.spec?.credits);
       const meta = [];
+      if (info?.group) meta.push({ cls: "is-group", text: info.group });
       if (info?.price) meta.push({ cls: "is-price", text: `${info.price.unit}${info.price.label}` });
       if (info?.spec?.res) meta.push({ cls: "is-res", text: info.spec.res });
       if (Number.isFinite(credits) && credits > 0) {
@@ -1917,6 +1966,17 @@
           minute: "2-digit",
         })
       : "";
+    const usage = window.__MS_USAGE__;
+    const groupRow = profile.builtin && usage?.yunwuGroupOptions
+      ? `
+      <div class="ms-api-models__group">
+        <label for="ms-yunwu-card-group">计价分组</label>
+        <select id="ms-yunwu-card-group" class="ms-api-models__group-select" data-ms-action="yunwu-group">
+          ${usage.yunwuGroupOptions(usage.yunwuGroup())}
+        </select>
+        <span class="ms-api-models__group-hint">切档后下方列表的单价与分辨率同步重算（分组价＝牌价×倍率×6.7）。只改估算口径，不改实际路由。</span>
+      </div>`
+      : "";
     return `
       <div class="ms-api-models__toolbar">
         <div class="ms-api-models__heading">
@@ -1930,13 +1990,16 @@
           <button type="button" class="ms-api-models__button" data-ms-action="models-clear" ${selected.size ? "" : "disabled"}>清空</button>
         </div>
       </div>
+      ${groupRow}
       ${
         profile.builtin
           ? '<div class="ms-api-models__note">云雾勾选只用于查看该 Key 可用的图片模型；画布出图仍走内置云雾映射，不受这里勾选影响。</div>'
           : ""
       }
       ${sourceChanged ? '<div class="ms-api-models__note is-warning">接口地址已变更，请重新拉取该地址的模型。</div>' : ""}
-      ${hasInfo ? '<div class="ms-api-models__note">单价与规格是平台控制台的本地抄录快照，会过期；悬停模型行看说明。可在「用量统计」里改价。</div>' : ""}
+      ${hasInfo ? (profile.builtin
+        ? '<div class="ms-api-models__note">云雾单价与分辨率按上方「计价分组」实时算（牌价×倍率×6.7），数据抓自云雾公开定价页，会过期；描述没点名的模型显裸名。</div>'
+        : '<div class="ms-api-models__note">单价与规格是平台控制台的本地抄录快照，会过期；悬停模型行看说明。可在「用量统计」里改价。</div>') : ""}
       ${profile.modelsError ? `<div class="ms-api-models__note is-error">拉取失败：${escapeHtml(profile.modelsError)}</div>` : ""}
       ${models.length
         ? `<div class="ms-api-models__list">${rows}</div>`
@@ -2002,6 +2065,11 @@
         modelScrollRuntime.pending = null;
       }
     }, 430);
+  }
+
+  // 计价分组变了（本页任一入口 / 别的 tab 写键）：只重渲染云雾卡的模型列表分区。
+  function refreshBuiltinModelSection() {
+    refreshModelSection(BUILTIN_ID);
   }
 
   function refreshModelSection(profileId) {
@@ -2573,6 +2641,13 @@
   }
 
   function handleChange(event) {
+    // 云雾卡「模型列表」计价分组：落盘 + 重渲染该卡（行内单价/分辨率随档变）。
+    const groupSelect = event.target.closest?.('[data-ms-action="yunwu-group"]');
+    if (groupSelect) {
+      // 落盘并广播；重渲染走下面的 manshiguang:yunwu-group 监听（与用量页/别的 tab 同一收口）。
+      window.__MS_USAGE__?.yunwuSetGroup?.(groupSelect.value);
+      return;
+    }
     const checkbox = event.target.closest("[data-ms-model]");
     if (!checkbox) return;
     const found = profileCardFor(checkbox);
@@ -2593,7 +2668,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261210-9",
+    version: "20261211-2",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
@@ -2643,10 +2718,16 @@
     // storage 事件只在「非写入方」frame 触发，重读不会回写、不 ping-pong；
     // 出图请求路径 model-patch 本就实时读 localStorage，这里只让管理器界面同步显示。
     window.addEventListener("storage", (event) => {
+      if (event.key === (window.__MS_YUNWU__?.GROUP_KEY || "manshiguang:canvas-yunwu-group")) {
+        refreshBuiltinModelSection();
+        return;
+      }
       if (event.key !== PROFILES_KEY) return;
       profileState = loadProfileState(findNativeVendorCard());
       renderManager(true);
     });
+    // 同页：用量页「云雾计价分组」下拉改了 → 云雾卡模型列表同步重算行内价/分辨率
+    window.addEventListener("manshiguang:yunwu-group", refreshBuiltinModelSection);
     const observeTarget = document.body || document.documentElement;
     new MutationObserver(queueRender).observe(observeTarget, {
       childList: true,

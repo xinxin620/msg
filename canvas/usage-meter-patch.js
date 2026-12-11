@@ -30,16 +30,32 @@
   // 用量页的「计价分组」下拉只是**估算口径**，不改实发线路。缺模块时云雾价目整段缺席＝显裸名。
   const YW = window.__MS_YUNWU__ || null;
   const YUNWU_AUTO = (YW && YW.AUTO) || "auto";
-  const YUNWU_LIST = (YW && YW.LIST) || "list";
   const GROUP_KEY = (YW && YW.GROUP_KEY) || "manshiguang:canvas-yunwu-group";
   const YUNWU_RATIO = (YW && YW.RATIO) || {};
   const YUNWU_GROUPS = (YW && YW.GROUPS) || [];
+  // 分组选择**每次渲染现读 localStorage**（用量页与云雾卡「模型列表」两个下拉、story/motion 页共用同键，
+  // 谁改另一边下次渲染即拿到新值，不存在缓存分叉）。
+  const yunwuGroupNow = () => (YW ? YW.readGroup() : YUNWU_AUTO);
   function yunwuPriceRows(group) {
     if (YW) return YW.priceRows(group);
     return [];   // 模块没加载：云雾价目整段缺席＝显裸名，不猜价
   }
-  function yunwuRes(model, group) {
-    return YW ? YW.res(model, group) : "";
+  function yunwuRes(model) {
+    return YW ? YW.res(model, YW.readGroup()) : "";
+  }
+  // 行内标的分组名（当前档）：显式组＝组名，auto＝「智能」。
+  function yunwuPriceGroup(model) {
+    return YW ? YW.priceGroup(model, YW.readGroup()) : "";
+  }
+  // 分组下拉的 <option> 列表（用量页与云雾卡共用同一份文案，避免两处漂移）。
+  // 只列「智能路由 + 真实分组」——云雾从不按牌价扣费（牌价是美元基准，实付＝牌价×分组倍率），
+  // 故不提供「牌价档」，免得显一个没人会付的价误导。
+  function yunwuGroupOptions(sel) {
+    const opt = (v, label) => `<option value="${escapeHtml(v)}"${sel === v ? " selected" : ""}>${escapeHtml(label)}</option>`;
+    return [
+      opt(YUNWU_AUTO, "智能路由（系统选组，≈最低组实付）"),
+      ...YUNWU_GROUPS.map((g) => opt(g, `${g}（×${YUNWU_RATIO[g]}）`)),
+    ].join("");
   }
 
   // 只列 Grsai；云雾 openlux 行由 readPrices() 按当前「计价分组」实时注入（见 yunwuPriceRows）。
@@ -163,7 +179,7 @@
     // 云雾行永远按当前「计价分组」重算（分组选择是云雾价的唯一调档入口；手动编辑的
     // openlux 行会被覆盖，Grsai/自定义行原样保留）
     const rest = base.filter((entry) => !/openlux/i.test(entry.host));
-    return rest.concat(yunwuPriceRows(yunwuGroup));
+    return rest.concat(yunwuPriceRows(yunwuGroupNow()));
   }
 
   function savePrices(list) {
@@ -215,7 +231,7 @@
   function priceSpecLabel(urlOrHost, model) {
     const host = hostFrom(urlOrHost);
     const price = matchPrice(host, model, readPrices());
-    const res = /openlux/i.test(host) ? yunwuRes(model, yunwuGroup) : modelSpec(urlOrHost, model)?.res;
+    const res = /openlux/i.test(host) ? yunwuRes(model) : modelSpec(urlOrHost, model)?.res;
     const parts = [];
     if (price) parts.push(`${price.unit}${price.label}`);
     if (res) parts.push(res);
@@ -318,11 +334,6 @@
   let active = false;
   let range = "7"; // today | 7 | 30 | all
   let showPrices = false;
-  // 云雾计价分组（auto=智能路由取最低组 / list=牌价 / 具体分组名）。存 localStorage，
-  // story/motion 页的 story-img.js 读同一键，跨页一致。
-  let yunwuGroup = (() => {
-    try { return String(localStorage.getItem(GROUP_KEY) || YUNWU_AUTO) || YUNWU_AUTO; } catch { return YUNWU_AUTO; }
-  })();
 
   function installStyles() {
     if (document.getElementById(STYLE_ID)) return;
@@ -462,11 +473,9 @@
         <div class="ms-usage__group">
           <label for="${GROUP_ID}">云雾计价分组</label>
           <select id="${GROUP_ID}" class="ms-usage__group-select">
-            <option value="${YUNWU_AUTO}"${yunwuGroup === YUNWU_AUTO ? " selected" : ""}>智能路由（最低分组，≈实付下限）</option>
-            <option value="${YUNWU_LIST}"${yunwuGroup === YUNWU_LIST ? " selected" : ""}>牌价档（未分组上限）</option>
-            ${YUNWU_GROUPS.map((g) => `<option value="${escapeHtml(g)}"${yunwuGroup === g ? " selected" : ""}>${escapeHtml(g)}（×${YUNWU_RATIO[g]}）</option>`).join("")}
+            ${yunwuGroupOptions(yunwuGroupNow())}
           </select>
-          <span class="ms-usage__group-hint">只改估算/下拉显示的云雾单价口径，不改实际路由（云雾按 Key 服务端选组）。</span>
+          <span class="ms-usage__group-hint">只改估算/下拉显示的云雾单价口径，不改实际路由（云雾按 Key 服务端选组）。与「图片API来源设置」云雾卡的分组下拉同一档。</span>
         </div>
         ${showPrices ? renderPriceEditor(prices) : ""}
         ${rows.length
@@ -542,13 +551,16 @@
 
   document.addEventListener("input", handlePriceInput);
 
-  // 云雾计价分组：换档即重算 openlux 行、重渲染（含下方价目表与估算花费）
+  // 云雾计价分组：换档即重算 openlux 行、重渲染（含下方价目表与估算花费）。
+  // 写键后广播，让同页的云雾卡「模型列表」与别的 tab 一起同步。
   document.addEventListener("change", (event) => {
     if (!section || event.target?.id !== GROUP_ID) return;
-    yunwuGroup = event.target.value || YUNWU_AUTO;
-    try { localStorage.setItem(GROUP_KEY, yunwuGroup); } catch { /* 存不下只影响持久化 */ }
+    try { localStorage.setItem(GROUP_KEY, event.target.value || YUNWU_AUTO); } catch { /* 存不下只影响持久化 */ }
+    window.dispatchEvent(new Event("manshiguang:yunwu-group"));
     renderSection();
   });
+  // 反向：云雾卡「模型列表」里的分组下拉改了 → 本页价目/估算同步重算
+  window.addEventListener("manshiguang:yunwu-group", () => { if (active) renderSection(); });
 
   document.addEventListener("click", (event) => {
     const navItem = event.target?.closest?.(".settings-sidebar__item");
@@ -608,7 +620,7 @@
   sync();
 
   window.__MS_USAGE__ = {
-    version: "20261211-1",
+    version: "20261211-2",
     read: () => readJson(KEY) || {},
     aggregate,
     prices: readPrices,
@@ -616,5 +628,14 @@
     priceLabel,
     priceSpecLabel,
     modelSpec,
+    // 云雾卡「模型列表」分组下拉用：档位选项 HTML、当前档、切档落盘、逐组分辨率。
+    yunwuGroupOptions,
+    yunwuGroup: yunwuGroupNow,
+    yunwuRes,
+    yunwuPriceGroup,
+    yunwuSetGroup(value) {
+      try { localStorage.setItem(GROUP_KEY, value || YUNWU_AUTO); } catch { /* 存不下只影响持久化 */ }
+      window.dispatchEvent(new Event("manshiguang:yunwu-group"));
+    },
   };
 })();
