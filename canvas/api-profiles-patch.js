@@ -1991,7 +1991,7 @@
 
   // Key 开通分组：首选云雾计费接口（`/v1/dashboard/billing/subscription` 带 Key，返回体
   // `group` 逗号串＝令牌真实开通组，精确非推断），接口不可用才退回按 /v1/models 模型反推。
-  // 结果写 KEYED_KEY（带来源标记）；手动勾选（MINE_KEY）始终优先，不动它。
+  // 结果写 KEYED_KEY（带来源标记）＝硬上限；手动勾选（MINE_KEY）只能在范围内收窄，压不住也放不开它。
   const keyGroupsRuntime = { timer: null, attempted: new Map(), inflight: new Set() };
   async function refreshKeyGroups(profile, fallbackModels) {
     const YW = window.__MS_YUNWU__;
@@ -2050,9 +2050,9 @@
     }, delay);
   }
 
-  // 首次拿到 profileState 就补一次精确识别（billing）。老用户早已拉过模型、不会再触发
-  // fetchModelCatalog，光靠拉取时写会永远轮不到。**手动只是范围收窄，不再压住 billing 查询**——
-  // 只要还没拿到 billing 结果就发一次（已是 billing 才跳过，少发请求）。幂等，多处调用安全。
+  // 进页面就补一次精确识别（billing）。**老用户 profileState 由存储卡路径先设好，
+  // renderManager 的首次分支根本不跑**——所以此函数在每次 renderManager 都调用（自身幂等）：
+  // 已有 billing 结果、或本轮已对该 Key 试过（attempted 签名）就直接返回，不会反复发请求。
   function seedKeyedGroups() {
     const YW = window.__MS_YUNWU__;
     if (!YW?.billingGroups) return;
@@ -2067,6 +2067,8 @@
       }
       return;
     }
+    const signature = `${effectiveBase(builtin)}\n${modelFetchKey(builtin)}`;
+    if (keyGroupsRuntime.attempted.get(builtin.id) === signature) return;
     refreshKeyGroups(builtin);
   }
   function renderMinePanel(YW) {
@@ -2572,7 +2574,6 @@
       saveProfileState();
       syncActiveToCanvas();
       apiStorageRuntime.profileLoaded = true;
-      seedKeyedGroups();
     }
 
     nativeCard.classList.add("ms-api-native-card");
@@ -2609,6 +2610,9 @@
       root.__msRenderedHtml = nextHtml;
     }
     updateSectionCopy(root);
+    // 老用户走存储卡路径先设好 profileState，下面首次分支不跑——这里兜底触发一次精确识别。
+    // seedKeyedGroups 自带「已有 billing 结果 / 本签名已试过」两道去重，反复渲染也只发一次请求。
+    seedKeyedGroups();
     profileState.profiles.forEach((profile) => scheduleAutoFetch(profile, 250));
   }
 
@@ -2930,7 +2934,7 @@
 
   // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
   window.__MS_API_PROFILES_PATCH__ = {
-    version: "20261211-8",
+    version: "20261211-9",
     requestConfigWrite,
     modelChoices: (id) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
