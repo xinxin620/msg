@@ -1,4 +1,4 @@
-// 任务与成片 · 视图层（M1：汇总视图；队列/导出为后续接入占位）。
+// 任务与成片 · 视图层（汇总即首页：统计条 + 项目卡管道徽标 + 产物弹层）。
 // 数据/扫描全在 tasks-data.js（纯逻辑），本文件只碰 DOM。
 (() => {
   "use strict";
@@ -9,10 +9,10 @@
 
   const body = document.getElementById("tasksBody");
   const toastEl = document.getElementById("tasksToast");
-  const tabsEl = document.getElementById("tabs");
   const refreshBtn = document.getElementById("refreshBtn");
+  const foldBtn = document.getElementById("foldBtn");
 
-  const state = { view: "summary", projects: [], loading: false, open: new Set(), error: "" };
+  const state = { projects: [], loading: false, open: new Set(), error: "" };
 
   let toastTimer = null;
   function toast(msg) {
@@ -247,6 +247,22 @@
     }
   }
 
+  // 项目卡头部四段管道徽标：剧本/分镜/资产图/成片 全局计数，一眼看出卡在哪环。
+  const PIPE_LABELS = { script: "剧本", board: "分镜", assets: "图", video: "片" };
+  function pipeBadge(cols) {
+    const wrap = el("span", "pipe");
+    ["script", "board", "assets", "video"].forEach((k) => {
+      const c = cols[k], chip = el("span", "pipe-chip");
+      const cls = c.total === 0 ? "none" : c.done >= c.total ? "ok" : c.done === 0 ? "zero" : "part";
+      chip.classList.add(cls);
+      chip.appendChild(el("i", null, PIPE_LABELS[k]));
+      chip.appendChild(el("b", null, c.total === 0 ? "–" : c.done + "/" + c.total));
+      chip.title = (c.total === 0 ? "无" : c.done + "/" + c.total) + " " + (k === "assets" ? "资产图" : k === "video" ? "成片" : PIPE_LABELS[k]);
+      wrap.appendChild(chip);
+    });
+    return wrap;
+  }
+
   function projCard(p) {
     const card = el("div", "proj");
     if (state.open.has(p.token)) card.classList.add("is-open");
@@ -255,15 +271,15 @@
     head.appendChild(icon("s-icon-caret", "proj-caret"));
     head.appendChild(el("span", "proj-name", p.name));
 
-    // 汇总徽标：未授权/错误/齐集数
     let badgeCls = "ok", badgeText = "";
-    if (p.noAuth) { badgeCls = "warn"; badgeText = "授权待确认"; }
+    if (p.noAuth) { badgeCls = "warn"; badgeText = "未授权"; }
     else if (p.error) { badgeCls = "bad"; badgeText = "扫描失败"; }
+    else if (!p.episodes.length) { badgeCls = "none"; badgeText = "0 集"; card.classList.add("is-empty"); }
     else {
-      const judged = p.episodes.map((e) => DATA.judgeEpisode(e));
-      const done = judged.filter((j) => j.allDone).length;
-      badgeText = judged.length ? `${done}/${judged.length} 集齐` : "0 集";
-      badgeCls = judged.length === 0 ? "warn" : (done === judged.length ? "ok" : "warn");
+      const s = DATA.projectStats(p);
+      head.appendChild(pipeBadge(s.cols));
+      badgeText = `${s.doneEps}/${s.eps} 集齐`;
+      badgeCls = s.doneEps === s.eps ? "ok" : "warn";
     }
     const badge = el("span", "proj-badge " + badgeCls, badgeText);
     head.appendChild(badge);
@@ -292,18 +308,35 @@
     return card;
   }
 
-  function soonView(title, desc) {
-    const inner = el("div", "tasks-inner");
-    const card = el("div", "soon-card");
-    card.appendChild(el("h3", null, title));
-    card.appendChild(el("p", null, desc));
-    inner.appendChild(card);
-    return inner;
+  // 全局统计条：项目/集/资产图/成片，四格大数。
+  function statsBar(projects) {
+    const agg = { projects: projects.length, eps: 0, doneEps: 0, assets: { done: 0, total: 0 }, video: { done: 0, total: 0 } };
+    projects.forEach((p) => {
+      if (p.noAuth || p.error) return;
+      const s = DATA.projectStats(p);
+      agg.eps += s.eps; agg.doneEps += s.doneEps;
+      agg.assets.done += s.cols.assets.done; agg.assets.total += s.cols.assets.total;
+      agg.video.done += s.cols.video.done; agg.video.total += s.cols.video.total;
+    });
+    const bar = el("div", "stat-bar");
+    const cell = (label, html, sub) => {
+      const c = el("div", "stat-cell");
+      const num = el("div", "stat-num");
+      num.innerHTML = html; // 仅数字与固定 span 模板，无外部文本
+      c.appendChild(num);
+      c.appendChild(el("div", "stat-lab", label));
+      if (sub) c.appendChild(el("div", "stat-sub", sub));
+      bar.appendChild(c);
+    };
+    cell("项目", String(agg.projects));
+    cell("集", `${agg.doneEps}<span class="stat-of">/${agg.eps}</span>`, "集齐");
+    cell("资产图", agg.assets.total ? `${agg.assets.done}<span class="stat-of">/${agg.assets.total}</span>` : "–", agg.assets.total ? `缺 ${agg.assets.total - agg.assets.done}` : "无清单");
+    cell("成片", agg.video.total ? `${agg.video.done}<span class="stat-of">/${agg.video.total}</span>` : "–", agg.video.total ? `待出 ${agg.video.total - agg.video.done}` : "无分镜");
+    return bar;
   }
 
   function summaryView() {
     const inner = el("div", "tasks-inner");
-    inner.appendChild(el("p", "head-note", "按项目汇总每集 剧本 / 分镜 / 资产图 / 成片 的产出进度。点项目展开看每集，点「资产图 / 成片」列看具体产物。"));
     if (state.loading) {
       inner.appendChild(el("div", "empty", "扫描中…"));
       return inner;
@@ -319,6 +352,8 @@
       inner.appendChild(e);
       return inner;
     }
+    inner.appendChild(statsBar(state.projects));
+    inner.appendChild(el("p", "head-note", "点项目展开看每集；点「资产图 / 成片」列看具体产物。"));
     state.projects.forEach((p) => inner.appendChild(projCard(p)));
     return inner;
   }
@@ -326,23 +361,14 @@
   function render() {
     closeOverlay();
     body.replaceChildren();
-    if (state.view === "queue") {
-      body.appendChild(soonView("任务队列", "跨工作区的生成任务总览（进行中/失败）将在后续版本接入。"));
-      return;
-    }
-    if (state.view === "export") {
-      body.appendChild(soonView("导出成片", "镜头清单 + 分段素材下载将在后续版本接入（浏览器端不做视频拼接）。"));
-      return;
-    }
     body.appendChild(summaryView());
   }
 
   // ---- 事件 ----
-  tabsEl.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-view]");
-    if (!btn) return;
-    state.view = btn.dataset.view;
-    [...tabsEl.querySelectorAll("button")].forEach((b) => b.classList.toggle("is-active", b === btn));
+  foldBtn.addEventListener("click", () => {
+    const withEps = state.projects.filter((p) => !p.noAuth && !p.error && p.episodes.length);
+    const allOpen = withEps.length && withEps.every((p) => state.open.has(p.token));
+    state.open = allOpen ? new Set() : new Set(withEps.map((p) => p.token));
     render();
   });
   refreshBtn.addEventListener("click", () => { scan(); toast("已重新扫描"); });

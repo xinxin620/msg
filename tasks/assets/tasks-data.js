@@ -88,6 +88,24 @@
     return { columns, allDone };
   }
 
+  // 项目级聚合：四列 done/total 合计 + 集数/齐集数 + 待产物数（统计条与管道徽标共用）。
+  function projectStats(p) {
+    const judged = (p.episodes || []).map(judgeEpisode);
+    const cols = {};
+    ["script", "board", "assets", "video"].forEach((k, i) => {
+      let done = 0, total = 0;
+      judged.forEach((j) => { done += j.columns[i].done; total += j.columns[i].total; });
+      cols[k] = { done, total };
+    });
+    return {
+      eps: judged.length,
+      doneEps: judged.filter((j) => j.allDone).length,
+      assetMiss: Math.max(0, cols.assets.total - cols.assets.done),
+      videoMiss: Math.max(0, cols.video.total - cols.video.done),
+      cols,
+    };
+  }
+
   // 单项目扫描：先 hasPermission 过滤（未授权绝不调 listDir，避免 iframe 里静默弹框/抛错）。
   async function scanProject(fs, render, project, opts) {
     const timeoutMs = (opts && opts.timeoutMs) || 8000;
@@ -152,7 +170,7 @@
 
   const api = {
     EP_FILE_NAMES, SCRIPT_FILE_NAMES, ASSETS_DIR, VIDEOS_DIR,
-    isEpisodeName, imgRe, vidRe, scanEpisode, judgeEpisode, scanProject, scanAll,
+    isEpisodeName, imgRe, vidRe, scanEpisode, judgeEpisode, projectStats, scanProject, scanAll,
     assetDir, videoDir, groupById, groupAssets, groupVideos,
   };
   if (typeof window !== "undefined") window.__MS_TASKS_DATA__ = api;
