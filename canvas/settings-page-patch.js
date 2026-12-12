@@ -10,6 +10,8 @@
   //   所以在这里打开弹窗不会写盘、也不会让画布那边自动弹窗。
   //   「常规设置/快捷键设置」与作者打赏区只在显示层隐藏（item.hidden），
   //   bundle 的 React 状态与数据读写完全不受影响，画布那边照常能配。
+  //   显示层改名：「资产存储目录」卡在本页显「画布资产存储目录」（::before 前缀，不动 textContent，
+  //   不破坏 api-profiles-patch 按原文匹配装饰；canvas/index.html 不载本补丁，画布内标题原样）。
 
   const STYLE_ID = "ms-settings-page-style";
   const BAR_ID = "ms-settings-page-bar";
@@ -65,6 +67,14 @@
          底部「保存配置」按钮的 onClick 就是关弹窗，一并隐藏，杜绝误关出口。 */
       html.${ROOT_CLASS} .settings-modal__header,
       html.${ROOT_CLASS} .settings-modal__footer { display: none !important; }
+
+      /* 「资产存储目录」卡在工作台设置整页显示为「画布资产存储目录」——它是画布生成物落盘处，
+         与导演台/数字人的项目目录授权无关，加「画布」前缀免得混淆。
+         只靠 data 标记 + ::before 前缀，不改 textContent：api-profiles-patch 按原文匹配装饰不受影响，
+         且 ROOT_CLASS 只在本页挂（canvas/index.html 不加载本补丁），画布内「常规设置」标题原样不变。 */
+      html.${ROOT_CLASS} .vendor-card[data-ms-asset-card="1"] .vendor-name::before {
+        content: "画布";
+      }
 
       /* 本页只讲 API：常规/快捷键分区与作者打赏区隐藏。 */
       html.${ROOT_CLASS} .settings-sidebar__author { display: none !important; }
@@ -376,7 +386,19 @@
       return;
     }
     trimSections();
+    markAssetCard();
     tryFocusSection();
+  }
+
+  // 给「资产存储目录」卡打 data 标记（供 CSS 加「画布」前缀，见 installStyles）。
+  // 只 setAttribute 不改 textContent；observer 只听 childList，属性写入不会成环。
+  // React 重渲染会抹掉标记，sync 再补——幂等。
+  function markAssetCard() {
+    const name = [...document.querySelectorAll(".vendor-name")].find(
+      (el) => el.textContent.trim() === "资产存储目录",
+    );
+    const card = name && name.closest(".vendor-card");
+    if (card && card.dataset.msAssetCard !== "1") card.dataset.msAssetCard = "1";
   }
 
   // 工作台转发的「定位某分区」请求（剧情导演台点顶栏文本 API 徽标）：
