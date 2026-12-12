@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261212-3";
+  const VERSION = "20261212-4";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -339,11 +339,16 @@
   const dirChip = document.getElementById("assetDirChip");
   const dirLabel = document.getElementById("assetDirLabel");
   const dirHint = document.getElementById("assetDirHint");
+  // 上次读到的根句柄：给 chip 弹框当 startIn（默认开在当前根，而不是 Chrome 记忆的
+  // 「上次选过的任意文件夹」）。只在 refreshDirChip（boot/focus，非点击链路）里赋值，
+  // 点击处理同步取用——picker 前零 await，不违反用户手势激活规则。
+  let rootHandleCache = null;
 
   async function refreshDirChip() {
     dirChip.classList.remove("is-ready", "is-error");
     try {
       const record = await readRootDirectory();
+      rootHandleCache = record?.handle || null;
       if (record?.handle) {
         dirChip.classList.add("is-ready");
         dirLabel.textContent = "资产根目录已授权";
@@ -399,7 +404,12 @@
     if (typeof window.showDirectoryPicker !== "function") {
       throw new Error("当前浏览器不支持选择本地目录，请使用最新版 Chrome 或 Edge");
     }
-    const handle = await window.showDirectoryPicker({ mode: "readwrite" });
+    // startIn＝上次根句柄（rootHandleCache 在非点击链路里备好，这里同步取用零 await）：
+    // 换根时对话框开在当前根附近，而不是 Chrome 记忆的「上次任意选择」（如画布 images）。
+    const opts = { mode: "readwrite" };
+    if (rootHandleCache) opts.startIn = rootHandleCache;
+    const handle = await window.showDirectoryPicker(opts);
+    rootHandleCache = handle;
     const record = { token: ROOT_KEY, name: handle.name || "资产根目录", handle, createdAt: Date.now() };
     const db = await openBridgeDb();
     try {
