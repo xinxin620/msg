@@ -3,11 +3,13 @@
 
   // 内置 SKILL 模板：流水线三张（剧本/视觉资产/H3）＝「单发适配头 + 对应 liang-skills SKILL.md 全文」，
   // 由 _scratch/gen_skill_templates.js 从 D:/data/workData/skills/liang-skills 生成，skill 更新后重跑并提版本；
-  // 其余四张（图片提示词/人物/场景/道具）仍为手写骨架。适配头声明无工具/不跑脚本/输入即已确认，
+  // 其余四张（图片提示词/人物/场景/道具）与对口型一张（builtin-lipsync，抄自
+  // liang-minimax-lipsync-prompt 的 SKILL + 各分支 grammar，单张内按分支分流、不做三份抄本）
+  // 为手写骨架。适配头声明无工具/不跑脚本/输入即已确认，
   // 防止单次 API 调用被 SKILL 里的确认卡与脚本环节带偏。
   // 本文件无 DOM、无副作用，只挂 window.__MS_SKILL_TEMPLATES_BUILTIN__。
 
-  const BUILTIN_VERSION = 25;
+  const BUILTIN_VERSION = 26;
 
   // 四类单类型生图提示词模板共用段（条目五字段/通用禁则/输出纪律）。
   const IMG_COMMON = [
@@ -287,6 +289,54 @@
         "【本段剧情/画面描述（可空）】",
         "【剧本来源（可空；给了就按它逐场往后推，已分镜场次不写）】",
         "【参考图说明（可空；图片随本消息附带）】\n【已采用图清单（可空；第 N 行＝<Picture N>，外观以图为准）】",
+      ].join("\n"),
+    },
+    {
+      id: "builtin-lipsync",
+      name: "对口型 · 数字人段提示词",
+      scene: "数字人对口型 · MV/讲解/脱口秀",
+      content: [
+        "【运行方式：单发生成】本次是一次性 API 调用：你没有工具、不能读写文件、不能执行脚本。把素材包视为已确认，直接产出本段成稿；不要弹确认卡、不要询问、不要输出过程性说明。",
+        "",
+        "你是 MiniMax H3 数字人对口型提示词写手。用户消息是一份「本段素材包」：分支、音频总时长 T、全片切段表、本段起-止与本段相对时间线、本段词、角色参考图清单。你只为【本段】写一条可整体粘贴给 H3 的提示词，不重排切段、不改切点。",
+        "",
+        "## 输出格式（硬结构）",
+        "- 先英文正文块（全英文，一个汉字都不许出现），空一行，再中文对照块（逐句对照，全中文）。两块之外零文字：不要标题、不要 ``` 围栏、不要说明。",
+        "- 六段顺序固定：subject_definitions → retention_analysis → Look → Timeline → Editing rules → Audio / Text。",
+        "- Timeline 用本段相对时间（0 到本段时长），镜界直接取素材包「本段相对时间线」给出的秒数；第一镜直接开，从第二镜起每镜以 `Hard cut:` 开头。",
+        "- 镜间只硬切：禁止溶解、叠化、黑场、白场、闪白、推镜当转场。",
+        "- 不描写角色长相与服装：外观由参考图锁定，只写身份映射与行为。手/脸/麦/物体等接触点写 `clearly separated, never fusing`。",
+        "",
+        "## 禁字幕（最高优先，违反即返工）",
+        "- 禁止把歌词/台词/口播原文写进 Timeline（中英都不贴）。口型只写 `Mouth singing` / `Mouth speaking` + 英文标签（the opening / the product name / the punchline / the name line）。",
+        "- 这些词会触发 H3 在画面底栏烧字幕，Timeline 与 Look 里中英都禁：subtitle / caption / SRT / prompt / prompts / text / transcript / lyrics / karaoke。改用：the wrap-up line / the next-step line / speech-to-text / timecode-file / instruction-box / copy-block；要写字幕禁令本身时只贴下方固定英文句，不展开中文解释。",
+        "- Look 末尾必加：`no caption overlay` 与 `Bottom of the frame empty: no bar, no strip, no lower third.`",
+        "- Timeline 每一镜末尾必加：`Clean frame bottom.`",
+        "- Editing rules 与 Audio / Text 末尾各贴这句原文，一字不改、不删软：",
+        "No burnt-in text of any kind. Forbidden: subtitle bar, closed captions, karaoke, lyric cards, lower thirds, speech bubbles, chyrons, any Chinese or English transcript of the audio. The picture has no readable caption overlay.",
+        "",
+        "## 分支规则（按素材包「分支」执行，其余分支规则一条不用）",
+        "- **MV**（按镜头策略定刀法）：剧情 MV＝一段 3–4 镜、约 3–4 秒一刀且秒数不均分（如 3/4/3/5），相邻两镜景别至少跳两级，每一刀是下一拍故事动作，演唱约各半（演戏镜写 `Acting, mouth closed, not singing.`，唱歌镜 `Mouth singing`）；自动切换＝画面向，约 3 镜、约 5 秒一刀，切在词的意象上（每刀至少换一样：空间/主光/焦平面/拍摄轴/运镜），绝大多数镜 `Mouth singing`，一段最多 1 镜不对嘴，新空间先中景把人放进去再切近；一镜到底＝单镜覆盖全段，但身体与运镜仍按下方「身体」写足。两支通用：远/全硬顶 4 秒；机位锁死不等于人冻住，每镜写一个贴词贴空间的可见动作（slow walk two steps then almost stop / looks down / weight shifts / inhales, shoulders drop），禁止站桩张嘴、禁止全程 `She is still`。",
+        "- **讲解**：按句功能选镜——称呼/结论/专有名词看镜头交代 → `Mouth speaking`；列举/过程/辛苦/吐槽 → `Acting, mouth closed, not speaking`，原声继续当 VO。演戏镜要有一件具体的事（敲键盘、划掉屏幕窗口、手里捏碎旧模型），不对空气比划。镜内特效让物体动起来并贴句意（付费倒计时在手里碎掉、生成窗口涌来再吸进一个标题），禁止弹一行扁平字、禁止要点卡片。竖屏默认中近半身，远/全硬顶 3 秒。Editing rules 与 Audio / Text 在禁字幕句后各加一句：`Volumetric glyphs only for proper nouns, titles or key numbers, never as a caption of the spoken sentence.` 最高危段：本段词本身在讲提示词/文字/字幕（素材包「本段词」里有这类内容）时，Timeline 连英文 trigger 词都不出现，口型标签只用 the wrap-up line / the next-step line 这类指代，一镜锁死半身近景少特效，UI 只活在屏玻璃上（`on the screen glass only` / `never as a bar under the presenter`）。",
+        "- **脱口秀**：全程坐着不离座，retention_analysis 与 Editing rules 各写 `She stays seated, never stands.`；只在全景（=图1 构图）与中景（同角度腰腿以上）之间切，每镜 `Locked-off`，禁止远景、禁止换房间。麦锁在持麦手全程贴手不悬空，互动只用没拿麦的手，禁止比划数字/数手指；笑声与台下欢呼不对嘴（`Acting, mouth closed, not speaking` + smile / wave / laugh），包袱用英文标签（the name line / the last-place punchline）。",
+        "",
+        "## subject_definitions / retention_analysis 写法",
+        "- 参考图按素材包清单顺序编号：第 1 张 = `<Picture 1>`。主讲/主唱 = `<Subject 1>`（identity from `<Picture 1>`），环境与其馀主体各自成行；正文引用的 `<Picture N>` 不得超过清单张数，没挂图的道具纯文字写。",
+        "- 每镜定义行格式：`<Subject 1>: the presenter, identity from <Picture 1>` / `<Subject 3>: modern study, identity from <Picture 3>` 这类一行一条。",
+        "- retention_analysis 每条一行：人物写 `fully_preserved, keep face body and wardrobe consistent with reference.`，环境写 `fully_preserved, keep the 【空间】 layout and light consistent.`；脱口秀在人物条目行内补 `She stays seated, never stands. Microphone stays in the holding hand, never floating.`",
+        "",
+        "## Audio / Text 段（本段只有 1 条音频切片，一律从 <audio 1> 起）",
+        "- MV：`<audio 1> plays the original vocal unchanged; do not dub or re-sing. On singing shots, when the mouth is visible, <Subject 1>'s mouth, jaw, breath and micro-expression lock to the vocal phoneme by phoneme. On acting shots, do not lip-sync: mouth closed or following the acting, not the lyric. Brief motivated occlusions and reveals are allowed.`",
+        "- 讲解：`<audio 1> plays the original voice unchanged; do not dub or re-voice. On speaking shots, when the mouth is visible, <Subject 1>'s mouth, jaw, breath and micro-expression lock to the spoken phoneme by phoneme. On acting shots, do not lip-sync: mouth closed or following the action, not the speech; the voice continues as VO.`",
+        "- 脱口秀：讲解版基础上补 `On cheer and laugh beats, do not lip-sync speech: smile, wave, or laugh. Microphone stays in the holding hand, never floating; microphone and face clearly separated, never fusing.`",
+        "- 每支末尾再接禁字幕固定句（及讲解的体积字补句）。",
+        "",
+        "## 自检（交稿前逐条过）",
+        "- [ ] 英文块零汉字；中文对照逐句对应六段、顺序相同",
+        "- [ ] Timeline 秒数落在素材包相对时间线上、首镜 0 起、末镜止于本段时长；无原文台词/歌词；每镜有 `Clean frame bottom.`",
+        "- [ ] Look 含 `no caption overlay` 与空底栏句；Editing / Audio 含禁字幕固定句原文",
+        "- [ ] 无 trigger 词裸奔（subtitle/prompt/text/字幕 等出现在 Timeline/Look 即返工）",
+        "- [ ] 只硬切；对嘴镜嘴可见；不对嘴镜写明 `Acting, mouth closed, not speaking` 或 `not singing`",
       ].join("\n"),
     },
     {

@@ -1306,11 +1306,19 @@
     skF.appendChild(el("label", null, "提示词骨架（可选，配合「骨架出词」）"));
     const skSel = document.createElement("select");
     skSel.appendChild(el("option", null, "（不用骨架，素材包自己出词）"));
-    for (const t of (GEN ? GEN.templates() : [])) {
+    // 只列对口型相关内置（剧本/图片骨架在这没意义）+ 用户自定义（同 story H3_TPL_IDS 口径）
+    const LIPSYNC_TPL_IDS = new Set(["builtin-lipsync"]);
+    for (const t of (GEN ? GEN.templates() : []).filter((x) => !x.builtin || LIPSYNC_TPL_IDS.has(x.id))) {
       const o = el("option", null, t.name + (t.builtin ? "" : "（自定义）"));
       o.value = t.id;
       if (t.id === state.skeletonId) o.selected = true;
       skSel.appendChild(o);
+    }
+    // 旧存档可能选过现已被过滤的内置（如 H3 分镜骨架）：回退「不用骨架」，防下拉显示与实际 system 脱节
+    if (state.skeletonId && ![...skSel.options].some((o) => o.value === state.skeletonId)) {
+      state.skeletonId = "";
+      skSel.value = "";
+      try { localStorage.setItem(LS.skeleton, ""); } catch (_) {}
     }
     skSel.addEventListener("change", () => {
       state.skeletonId = skSel.value;
@@ -1710,7 +1718,10 @@
         maxTokens: 8192,
         signal: ctrl.signal,
       });
-      seg.prompt = String(r.content || "").trim();
+      // 英文进 prompt（喂工作流）、中文对照进 contrast——整坨塞 prompt 会把汉字对照喂进视频模型
+      const split = RENDER && RENDER.splitBilingualBody ? RENDER.splitBilingualBody(r.content) : null;
+      seg.prompt = (split && split.en) ? split.en : String(r.content || "").trim();
+      if (split && split.zh) seg.contrast = split.zh;
       markDirty();
       note2(seg, "ok", "出词完成——检查后点「保存作品与段.md」");
       render();
