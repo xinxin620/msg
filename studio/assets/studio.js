@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261209-1";
+  const VERSION = "20261212-1";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -43,29 +43,6 @@
       type: "frame",
       url: "../story/index.html?v=" + VERSION + "&host=story",
       state: "在线",
-    },
-    {
-      id: "imagelab",
-      label: "设定与出图",
-      tagline: "人物造型、场景、道具设定图",
-      kicker: "LOOK DEVELOPMENT",
-      icon: "icon-image",
-      type: "soon",
-      state: "规划中",
-      purpose:
-        "管理“可复用的视觉设定”：角色定妆照、三视图/四视图、场景板、道具板、生物设定。每个设定保留状态变体与版本，出图任务从这里取参考，避免每次重画。",
-      inputs: [
-        "剧情导演台的人物与场景描述",
-        "图片工坊里的姿势、服装、人像参考",
-        "已有的设定图与版本记录",
-      ],
-      outputs: [
-        "角色设定图（含多视图与状态变体）",
-        "场景/道具/生物设定板",
-        "可直接复制的生图提示词",
-      ],
-      relation:
-        "与图片工坊分工：工坊是“外部素材参考库”，这里是“你自己的设定资产”。两者互相引用，不重复存储。",
     },
     {
       id: "human",
