@@ -11,6 +11,11 @@
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
   const REGISTRY_KEY = "story:projects";
+  // 一级根目录授权（全局仅一次系统弹框）；root:<相对路径> 复合格式的 token 都从它下钻。
+  const ROOT_KEY = "bridge:root";
+  const ROOT_PREFIX = "root:";
+  const STORY_SUBDIR = "导演台"; // 根下导演台项目区（对账候选路径之一）
+  const MOTION_SUBDIR = "数字人";
   // 嵌入顶层工作台时目录授权必须走 shell 代理（顶层窗口）；story 与 motion 两个 iframe 共用这套协议。
   const HOST_PARAMS = ["story", "motion"];
 
@@ -125,13 +130,17 @@
   }
 
   // 重命名：注册表与 token 记录里的 name 都要改，缺一边都会下次读回旧名。
+  // root: token 没有独立记录（句柄在 ROOT_KEY），只改注册表。
   async function renameProject(token, name) {
     const clean = String(name || "").trim();
     if (!clean) throw new Error("项目名称不能为空");
-    const record = await idbGet(token);
-    if (!record) throw new Error("未找到项目授权记录");
-    record.name = clean;
-    await idbPut(token, record);
+    const isRoot = String(token || "").startsWith(ROOT_PREFIX);
+    const record = isRoot ? null : await idbGet(token);
+    if (!isRoot && !record) throw new Error("未找到项目授权记录");
+    if (record) {
+      record.name = clean;
+      await idbPut(token, record);
+    }
     const list = await listProjects();
     const found = list.find((item) => item.token === token);
     if (!found) throw new Error("项目不在项目列表里，请刷新后重试");
@@ -142,7 +151,11 @@
 
   // 复制项目卡：新 token + 同一 handle 的克隆记录。
   // 两张卡指向同一目录，但 token 各自独立，删一张不影响另一张。
+  // root: 卡＝根下固定文件夹，同路径本就一卡，复制无意义（阶段2 添加项目按名建/复用）。
   async function duplicateProject(token) {
+    if (String(token || "").startsWith(ROOT_PREFIX)) {
+      throw new Error("根目录项目以文件夹为准，一个文件夹一张卡，无需复制");
+    }
     const record = await idbGet(token);
     if (!record?.handle) throw new Error("未找到项目目录授权，无法复制");
     const list = await listProjects();
@@ -227,6 +240,121 @@
     return pickDirectoryDirect();
   }
 
+  /* ===== 一级根目录（root:<相对路径> token 的句柄源） ===== */
+  function requestRootFromShell() {
+    return new Promise((resolve, reject) => {
+      const requestId = "root-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+      const cleanup = () => {
+        window.removeEventListener("message", onMessage);
+        window.clearTimeout(timer);
+      };
+      const onMessage = (event) => {
+        if (event.origin !== window.location.origin) return;
+        const data = event.data;
+        if (!data || data.source !== "manshiguang-story-host") return;
+        if (data.type !== "root-directory-result" || data.requestId !== requestId) return;
+        cleanup();
+        if (data.ok) resolve({ token: ROOT_KEY, name: data.name });
+        else reject(new Error(data.error || "顶层窗口未完成根目录授权"));
+      };
+      const timer = window.setTimeout(() => {
+        cleanup();
+        reject(new Error("等待工作台授权根目录超时，请重试"));
+      }, 120000);
+      window.addEventListener("message", onMessage);
+      try {
+        window.parent.postMessage(
+          { source: "manshiguang-story-embed", type: "request-root-directory", requestId },
+          window.location.origin,
+        );
+      } catch (error) {
+        cleanup();
+        reject(new Error("无法请求工作台授权根目录：" + (error?.message || error)));
+      }
+    });
+  }
+
+  // 授权一级根：句柄写进 ROOT_KEY（同 store），不落 per-project token。
+  async function pickRootDirectory() {
+    if (isEmbedded()) return requestRootFromShell();
+    if (typeof window.showDirectoryPicker !== "function") {
+      throw new Error("当前浏览器不支持选择本地目录，请使用最新版 Chrome 或 Edge");
+    }
+    const handle = await window.showDirectoryPicker({ mode: "readwrite" });
+    const record = { token: ROOT_KEY, name: handle.name || "项目根目录", handle, createdAt: Date.now() };
+    await idbPut(ROOT_KEY, record);
+    return { token: ROOT_KEY, name: record.name };
+  }
+
+  async function getRootRecord() {
+    return idbGet(ROOT_KEY);
+  }
+
+  // 只查不弹（同 hasPermission 语义）：root: token 的可用性判据＝根句柄存在且 read 已授。
+  async function hasRoot() {
+    const record = await idbGet(ROOT_KEY);
+    const handle = record?.handle;
+    if (!handle) return false;
+    if (typeof handle.queryPermission !== "function") return true;
+    try {
+      return (await handle.queryPermission({ mode: "read" })) === "granted";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  const rootRelToken = (rel) => ROOT_PREFIX + String(rel || "").replace(/^\/+/, "");
+
+  // root: token 解析：取根句柄（readwrite，缺则弹权限——调用点都在用户手势链里）再下钻相对路径。
+  async function resolveRootTokenHandle(rel, mode) {
+    const record = await idbGet(ROOT_KEY);
+    if (!record?.handle) throw new Error("尚未授权根目录，请先在设置或导演台完成一次根目录授权");
+    const root = record.handle;
+    if (typeof root.queryPermission === "function") {
+      let state = await root.queryPermission({ mode });
+      if (state !== "granted" && typeof root.requestPermission === "function") {
+        state = await root.requestPermission({ mode });
+      }
+      if (state !== "granted") throw new Error("根目录授权已失效，请重新选择根目录");
+    }
+    const segments = splitRel(rel);
+    return segments.length ? await dirHandle(root, segments) : root;
+  }
+
+  // 旧项目卡对账（阶段1 只并轨导演台）：webdir 句柄与 根\导演台\<卡名> isSameEntry 命中，
+  // 且该文件夹确实含 剧集/（证明是真项目位置）→ token 换成 root:导演台/<名>（不搬文件、不弹框），
+  // 删旧 token 记录；对不上/缺 剧集/ 一律原样保留（双轨，绝不误挂）。数字人旧卡阶段2 再处理。
+  async function reconcileProjects() {
+    const rootRecord = await idbGet(ROOT_KEY);
+    if (!rootRecord?.handle) return { merged: [], kept: [] };
+    const root = rootRecord.handle;
+    const list = await listProjects();
+    const merged = [];
+    const kept = [];
+    let changed = false;
+    for (const item of list) {
+      if (!String(item.token || "").startsWith("webdir:")) continue;
+      const old = await idbGet(item.token);
+      if (!old?.handle || typeof old.handle.isSameEntry !== "function") { kept.push(item.name); continue; }
+      let hit = false;
+      try {
+        // getDirectoryHandle 只收单段名，逐级下钻
+        const target = await (await root.getDirectoryHandle(STORY_SUBDIR)).getDirectoryHandle(item.name);
+        try {
+          await target.getDirectoryHandle("剧集"); // 非真项目位置不并轨
+          if (await old.handle.isSameEntry(target)) hit = true;
+        } catch (_) { /* 无 剧集/ ＝不是导演台项目目录 */ }
+      } catch (_) { /* 根下无同名文件夹＝挂不上 */ }
+      if (!hit) { kept.push(item.name); continue; }
+      item.token = rootRelToken(`${STORY_SUBDIR}/${item.name}`);
+      changed = true;
+      merged.push(item.name);
+      await idbDelete(old.token);
+    }
+    if (changed) await saveProjects(list);
+    return { merged, kept };
+  }
+
   /* ===== 相对路径解析与遍历 ===== */
   // File System Access 的原生错误是英文 NotFoundError 之类，直接漏进界面没法看。
   // 统一翻成中文再往外抛（story 侧「不静默成功」，但必须是用户读得懂的失败）。
@@ -259,6 +387,9 @@
   }
 
   async function rootHandle(token, mode = "read") {
+    if (String(token || "").startsWith(ROOT_PREFIX)) {
+      return resolveRootTokenHandle(token.slice(ROOT_PREFIX.length), mode);
+    }
     const record = await idbGet(token);
     if (!record?.handle) {
       throw new Error("未找到项目目录授权，请重新添加项目");
@@ -461,6 +592,10 @@
 
   // 只查权限不弹窗（requestPermission 会弹系统框；选项目页自动扫描只扫已授权的）。
   async function hasPermission(token) {
+    // root: token＝根句柄在且已授即算可用；相对子目录不存在不在此报错（调用方 NotFoundError 兜）。
+    if (String(token || "").startsWith(ROOT_PREFIX)) {
+      return hasRoot();
+    }
     const record = await idbGet(token);
     const handle = record?.handle;
     if (!handle) return false;
@@ -492,5 +627,12 @@
     listDirDetail,
     hasPermission,
     removeTree,
+    // 一级根目录（root:<相对路径> token）
+    ROOT_KEY,
+    pickRootDirectory,
+    getRootRecord,
+    hasRoot,
+    rootRelToken,
+    reconcileProjects,
   };
 })();

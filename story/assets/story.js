@@ -582,10 +582,17 @@
     }
   }
 
-  /* token = "webdir:<uuid>:<encodeURIComponent(文件夹名)>"，第三段就是授权时抓到的磁盘目录名。
+  /* token 两种格式：
+     - "webdir:<uuid>:<encodeURIComponent(文件夹名)>"：第三段＝授权时抓到的磁盘目录名
+     - "root:<相对路径>"（阶段1 新增）：一级根下的相对路径，末段＝文件夹名
      卡片改名只动显示名，靠它永远能看出这张卡实际指向哪个文件夹。 */
   function dirNameOf(token) {
-    const parts = String(token || "").split(":");
+    const raw = String(token || "");
+    if (raw.startsWith("root:")) {
+      const segs = raw.slice(5).split("/").filter(Boolean);
+      return segs[segs.length - 1] || "";
+    }
+    const parts = raw.split(":");
     if (parts.length < 3) return "";
     try {
       return decodeURIComponent(parts.slice(2).join(":")) || "";
@@ -6612,6 +6619,13 @@
       body.replaceChildren(el("div", "wrap", '<div class="pc-empty"><strong>导演台脚本未加载</strong>请通过本地静态服务器（start.bat）打开本页。</div>'));
       return;
     }
+    // 一级根已授权时，先把旧 webdir 卡对账并入根下同名文件夹（不搬文件、不弹框）。
+    try {
+      if (await FS.hasRoot()) {
+        const { merged } = await FS.reconcileProjects();
+        if (merged.length) toast(`已并入根目录：${merged.join("、")}`);
+      }
+    } catch (_) { /* 对账失败不阻断启动，旧卡仍按原 token 可用 */ }
     await loadProjects();
     // 深链：?project=<token> 命中已注册项目则直接载入
     const wanted = new URLSearchParams(window.location.search).get("project");

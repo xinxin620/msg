@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261212-1";
+  const VERSION = "20261212-2";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -451,6 +451,37 @@
     } catch (_) { /* iframe 已卸载 */ }
   }
 
+  // 一级根目录授权（导演台/数字人共用）：句柄写 bridge:root（同 store），
+  // 绝不覆盖 bridge:default（画布资产目录）——与项目授权同守则。
+  async function handleStoryRootDirectoryRequest(requestId, source) {
+    let result;
+    try {
+      if (typeof window.showDirectoryPicker !== "function") {
+        throw new Error("当前浏览器不支持选择本地目录，请使用最新版 Chrome 或 Edge");
+      }
+      const handle = await window.showDirectoryPicker({ mode: "readwrite" });
+      const record = { token: "bridge:root", name: handle.name || "项目根目录", handle, createdAt: Date.now() };
+      const db = await openBridgeDb();
+      try {
+        await putRecords(db, [{ key: "bridge:root", value: record }]);
+      } finally {
+        db.close();
+      }
+      result = { ok: true, name: record.name };
+    } catch (error) {
+      const cancelled = error && (error.name === "AbortError" || error.name === "NotAllowedError");
+      result = cancelled
+        ? { ok: false, cancelled: true }
+        : { ok: false, error: error?.message || String(error) };
+    }
+    try {
+      source.postMessage(
+        { source: "manshiguang-story-host", type: "root-directory-result", requestId, ...result },
+        window.location.origin,
+      );
+    } catch (_) { /* iframe 已卸载 */ }
+  }
+
   async function requestDirectory() {
     try {
       dirChip.classList.remove("is-error");
@@ -518,6 +549,14 @@
       data.type === "request-directory"
     ) {
       handleStoryDirectoryRequest(data.requestId, event.source);
+      return;
+    }
+    // 一级根目录授权请求（导演台/数字人共用）：句柄写 bridge:root。
+    if (
+      data.source === "manshiguang-story-embed" &&
+      data.type === "request-root-directory"
+    ) {
+      handleStoryRootDirectoryRequest(data.requestId, event.source);
       return;
     }
     // 剧情导演台点顶栏文本 API 徽标：切到「设置」工作区并定位文本 API 分区。
