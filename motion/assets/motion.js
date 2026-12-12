@@ -32,8 +32,8 @@
     project: "manshiguang:motion:project",
   };
 
-  // 一级根本身的 token（空相对路径＝根句柄）；作品平铺在 根\数字人\ 下，listWorks 扫 MOTION_DIR。
-  const ROOT_TOKEN = "root:";
+  // 数字人一级根 token（空相对路径＝根句柄本身）；作品平铺在 根\数字人\ 下，listWorks 扫 MOTION_DIR。
+  const ROOT_TOKEN = "mroot:";
 
   // 工作台 chip 换了资产根目录：重读根状态并重刷作品列表（frame 只隐藏不销毁）。
   window.addEventListener("message", (event) => {
@@ -179,7 +179,7 @@
       toast("读项目列表失败：" + errText(e), true);
     }
     try {
-      state.hasRoot = await FS.hasRoot();
+      state.hasRoot = await FS.hasRoot("motion");
     } catch (_) { state.hasRoot = false; }
     try {
       const saved = localStorage.getItem(LS.project) || "";
@@ -193,11 +193,11 @@
   // story-fs 的 rootHandle 在真实操作时自己 requestPermission，点击即弹系统框，不必 motion 代劳。
 
   // token = "webdir:<uuid>:<encodeURIComponent(文件夹名)>"，第三段即授权时抓到的磁盘目录名；
-  // "root:<相对路径>"（一级根复合格式）取末段。
+  // "mroot:<相对路径>"（数字人一级根复合格式）取末段。
   function dirNameOf(token) {
     const raw = String(token || "");
-    if (raw.startsWith("root:")) {
-      const segs = raw.slice(5).split("/").filter(Boolean);
+    if (raw.startsWith("mroot:")) {
+      const segs = raw.slice(6).split("/").filter(Boolean);
       return segs[segs.length - 1] || "";
     }
     const parts = raw.split(":");
@@ -256,21 +256,17 @@
     if (state.hasRoot) {
       panel.appendChild(btn("btn-ghost btn-mini", "更换根目录", async () => {
         try {
-          const rec = await FS.pickRootDirectory();
-          toast("根目录已换成「" + (rec?.name || "") + "」");
+          const rec = await FS.pickRootDirectory("motion");
+          toast("数字人根目录已换成「" + (rec?.name || "") + "」");
           await loadProjects();
           await refreshWorks();
         } catch (e) { toast(errText(e), true); }
       }));
     } else {
-      panel.appendChild(btn("btn-ghost btn-mini", "添加目录", async () => {
+      panel.appendChild(btn("btn-ghost btn-mini", "授权根目录", async () => {
         try {
-          // 嵌入工作台时走顶层窗口代理授权（story-fs 内部分流），独立标签页直接弹系统选框
-          const rec = await FS.pickProjectDirectory();
-          // 同一物理目录会命中已有项目（addProject 判重返回旧记录），token 以返回值为准
-          const saved = await FS.addProject({ token: rec.token, name: rec.name, createdAt: Date.now(), lastOpened: Date.now() }) || rec;
-          state.token = saved.token;
-          try { localStorage.setItem(LS.project, state.token); } catch (_) {}
+          const rec = await FS.pickRootDirectory("motion");
+          toast("已授权数字人根目录「" + (rec?.name || "") + "」");
           await loadProjects();
           await refreshWorks();
         } catch (e) { toast(errText(e), true); }

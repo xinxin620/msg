@@ -88,22 +88,51 @@
   }
 
   async function scanMotion() {
-    return eachProject(async (fs, p) => {
-      const works = (await fs.listDir(p.token, "数字人")).dirs.map((d) => d.name);
-      const out = [];
+    // 数字人独立根（bridge:motion，token=mroot:）：作品平铺 根\数字人\<作品>\；
+    // 兼容旧模型：story 项目注册表里 数字人/ 子目录（webdir:/root: 卡）也扫。
+    const out = [];
+    const noAuth = [];
+    const errors = [];
+    const fs = FS();
+    try {
+      if (await fs.hasRoot("motion")) {
+        const token = fs.rootRelToken("", "motion");
+        const rec = await fs.getRootRecord("motion");
+        const works = (await fs.listDir(token, "数字人")).dirs.map((d) => d.name);
+        for (const w of works) {
+          for (const [sub, label] of [
+            ["videos", `${w} · 成片`],
+            ["audio", `${w} · 音频`],
+            ["drive", `${w} · 驱动`],
+          ]) {
+            try { out.push(...(await detailItems(fs, { token, name: rec?.name || "数字人根" }, `数字人/${w}/${sub}`, label))); }
+            catch (_) { /* 无此类目录 */ }
+          }
+        }
+      }
+    } catch (e) {
+      if (!(e && e.name === "NotFoundError")) errors.push(`数字人根：${(e && e.message) || e}`);
+    }
+    const legacy = await eachProject(async (fsp, p) => {
+      const works = (await fsp.listDir(p.token, "数字人")).dirs.map((d) => d.name);
+      const items = [];
       for (const w of works) {
         for (const [sub, label] of [
           ["videos", `${w} · 成片`],
           ["audio", `${w} · 音频`],
           ["drive", `${w} · 驱动`],
         ]) {
-          try { out.push(...(await detailItems(fs, p, `数字人/${w}/${sub}`, label))); }
+          try { items.push(...(await detailItems(fsp, p, `数字人/${w}/${sub}`, label))); }
           catch (_) { /* 无此类目录 */ }
         }
       }
-      try { out.push(...(await uploadItems(fs, p))); } catch (_) { /* 无上传目录 */ }
-      return out;
+      return items;
     });
+    return {
+      items: out.concat(legacy.items),
+      noAuth: legacy.noAuth,
+      errors: errors.concat(legacy.errors),
+    };
   }
 
   // 列已授权项目（供上传目标下拉）：hasPermission 只 query 不弹窗。

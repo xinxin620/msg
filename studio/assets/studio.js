@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261212-4";
+  const VERSION = "20261212-5";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -351,11 +351,11 @@
       rootHandleCache = record?.handle || null;
       if (record?.handle) {
         dirChip.classList.add("is-ready");
-        dirLabel.textContent = "资产根目录已授权";
-        dirHint.textContent = record.name ? "当前：" + record.name : "导演台与数字人共用";
+        dirLabel.textContent = "导演台根目录已授权";
+        dirHint.textContent = record.name ? "当前：" + record.name : "项目落其下「导演台/」";
       } else {
-        dirLabel.textContent = "授权资产根目录";
-        dirHint.textContent = "点击选择项目根目录（导演台/数字人在其下建文件夹）";
+        dirLabel.textContent = "授权导演台根目录";
+        dirHint.textContent = "点击选择项目根目录（项目在其下「导演台/」建文件夹）";
       }
     } catch (error) {
       dirChip.classList.add("is-error");
@@ -459,19 +459,20 @@
     } catch (_) { /* iframe 已卸载 */ }
   }
 
-  // 一级根目录授权（导演台/数字人共用）：句柄写 bridge:root（同 store），
-  // 绝不覆盖 bridge:default（画布资产目录）——与项目授权同守则。
-  async function handleStoryRootDirectoryRequest(requestId, source) {
+  // 一级根目录授权：导演台（bridge:root）/数字人（bridge:motion）各自一条，互不影响，
+  // 都绝不覆盖 bridge:default（画布资产目录）——与项目授权同守则。
+  async function handleStoryRootDirectoryRequest(requestId, source, domain) {
+    const key = domain === "motion" ? "bridge:motion" : "bridge:root";
     let result;
     try {
       if (typeof window.showDirectoryPicker !== "function") {
         throw new Error("当前浏览器不支持选择本地目录，请使用最新版 Chrome 或 Edge");
       }
       const handle = await window.showDirectoryPicker({ mode: "readwrite" });
-      const record = { token: "bridge:root", name: handle.name || "项目根目录", handle, createdAt: Date.now() };
+      const record = { token: key, name: handle.name || "根目录", handle, createdAt: Date.now() };
       const db = await openBridgeDb();
       try {
-        await putRecords(db, [{ key: "bridge:root", value: record }]);
+        await putRecords(db, [{ key, value: record }]);
       } finally {
         db.close();
       }
@@ -494,12 +495,12 @@
     try {
       dirChip.classList.remove("is-error");
       dirLabel.textContent = "等待选择目录…";
-      dirHint.textContent = "在系统窗口中选择资产根目录";
+      dirHint.textContent = "在系统窗口中选择导演台根目录";
       const record = await authorizeRootFromShell();
       dirChip.classList.add("is-ready");
-      dirLabel.textContent = "资产根目录已授权";
+      dirLabel.textContent = "导演台根目录已授权";
       dirHint.textContent = "当前：" + (record.name || "已授权目录");
-      // 根变了＝导演台/数字人的项目路径全变，通知 frame 重读注册表/重扫。
+      // 根变了＝导演台项目路径变，通知 frame 重读注册表/重扫。
       notifyDirectoryChanged();
     } catch (error) {
       if (error && (error.name === "AbortError" || error.name === "NotAllowedError")) {
@@ -559,12 +560,12 @@
       handleStoryDirectoryRequest(data.requestId, event.source);
       return;
     }
-    // 一级根目录授权请求（导演台/数字人共用）：句柄写 bridge:root。
+    // 一级根目录授权请求（导演台 bridge:root / 数字人 bridge:motion，按 domain 分流）。
     if (
       data.source === "manshiguang-story-embed" &&
       data.type === "request-root-directory"
     ) {
-      handleStoryRootDirectoryRequest(data.requestId, event.source);
+      handleStoryRootDirectoryRequest(data.requestId, event.source, data.domain);
       return;
     }
     // 剧情导演台点顶栏文本 API 徽标：切到「设置」工作区并定位文本 API 分区。

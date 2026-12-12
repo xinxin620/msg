@@ -839,7 +839,7 @@
       return { token, name };
     } catch (error) {
       // 缓存假阳性（根句柄在别处失效）：清缓存，引导下次点击走授权
-      if (/尚未授权根目录|根目录授权已失效/.test(error?.message || "")) {
+      if (/尚未授权.*根目录|根目录授权已失效/.test(error?.message || "")) {
         state.hasRoot = false;
         toast("根目录授权已失效，请再点一次「添加项目」重新授权", true);
       } else {
