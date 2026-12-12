@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>任务与成片 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261207-2" sizes="any" />
-    <link rel="stylesheet" href="assets/tasks.css?v=20261212-1" />
+    <link rel="stylesheet" href="assets/tasks.css?v=20261212-2" />
     <script>
       (() => {
-        const currentVersion = "20261212-1";
+        const currentVersion = "20261212-2";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -51,12 +51,14 @@
       <symbol id="s-icon-caret" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></symbol>
       <symbol id="s-icon-warn" viewBox="0 0 24 24"><path d="M12 9v5M12 17h.01M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></symbol>
       <symbol id="s-icon-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></symbol>
+      <symbol id="s-icon-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m4 18 5-5 4 4 3-3 4 4" /></symbol>
+      <symbol id="s-icon-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5Z" /></symbol>
     </svg>
 
     <!-- 复用剧情导演台的纯逻辑层：文件层 fs + 解析层 render（均无 DOM 副作用，可独立加载） -->
     <script src="../story/assets/story-fs.js?v=20261209-1"></script>
     <script src="../story/assets/story-render.js?v=20261208-1"></script>
-    <script src="assets/tasks-data.js?v=20261212-1"></script>
-    <script src="assets/tasks.js?v=20261212-1" defer></script>
+    <script src="assets/tasks-data.js?v=20261212-2"></script>
+    <script src="assets/tasks.js?v=20261212-2" defer></script>
   </body>
 </html>

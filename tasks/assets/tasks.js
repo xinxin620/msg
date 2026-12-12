@@ -99,15 +99,27 @@
     const row = el("div", "ep-row");
     row.appendChild(el("span", "ep-name", ep.name));
     DATA.judgeEpisode(ep).columns.forEach((c) => {
-      const node = colNode(c, false);
-      if ((c.key === "assets" || c.key === "video") && ep[c.key === "assets" ? "assetTotal" : "videoTotal"] > 0) {
-        node.classList.add("clickable");
-        node.title = c.key === "assets" ? "查看资产图" : "查看成片";
-        node.addEventListener("click", (e) => { e.stopPropagation(); openArtifacts(proj, ep, c.key); });
-      }
-      row.appendChild(node);
+      const hasArtifacts = (c.key === "assets" || c.key === "video") && ep[c.key === "assets" ? "assetTotal" : "videoTotal"] > 0;
+      row.appendChild(hasArtifacts ? artifactEntry(proj, ep, c) : colNode(c, false));
     });
     return row;
+  }
+
+  // 产物入口卡：一眼可见「可点」——常驻边框 + 图标 + 计数 + 「查看」引导，hover 抬升。
+  function artifactEntry(proj, ep, c) {
+    const isVideo = c.key === "video";
+    const btn = el("button", "art-entry");
+    btn.type = "button";
+    btn.setAttribute("aria-label", (isVideo ? "查看成片 " : "查看资产图 ") + c.done + "/" + c.total);
+    if (c.done >= c.total) btn.classList.add("is-full");
+    btn.appendChild(icon(isVideo ? "s-icon-play" : "s-icon-image", "art-entry-ic" + (isVideo ? " is-fill" : "")));
+    const txt = el("span", "art-entry-txt");
+    txt.appendChild(el("span", "art-entry-count", c.done + "/" + c.total));
+    txt.appendChild(el("span", "art-entry-label", isVideo ? "看成片" : "看资产图"));
+    btn.appendChild(txt);
+    btn.appendChild(icon("s-icon-caret", "art-entry-go"));
+    btn.addEventListener("click", (e) => { e.stopPropagation(); openArtifacts(proj, ep, c.key); });
+    return btn;
   }
 
   // ---- 产物弹层（资产图墙 / 成片列表，点开才读 blob） ----

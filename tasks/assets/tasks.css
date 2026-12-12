@@ -118,10 +118,25 @@ body {
 .col-num { font-size: 12px; color: var(--text-soft); }
 .col-num .warn { color: var(--gold); }
 
-/* 可点列（资产图/成片） */
-.col.clickable { cursor: pointer; border-radius: var(--radius-sm); padding: 4px 6px; margin: -4px -6px; transition: background 0.16s ease; }
-.col.clickable:hover { background: var(--bg-soft); }
-.col.clickable:hover .col-num { color: var(--secondary); }
+/* 产物入口卡（资产图/成片列）：明显可点 */
+.art-entry {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  text-align: left; cursor: pointer; font-family: inherit;
+  padding: 8px 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border); background: var(--surface-raised);
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+.art-entry:hover { border-color: var(--secondary); background: var(--surface); transform: translateY(-1px); box-shadow: 0 3px 12px rgba(33, 113, 204, 0.14); }
+.art-entry:active { transform: translateY(0); }
+.art-entry:focus-visible { outline: 2px solid var(--secondary); outline-offset: 2px; }
+.art-entry-ic { width: 20px; height: 20px; flex-shrink: 0; color: var(--secondary); }
+.art-entry-ic.is-fill { fill: currentColor; stroke: none; }
+.art-entry-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.art-entry-count { font-size: 14px; font-weight: 700; color: var(--text); line-height: 1.2; }
+.art-entry.is-full .art-entry-count { color: var(--success); }
+.art-entry-label { font-size: 11px; color: var(--muted); }
+.art-entry-go { width: 16px; height: 16px; flex-shrink: 0; color: var(--muted-deep); transition: transform 0.16s ease, color 0.16s ease; }
+.art-entry:hover .art-entry-go { color: var(--secondary); transform: translateX(2px); }
 
 /* 产物弹层 */
 .art-overlay { position: fixed; inset: 0; z-index: 900; background: rgba(26, 26, 26, 0.45); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 24px; }
