@@ -14,11 +14,11 @@
     <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png?v=20261114-7" />
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261114-7" />
     <link rel="manifest" href="assets/site.webmanifest?v=20261114-7" />
-    <link rel="stylesheet" href="assets/styles.css?v=20261212-2" />
+    <link rel="stylesheet" href="assets/styles.css?v=20261212-3" />
     <!-- 素材管理 FSA 源：story-fs 与 story/tasks/motion 页同 URL 同版本（命中同一缓存）；只读扫描层见 media-fsa 头注释 -->
     <script src="story/assets/story-fs.js?v=20261209-1" defer></script>
-    <script src="assets/media-fsa.js?v=20261212-2" defer></script>
-    <script src="assets/app.js?v=20261212-2" defer></script>
+    <script src="assets/media-fsa.js?v=20261212-3" defer></script>
+    <script src="assets/app.js?v=20261212-3" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -459,6 +459,13 @@
           </div>
 
           <div class="filter-bar media-sources" role="group" aria-label="素材来源" id="mediaSources"></div>
+
+          <div class="media-select-bar" id="mediaSelectBar" hidden>
+            <span id="mediaSelectCount">已选 0 项</span>
+            <button class="text-button" type="button" id="mediaSelectAll">全选当前</button>
+            <button class="text-button" type="button" id="mediaSelectNone">取消选择</button>
+            <button class="text-button media-danger" type="button" id="mediaDeleteSel">删除选中</button>
+          </div>
 
           <div class="media-upload-bar" id="mediaUploadBar" hidden>
             <span id="mediaUploadText">上传中…</span>

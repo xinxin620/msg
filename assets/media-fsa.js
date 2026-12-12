@@ -99,8 +99,9 @@
 
   // blob URL 集中缓存（key=token|path）：缩略图与放大共用，dispose 统一 revoke。
   const urlCache = new Map();
+  const urlKey = (item) => `${item.token}|${item.path}`;
   async function srcFor(item) {
-    const key = `${item.token}|${item.path}`;
+    const key = urlKey(item);
     if (urlCache.has(key)) return urlCache.get(key);
     try {
       const file = await FS().readBlob(item.token, item.path);
@@ -112,10 +113,30 @@
     }
   }
 
+  function dropUrl(item) {
+    const key = urlKey(item);
+    const url = urlCache.get(key);
+    if (url) URL.revokeObjectURL(url);
+    urlCache.delete(key);
+  }
+
+  // 删除＝先进项目根 .trash/（保相对路径 + 时间戳前缀防重名），再删原件；可手动找回。
+  // 大视频复制耗时——调用方负责进度与确认。
+  async function trashMove(item) {
+    const fs = FS();
+    const file = await fs.readBlob(item.token, item.path);
+    const name = item.path.split("/").pop();
+    const dest = `.trash/${item.path.replace(/[^/]+$/, `${Math.floor((file.lastModified || Date.now()) / 1000)}-${name}`)}`;
+    await fs.writeBinary(item.token, dest, file, file.type);
+    await fs.removeFile(item.token, item.path);
+    dropUrl(item);
+    return dest;
+  }
+
   function dispose() {
     urlCache.forEach((u) => URL.revokeObjectURL(u));
     urlCache.clear();
   }
 
-  window.__MS_MEDIA_FSA__ = { scanStory, scanMotion, srcFor, dispose, kindOf };
+  window.__MS_MEDIA_FSA__ = { scanStory, scanMotion, srcFor, dropUrl, dispose, trashMove, kindOf };
 })();

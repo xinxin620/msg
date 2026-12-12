@@ -61,6 +61,7 @@ const state = {
   mediaLoading: false,
   mediaActive: null,
   mediaShown: [], // 当前源+类型过滤后的渲染数组（卡片按位置索引取 item）
+  mediaSelected: new Set(), // 勾选删除的 item 引用集
   mediaSource: "canvas", // canvas=服务器根枚举；story/motion=项目授权目录 FSA 只读
   mediaFsa: {
     story: { items: [], loaded: false, loading: false, noAuth: [], errors: [] },
@@ -953,6 +954,7 @@ async function switchMediaSource(source) {
   if (source === state.mediaSource) return;
   state.mediaSource = source;
   state.mediaKind = "全部";
+  clearMediaSelection();
   renderMediaSources();
   if (source !== "canvas") {
     const slot = state.mediaFsa[source];
@@ -1025,8 +1027,12 @@ function renderMediaGrid() {
             : `<span class="media-thumb-icon">${placeholder}</span>`
         : `<span class="media-thumb-icon">${placeholder}</span>`; // FSA 缩略图渲染后异步换真图
       const groupLine = item.group ? `<p class="media-card-group" title="${escapeHtml(item.path)}">${escapeHtml(item.group)}</p>` : "";
+      const checked = state.mediaSelected.has(item);
       return `
-        <article class="media-card" data-media-pos="${pos}" tabindex="0">
+        <article class="media-card ${checked ? "is-selected" : ""}" data-media-pos="${pos}" tabindex="0">
+          <label class="media-check" title="选择">
+            <input type="checkbox" data-media-check="${pos}" ${checked ? "checked" : ""} />
+          </label>
           <div class="media-thumb">${preview}<span class="media-kind">${MEDIA_KIND_LABELS[item.kind] || item.kind}</span></div>
           <div class="media-card-info">
             ${groupLine}
@@ -1038,7 +1044,65 @@ function renderMediaGrid() {
     })
     .join("");
 
+  renderMediaSelectBar();
   if (!isCanvas) fillFsaThumbs(grid, items);
+}
+
+// 选择态：Set 存 item 引用（跨源切换清空；删除后重渲染自然收敛）。
+function renderMediaSelectBar() {
+  const bar = $("#mediaSelectBar");
+  if (!bar) return;
+  const count = state.mediaSelected.size;
+  bar.hidden = !count;
+  const label = $("#mediaSelectCount");
+  if (label) label.textContent = `已选 ${count} 项`;
+}
+
+function clearMediaSelection() {
+  state.mediaSelected.clear();
+  renderMediaSelectBar();
+}
+
+async function deleteSelectedMedia() {
+  const items = [...state.mediaSelected];
+  if (!items.length) return;
+  const isCanvas = state.mediaSource === "canvas";
+  const names = items.slice(0, 5).map((i) => i.name).join("、");
+  const more = items.length > 5 ? ` 等 ${items.length} 项` : "";
+  const tip = isCanvas
+    ? `将 ${items.length} 个文件移入回收目录（可恢复）：${names}${more}`
+    : `将 ${items.length} 个文件移入项目 .trash/ 目录（保原路径，可手动找回；大视频较慢）：${names}${more}`;
+  if (!window.confirm(tip)) return;
+
+  const fsa = MEDIA_FSA();
+  let ok = 0;
+  const failed = [];
+  for (const item of items) {
+    try {
+      if (isCanvas) {
+        const response = await fetch("/__media_index/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "move", root: item.root, path: item.path }),
+        });
+        const data = await response.json();
+        if (!data.ok) throw new Error(data.error || "移入回收失败");
+        state.mediaItems = state.mediaItems.filter((e) => !(e.root === item.root && e.path === item.path));
+      } else {
+        await fsa.trashMove(item);
+        const slot = state.mediaFsa[state.mediaSource];
+        slot.items = slot.items.filter((e) => e !== item);
+      }
+      state.mediaSelected.delete(item);
+      ok += 1;
+    } catch (error) {
+      failed.push(`${item.name}（${(error && error.message) || error}）`);
+    }
+  }
+  renderMediaFilter();
+  renderMediaGrid();
+  if (ok) showToast(`已移入回收 ${ok} 项${failed.length ? `，${failed.length} 项失败` : ""}`);
+  if (failed.length) console.warn("素材删除失败：", failed);
 }
 
 // FSA 缩略图：blob URL 由 media-fsa 缓存（懒句柄不占内存），逐卡异步填，失败留图标。
@@ -1202,6 +1266,7 @@ async function trashActiveMedia() {
     const data = await response.json();
     if (!data.ok) throw new Error(data.error || "移入回收失败");
     state.mediaItems = state.mediaItems.filter((entry) => !(entry.root === item.root && entry.path === item.path));
+    state.mediaSelected.delete(item);
     closeMediaLightbox();
     renderMediaFilter();
     renderMediaGrid();
@@ -1726,11 +1791,34 @@ function setupEvents() {
   });
 
   $("#mediaGrid")?.addEventListener("click", (event) => {
+    if (event.target.closest(".media-check")) return; // 勾选框自己处理，不开预览
     const card = event.target.closest("[data-media-pos]");
     if (!card) return;
     const item = (state.mediaShown || [])[Number(card.dataset.mediaPos)];
     if (item) openMediaLightbox(item);
   });
+
+  // 勾选委托在 change（checkbox 语义），同步卡片选中态与操作栏
+  $("#mediaGrid")?.addEventListener("change", (event) => {
+    const box = event.target.closest("[data-media-check]");
+    if (!box) return;
+    const item = (state.mediaShown || [])[Number(box.dataset.mediaCheck)];
+    if (!item) return;
+    if (box.checked) state.mediaSelected.add(item);
+    else state.mediaSelected.delete(item);
+    box.closest(".media-card")?.classList.toggle("is-selected", box.checked);
+    renderMediaSelectBar();
+  });
+
+  $("#mediaSelectAll")?.addEventListener("click", () => {
+    (state.mediaShown || []).forEach((item) => state.mediaSelected.add(item));
+    renderMediaGrid();
+  });
+  $("#mediaSelectNone")?.addEventListener("click", () => {
+    clearMediaSelection();
+    renderMediaGrid();
+  });
+  $("#mediaDeleteSel")?.addEventListener("click", deleteSelectedMedia);
 
   $("#mediaOpenFolder")?.addEventListener("click", openActiveMediaFolder);
   $("#mediaTrash")?.addEventListener("click", trashActiveMedia);
