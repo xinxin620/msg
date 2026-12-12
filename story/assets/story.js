@@ -288,6 +288,7 @@
     token: "",
     projectName: "",
     projects: [],
+    hasRoot: false, // 一级根是否已授权（boot 缓存，addProject 同步读）
     episodes: [], // [{ name, files:Set }]
     activeEp: "",
     phase: "script",
@@ -797,23 +798,53 @@
     }
   }
 
+  // 非法文件夹名字符（Windows）＋路径分隔，挡在入口免得建目录时才报错。
+  function safeProjectName(raw) {
+    const name = String(raw || "").trim().replace(/[\\/:*?"<>|]/g, "").replace(/^\.+/, "");
+    return name.slice(0, 60);
+  }
+
   async function addProject() {
-    let picked;
-    try {
-      picked = await FS.pickProjectDirectory();
-    } catch (error) {
-      const cancelled = error && (error.name === "AbortError" || error.name === "NotAllowedError");
-      if (!cancelled) toast("选择目录失败：" + (error?.message || error), true);
+    // 未授权根：本次点击直接引导授权（picker 必须是 handler 里首个 await——
+    // 前置 confirm/prompt 会消耗用户手势激活，之后弹框会被浏览器拒绝）。
+    if (!state.hasRoot) {
+      try {
+        const rec = await FS.pickRootDirectory();
+        state.hasRoot = true;
+        toast("已授权根目录「" + (rec?.name || "") + "」，再点一次「添加项目」即可免弹框新建");
+      } catch (error) {
+        const cancelled = error && (error.name === "AbortError" || error.name === "NotAllowedError");
+        if (!cancelled) toast("授权根目录失败：" + (error?.message || error), true);
+      }
       return null;
     }
-    if (!picked?.token) return null;
+    const input = window.prompt("新项目名（将在 根目录\\导演台\\ 下建同名文件夹）：", "");
+    if (input == null) return null;
+    const name = safeProjectName(input);
+    if (!name) { toast("项目名不能为空或只含非法字符", true); return null; }
+    const rel = `${FS.STORY_SUBDIR}/${name}`;
     try {
-      await FS.addProject({ token: picked.token, name: picked.name, createdAt: Date.now(), lastOpened: Date.now() });
+      // 已有同名卡 → 复用（对齐旧「重复添加同一目录不产生第二张卡」）
+      const existing = (await FS.listProjects()).find((p) => p.token === FS.rootRelToken(rel));
+      if (existing) {
+        await FS.touchProject(existing.token);
+        await loadProjects();
+        toast("项目「" + name + "」已存在，已定位");
+        return existing;
+      }
+      const token = await FS.ensureRootSubdir(rel); // 根下建文件夹，不弹系统框
+      await FS.addProject({ token, name, createdAt: Date.now(), lastOpened: Date.now() });
       await loadProjects();
-      toast("已添加项目「" + (picked.name || "") + "」");
-      return picked;
+      toast("已添加项目「" + name + "」");
+      return { token, name };
     } catch (error) {
-      toast("写入项目列表失败：" + (error?.message || error), true);
+      // 缓存假阳性（根句柄在别处失效）：清缓存，引导下次点击走授权
+      if (/尚未授权根目录|根目录授权已失效/.test(error?.message || "")) {
+        state.hasRoot = false;
+        toast("根目录授权已失效，请再点一次「添加项目」重新授权", true);
+      } else {
+        toast("新建项目失败：" + (error?.message || error), true);
+      }
       return null;
     }
   }
@@ -6620,12 +6651,14 @@
       return;
     }
     // 一级根已授权时，先把旧 webdir 卡对账并入根下同名文件夹（不搬文件、不弹框）。
+    // hasRoot 结果缓存进 state：addProject 要同步读它决定走免弹框路径（picker 前不能有 await）。
     try {
-      if (await FS.hasRoot()) {
+      state.hasRoot = await FS.hasRoot();
+      if (state.hasRoot) {
         const { merged } = await FS.reconcileProjects();
         if (merged.length) toast(`已并入根目录：${merged.join("、")}`);
       }
-    } catch (_) { /* 对账失败不阻断启动，旧卡仍按原 token 可用 */ }
+    } catch (_) { /* 对账失败不阻断启动，旧卡仍按原 token 可用 */ state.hasRoot = false; }
     await loadProjects();
     // 深链：?project=<token> 命中已注册项目则直接载入
     const wanted = new URLSearchParams(window.location.search).get("project");

@@ -305,6 +305,35 @@
 
   const rootRelToken = (rel) => ROOT_PREFIX + String(rel || "").replace(/^\/+/, "");
 
+  // 在根下建（或复用）一个相对路径文件夹，返回其 root: token——添加项目/新建作品免系统弹框的关键：
+  // 根句柄已授权，建目录走 ensureSubdirs（getDirectoryHandle create:true），不再弹 showDirectoryPicker。
+  async function ensureRootSubdir(rel) {
+    const record = await idbGet(ROOT_KEY);
+    if (!record?.handle) throw new Error("尚未授权根目录，请先完成一次根目录授权");
+    const root = record.handle;
+    if (typeof root.queryPermission === "function") {
+      let state = await root.queryPermission({ mode: "readwrite" });
+      if (state !== "granted" && typeof root.requestPermission === "function") {
+        state = await root.requestPermission({ mode: "readwrite" });
+      }
+      if (state !== "granted") throw new Error("根目录授权已失效，请重新选择根目录");
+    }
+    const segments = splitRel(rel);
+    if (!segments.length) throw new Error("子目录路径为空");
+    await ensureSubdirs(root, segments);
+    return rootRelToken(rel);
+  }
+
+  // 根下某相对路径是否已存在（添加项目查重用；NotFound=false，其它错误也当不存在交上层重试）。
+  async function rootSubdirExists(rel) {
+    try {
+      await resolveRootTokenHandle(rel, "read");
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // root: token 解析：取根句柄（readwrite，缺则弹权限——调用点都在用户手势链里）再下钻相对路径。
   async function resolveRootTokenHandle(rel, mode) {
     const record = await idbGet(ROOT_KEY);
@@ -629,10 +658,14 @@
     removeTree,
     // 一级根目录（root:<相对路径> token）
     ROOT_KEY,
+    STORY_SUBDIR,
+    MOTION_SUBDIR,
     pickRootDirectory,
     getRootRecord,
     hasRoot,
     rootRelToken,
+    ensureRootSubdir,
+    rootSubdirExists,
     reconcileProjects,
   };
 })();

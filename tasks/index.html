@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="assets/tasks.css?v=20261212-5" />
     <script>
       (() => {
-        const currentVersion = "20261212-6";
+        const currentVersion = "20261212-7";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -59,7 +59,7 @@
     </svg>
 
     <!-- 复用剧情导演台的纯逻辑层：文件层 fs + 解析层 render（均无 DOM 副作用，可独立加载） -->
-    <script src="../story/assets/story-fs.js?v=20261212-1"></script>
+    <script src="../story/assets/story-fs.js?v=20261212-2"></script>
     <script src="../story/assets/story-render.js?v=20261208-1"></script>
     <script src="assets/tasks-data.js?v=20261212-4"></script>
     <!-- 跨模块任务登记层（motion 页写入同一 localStorage 键）：队列视图的唯一数据源 -->
