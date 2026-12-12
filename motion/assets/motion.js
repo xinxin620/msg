@@ -175,6 +175,17 @@
   // 只查不弹（hasPermission 语义）；重授权走 renderWorks 的按钮——
   // story-fs 的 rootHandle 在真实操作时自己 requestPermission，点击即弹系统框，不必 motion 代劳。
 
+  // token = "webdir:<uuid>:<encodeURIComponent(文件夹名)>"，第三段即授权时抓到的磁盘目录名。
+  function dirNameOf(token) {
+    const parts = String(token || "").split(":");
+    if (parts.length < 3) return "";
+    try {
+      return decodeURIComponent(parts.slice(2).join(":")) || "";
+    } catch (_) {
+      return parts.slice(2).join(":");
+    }
+  }
+
   function renderProjectBar() {
     const wrap = el("div");
     wrap.appendChild(sec(null, "项目目录", "作品落在项目根的「数字人/」下，与剧情导演台同目录互不干扰"));
@@ -201,6 +212,11 @@
     });
     panel.appendChild(el("span", null, "项目："));
     panel.appendChild(sel);
+    // 存储位置回显：卡片名可改，文件夹名才是磁盘真相（浏览器读不到绝对路径）
+    const cur = state.projects.find((p) => p.token === state.token);
+    const dir = cur && dirNameOf(cur.token);
+    panel.appendChild(el("span", "hint",
+      cur ? `存储于文件夹「${dir || "未知"}」，作品落其「数字人/」下` : "先选或添加项目目录"));
     panel.appendChild(btn("btn-ghost btn-mini", "添加目录", async () => {
       try {
         // 嵌入工作台时走顶层窗口代理授权（story-fs 内部分流），独立标签页直接弹系统选框
