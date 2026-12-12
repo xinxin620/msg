@@ -26,7 +26,7 @@ python server.py 4173
 
 ## 资产参考库
 
-读本机 `D:\data\workData\codex\Projects\ai-pose-gallery-zh-main`（`MSG_GALLERY_DIR` 可覆盖），不把图片/索引复制进本仓库。默认开启安全模式（隐藏「全身单人・性感系」「双人缠绵」「内衣・睡衣」「性感穿搭」与 `敏感:true`），关闭需 18+ 确认；安全模式显示 4,769 条，全显 6,162 条。本地图片走 `server.py` 的 `/__gallery_asset/`（白名单 `data`/`thumbs`/`img` + 图片扩展名，拒绝路径穿越）；部分图为远程源站 URL，可用性取决于对方站点。数据与图片版权归原作者，仅限个人学习与合法创作，禁止倒卖侵权。
+读本机 `D:\data\workData\agents\Projects\ai-pose-gallery-zh-main`（`MSG_GALLERY_DIR` 可覆盖），不把图片/索引复制进本仓库。默认开启安全模式（隐藏「全身单人・性感系」「双人缠绵」「内衣・睡衣」「性感穿搭」与 `敏感:true`），关闭需 18+ 确认；安全模式显示 4,769 条，全显 6,162 条。本地图片走 `server.py` 的 `/__gallery_asset/`（白名单 `data`/`thumbs`/`img` + 图片扩展名，拒绝路径穿越）；部分图为远程源站 URL，可用性取决于对方站点。数据与图片版权归原作者，仅限个人学习与合法创作，禁止倒卖侵权。
 
 ## AI 创作工作台
 

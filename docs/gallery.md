@@ -9,7 +9,7 @@
 - `gallery/assets/gallery.js`：`DATA_FILES` 列三库索引（服装合并 4 来源）；`state` 存当前库/搜索/筛选/安全模式/分页/姿势显示模式/详情；`loadLibrary()`/`loadLibraryFiles()` 读 `local-assets/data/*.json`（单文件失败保留其余并报错，嵌入模式只载当前 tab、`loadingLibraries` 防并发）；`HOST`/`SIZE_STORAGE_KEY` 按宿主选尺寸键；`renderFilters()`/`renderGrid()`/`updateDialog()` 渲染；`assetPath()`/`poseDepthPath()` 映射到只读代理，页面代码不写本地绝对路径。
 
 ## 数据
-- 外部只读目录 `D:\data\workData\codex\Projects\ai-pose-gallery-zh-main`（`MSG_GALLERY_DIR` 可覆盖），原始来源 `https://ai-pose-gallery.anhao.app/`。
+- 外部只读目录 `D:\data\workData\agents\Projects\ai-pose-gallery-zh-main`（`MSG_GALLERY_DIR` 可覆盖），原始来源 `https://ai-pose-gallery.anhao.app/`。
 - 资产已复制到 `gallery/local-assets/`（~1.1GB，**必须留 `.gitignore` 不提交**）供静态服务器直读；`server.py` 的 `/__gallery_asset/` 只读代理仍保留。
 - 条目字段以 `local-assets/data/*.json` 实际索引为准。
 

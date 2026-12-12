@@ -6,7 +6,7 @@
 
 - 本项目是**动漫网站项目**，品牌名「漫时光 / MANSHIGUANG」，面向中文二次元用户。
 - 视觉主题「夜航星海」：沉浸、精致、轻赛博；不使用传统模板站、门户式密集布局和廉价霓虹感。
-- 项目根目录：`D:\data\workData\codex\Projects\msg`。零依赖静态原型，无构建、无 npm 依赖、无后端。
+- 项目根目录：`D:\data\workData\agents\Projects\msg`。零依赖静态原型，无构建、无 npm 依赖、无后端。
 - 四个入口：主站 `index.html`、AI 创作工作台 `studio/index.html`（主站导航指向这里）、画布 `canvas/index.html`、资产参考库 `gallery/index.html`；后两者仍可直达，但不进主站导航。
 - 本地服务：`start.bat` / `stop.bat` + `server.py`，监听 `http://127.0.0.1:4173`。涉及目录授权、文件保存、资产索引时必须用它访问，不能双击 `file://`。
 - 番剧、制作公司、社区帖子与用户全部为**原创虚构数据**；主视觉是原创 `assets/hero-art.svg`，卡片封面由 CSS 渐变生成；追番收藏键名 `manshiguang:favorites`。

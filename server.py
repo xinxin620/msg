@@ -35,7 +35,7 @@ GALLERY_PREFIX = "/__gallery_asset/"
 GALLERY_DIR = Path(
     os.environ.get(
         "MSG_GALLERY_DIR",
-        r"D:\data\workData\codex\Projects\ai-pose-gallery-zh-main",
+        r"D:\data\workData\agents\Projects\ai-pose-gallery-zh-main",
     )
 ).resolve()
 GALLERY_ROOTS = {"data", "thumbs", "img"}
@@ -870,7 +870,7 @@ if __name__ == '__main__':
     if gallery_env:
         GALLERY_DIR = Path(gallery_env)
     else:
-        GALLERY_DIR = Path(r'D:\data\workData\codex\Projects\ai-pose-gallery-zh-main')
+        GALLERY_DIR = Path(r'D:\data\workData\agents\Projects\ai-pose-gallery-zh-main')
     httpd = ThreadingHTTPServer(('127.0.0.1', port), ManshiguangHandler)
     print(f'漫时光本地服务已启动 → http://127.0.0.1:{port}')
     print(f'资产目录：{GALLERY_DIR}')
