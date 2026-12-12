@@ -156,16 +156,19 @@ body {
 .art-id { font-size: 13px; font-weight: 600; }
 .art-title { font-size: 12px; color: var(--muted); }
 .art-strip { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
-.art-strip .art-box { width: 300px; flex-shrink: 0; aspect-ratio: 16 / 9; }
-.art-strip .art-box video { width: 100%; height: 100%; display: block; border-radius: var(--radius-sm); background: #000; }
+.art-strip .art-box { width: 300px; flex-shrink: 0; }
+.art-strip .art-box video { width: 100%; height: auto; display: block; background: #000; }
+.art-strip .art-box:not(.loaded) { aspect-ratio: 16 / 9; }
 
-.art-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.art-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-items: start; }
 .art-cell { min-width: 0; }
 .art-box { position: relative; aspect-ratio: 3 / 4; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-raised); border: 1px solid var(--border); }
-.art-box img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; }
+.art-box.loaded { aspect-ratio: auto; } /* 载入后按素材自然比例（横竖都完整显示，不裁切） */
+.art-box img { width: 100%; height: auto; display: block; cursor: zoom-in; }
+.art-box:not(.loaded) img { position: absolute; inset: 0; height: 100%; object-fit: cover; }
 .art-loading, .art-err { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); padding: 6px; text-align: center; }
 .art-err { color: var(--danger); }
-.art-cap { font-size: 11px; color: var(--muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art-cap { font-size: 11px; color: var(--muted); margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 .art-zoom { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: rgba(16, 14, 20, 0.82); cursor: zoom-out; }
 .art-zoom img { max-width: 92vw; max-height: 86vh; object-fit: contain; border-radius: 12px; }

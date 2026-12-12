@@ -149,6 +149,7 @@
       if (!box.isConnected) return;
       if (file.error) { box.replaceChildren(el("div", "art-err", file.error)); return; }
       box.replaceChildren();
+      box.classList.add("loaded"); // 载入成功后撤占位比例，按素材自然比例显示（横竖都完整不裁）
       if (kind === "video") {
         const v = el("video");
         v.src = objUrl(file);
