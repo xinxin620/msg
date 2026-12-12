@@ -21,7 +21,7 @@
     - **队列视图（tasks.js）**：筛选（模块×状态胶囊）+ 列表（徽标/模块/作品·段/阶段/`mm:ss`/相对时间）+ 行点开详情（阶段步骤条+meta+失败原因+日志流+停止/重试/去模块页）；2s ticker 只在队列 tab 且列表有 live 行时刷新走表与探排队位，离开即 `clearInterval`＋摘 `storage` 监听；删除/清除已结束一律 confirm；`storage` 事件防抖 200ms 重绘。空态分「从没跑过」与「筛选无结果」两文案。
     - **版本号事实**：`task-jobs.js` `20261212-2`（motion/index.html、tasks/index.html 同引）；`story-video.js` 加回调升 `20261210-2`→`20261212-2`（story/motion 两页同升）；`motion.js`/`motion.css` 同 `20261212-2`；**tasks 三件（tasks.js/tasks.css/index）合并 main 时因队列 tab 重挂升 `20261212-5`**（main 已砍占位 tab 改版汇总，分支基于旧结构）。冒烟 `_scratch/task-jobs.test.js`（假 localStorage+假 fetch，41 断言：生命周期/阶段同名尾注/日志截断滚动/上限淘汰保 live/心跳超时判中断/停止与重试通道消费/`takeRetries` 过期与错作品不吞/reopen/probeComfy 排队位次与 running/fmtDur 进位）。
   - `ensureFrame()`/`activate()`：每个 frame 工作区只建一次 iframe，切走隐藏不销毁，切回保留工作流与已载索引，仅「重载」强制刷新；当前工作区写 `localStorage["manshiguang:studio"]`（`workspace`+`assetTab`），hash（`#canvas`/`#assets`）深链。
-  - `authorizeFromShell()`：**目录授权必须顶层窗口**——顶层点击一定是真实用户手势，结果按桥接层既有格式写进同源 IndexedDB `directoryHandles`，iframe 内画布直接复用，绕开 iframe 用户激活不稳定。
+  - `authorizeFromShell()`：**目录授权必须顶层窗口**——顶层点击一定是真实用户手势，结果按桥接层既有格式写进同源 IndexedDB `directoryHandles`，iframe 内画布直接复用，绕开 iframe 用户激活不稳定。**（`20261212-3` 起 chip 改挂 `bridge:root`＝一级根，函数更名 `authorizeRootFromShell`，只写 bridge:root 不碰 bridge:default；画布资产目录改由设置页「画布资产存储目录」卡自己写 bridge:default——两条记录彻底分开，改画布不再覆盖左下角 chip 显示。chip 文案改「资产根目录」，story/motion 监听 `directory-changed` 重读根+重对账+重刷。）**
   - `notifyDirectoryChanged()`：重新授权后向所有已加载 iframe `postMessage` 并用 `BroadcastChannel` 通知独立标签页画布，让桥接层丢弃旧 handle 缓存。
   - `refreshDirChip()`：只读回显「是否已授权+目录名」，从不覆盖已有授权。
 

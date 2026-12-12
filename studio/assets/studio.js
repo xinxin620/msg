@@ -1,11 +1,12 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261212-2";
+  const VERSION = "20261212-3";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
   const DEFAULT_KEY = "bridge:default";
+  const ROOT_KEY = "bridge:root"; // 左下角「资产根目录」chip 管这条；画布卡管 bridge:default，两条独立
   const STATE_KEY = "manshiguang:studio";
 
   const WORKSPACES = [
@@ -321,12 +322,12 @@
     });
   }
 
-  async function readDefaultDirectory() {
+  async function readRootDirectory() {
     const db = await openBridgeDb();
     try {
       return await new Promise((resolve, reject) => {
         const tx = db.transaction(STORE, "readonly");
-        const request = tx.objectStore(STORE).get(DEFAULT_KEY);
+        const request = tx.objectStore(STORE).get(ROOT_KEY);
         request.onsuccess = () => resolve(request.result || null);
         request.onerror = () => reject(request.error || new Error("读取授权记录失败"));
       });
@@ -342,18 +343,18 @@
   async function refreshDirChip() {
     dirChip.classList.remove("is-ready", "is-error");
     try {
-      const record = await readDefaultDirectory();
+      const record = await readRootDirectory();
       if (record?.handle) {
         dirChip.classList.add("is-ready");
-        dirLabel.textContent = "资产目录已授权";
-        dirHint.textContent = record.name ? "当前：" + record.name : "画布与资产库共用";
+        dirLabel.textContent = "资产根目录已授权";
+        dirHint.textContent = record.name ? "当前：" + record.name : "导演台与数字人共用";
       } else {
-        dirLabel.textContent = "授权资产目录";
-        dirHint.textContent = "点击选择本地目录，供画布落盘与读取素材";
+        dirLabel.textContent = "授权资产根目录";
+        dirHint.textContent = "点击选择项目根目录（导演台/数字人在其下建文件夹）";
       }
     } catch (error) {
       dirChip.classList.add("is-error");
-      dirLabel.textContent = "资产目录状态未知";
+      dirLabel.textContent = "资产根目录状态未知";
       dirHint.textContent = error.message || "无法读取授权记录";
     }
   }
@@ -391,21 +392,18 @@
     });
   }
 
-  // 授权在工作台顶层完成：顶层点击一定是真实用户手势，
-  // 再把 handle 写进与画布桥接层同库同键的 IndexedDB，iframe 里的画布直接复用。
-  async function authorizeFromShell() {
+  // 授权在工作台顶层完成：顶层点击一定是真实用户手势。
+  // chip 管「一级根」（bridge:root，导演台/数字人共用）——与画布卡（bridge:default）
+  // 两条记录彻底分开，互不覆盖。
+  async function authorizeRootFromShell() {
     if (typeof window.showDirectoryPicker !== "function") {
       throw new Error("当前浏览器不支持选择本地目录，请使用最新版 Chrome 或 Edge");
     }
     const handle = await window.showDirectoryPicker({ mode: "readwrite" });
-    const token = makeToken(handle);
-    const record = { token, name: handle.name || "浏览器素材目录", handle, createdAt: Date.now() };
+    const record = { token: ROOT_KEY, name: handle.name || "资产根目录", handle, createdAt: Date.now() };
     const db = await openBridgeDb();
     try {
-      await putRecords(db, [
-        { key: token, value: record },
-        { key: DEFAULT_KEY, value: record },
-      ]);
+      await putRecords(db, [{ key: ROOT_KEY, value: record }]);
     } finally {
       db.close();
     }
@@ -486,12 +484,12 @@
     try {
       dirChip.classList.remove("is-error");
       dirLabel.textContent = "等待选择目录…";
-      dirHint.textContent = "在系统窗口中选择资产目录";
-      const record = await authorizeFromShell();
+      dirHint.textContent = "在系统窗口中选择资产根目录";
+      const record = await authorizeRootFromShell();
       dirChip.classList.add("is-ready");
-      dirLabel.textContent = "资产目录已授权";
+      dirLabel.textContent = "资产根目录已授权";
       dirHint.textContent = "当前：" + (record.name || "已授权目录");
-      // 通知已加载的画布：授权变了，素材路径缓存需要重新确认。
+      // 根变了＝导演台/数字人的项目路径全变，通知 frame 重读注册表/重扫。
       notifyDirectoryChanged();
     } catch (error) {
       if (error && (error.name === "AbortError" || error.name === "NotAllowedError")) {

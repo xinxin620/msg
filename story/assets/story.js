@@ -6645,6 +6645,27 @@
     if (event.key === "manshiguang:canvas-text-api-profiles") refreshApiChip();
   });
 
+  // 工作台 chip 换了资产根目录：重读根状态、重对账、重刷项目列表（frame 只隐藏不销毁，不重跑 boot）。
+  window.addEventListener("message", (event) => {
+    if (event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || data.source !== "manshiguang-studio" || data.type !== "directory-changed") return;
+    (async () => {
+      try {
+        state.hasRoot = await FS.hasRoot();
+        if (state.hasRoot) {
+          const { merged } = await FS.reconcileProjects();
+          if (merged.length) toast(`已并入根目录：${merged.join("、")}`);
+        }
+        await loadProjects();
+        if (state.token && !state.projects.some((p) => p.token === state.token)) {
+          state.token = ""; state.projectName = ""; state.episodes = [];
+        }
+        renderDesk();
+      } catch (_) { /* 重读失败保持现状，用户可点刷新 */ }
+    })();
+  });
+
   async function boot() {
     if (!FS || !RENDER) {
       body.replaceChildren(el("div", "wrap", '<div class="pc-empty"><strong>导演台脚本未加载</strong>请通过本地静态服务器（start.bat）打开本页。</div>'));

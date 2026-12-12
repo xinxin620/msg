@@ -35,6 +35,14 @@
   // 一级根本身的 token（空相对路径＝根句柄）；作品平铺在 根\数字人\ 下，listWorks 扫 MOTION_DIR。
   const ROOT_TOKEN = "root:";
 
+  // 工作台 chip 换了资产根目录：重读根状态并重刷作品列表（frame 只隐藏不销毁）。
+  window.addEventListener("message", (event) => {
+    if (event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || data.source !== "manshiguang-studio" || data.type !== "directory-changed") return;
+    loadProjects().then(refreshWorks).catch(() => {});
+  });
+
   const state = {
     view: "works",          // works | work
     projects: [],           // story-fs 注册表 [{token, name}]
