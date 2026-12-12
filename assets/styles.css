@@ -4391,6 +4391,39 @@ main > .page .section-space { padding-bottom: 40px; }
   padding: 12px 14px 14px;
 }
 
+.media-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.media-card-foot p { margin: 0; }
+
+/* 卡片单件删除：默认淡、hover 卡片或按钮时显红，避免整墙刺眼 */
+.media-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0.55;
+  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
+}
+.media-del .icon { width: 16px; height: 16px; }
+.media-card:hover .media-del { opacity: 1; }
+.media-del:hover {
+  color: #e5484d;
+  background: rgba(229, 72, 77, 0.1);
+  border-color: rgba(229, 72, 77, 0.35);
+}
+.media-del:focus-visible { outline: 2px solid #1b5eab; outline-offset: 2px; opacity: 1; }
+
 .media-card-info h3 {
   margin: 0 0 4px;
   font-size: 13px;

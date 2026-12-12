@@ -1037,7 +1037,12 @@ function renderMediaGrid() {
           <div class="media-card-info">
             ${groupLine}
             <h3 title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</h3>
-            <p>${formatDate(item.mtime)} · ${formatBytes(item.size)}</p>
+            <div class="media-card-foot">
+              <p>${formatDate(item.mtime)} · ${formatBytes(item.size)}</p>
+              <button class="media-del" type="button" data-media-del="${pos}" title="删除" aria-label="删除 ${escapeHtml(item.name)}">
+                <svg class="icon"><use href="#icon-trash"></use></svg>
+              </button>
+            </div>
           </div>
         </article>
       `;
@@ -1063,6 +1068,27 @@ function clearMediaSelection() {
   renderMediaSelectBar();
 }
 
+// 单件删除：画布＝server move 进根 .trash；FSA＝trashMove 复制进项目 .trash/ 再删原件。
+// 成功从当前源数组移除并返回 true，抛错由调用方兜住。
+async function removeOneMediaItem(item) {
+  if (item.source === "fsa") {
+    await MEDIA_FSA().trashMove(item);
+    const slot = state.mediaFsa[state.mediaSource];
+    slot.items = slot.items.filter((e) => e !== item);
+  } else {
+    const response = await fetch("/__media_index/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "move", root: item.root, path: item.path }),
+    });
+    const data = await response.json();
+    if (!data.ok) throw new Error(data.error || "移入回收失败");
+    state.mediaItems = state.mediaItems.filter((e) => !(e.root === item.root && e.path === item.path));
+  }
+  state.mediaSelected.delete(item);
+  return true;
+}
+
 async function deleteSelectedMedia() {
   const items = [...state.mediaSelected];
   if (!items.length) return;
@@ -1074,26 +1100,11 @@ async function deleteSelectedMedia() {
     : `将 ${items.length} 个文件移入项目 .trash/ 目录（保原路径，可手动找回；大视频较慢）：${names}${more}`;
   if (!window.confirm(tip)) return;
 
-  const fsa = MEDIA_FSA();
   let ok = 0;
   const failed = [];
   for (const item of items) {
     try {
-      if (isCanvas) {
-        const response = await fetch("/__media_index/", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "move", root: item.root, path: item.path }),
-        });
-        const data = await response.json();
-        if (!data.ok) throw new Error(data.error || "移入回收失败");
-        state.mediaItems = state.mediaItems.filter((e) => !(e.root === item.root && e.path === item.path));
-      } else {
-        await fsa.trashMove(item);
-        const slot = state.mediaFsa[state.mediaSource];
-        slot.items = slot.items.filter((e) => e !== item);
-      }
-      state.mediaSelected.delete(item);
+      await removeOneMediaItem(item);
       ok += 1;
     } catch (error) {
       failed.push(`${item.name}（${(error && error.message) || error}）`);
@@ -1103,6 +1114,24 @@ async function deleteSelectedMedia() {
   renderMediaGrid();
   if (ok) showToast(`已移入回收 ${ok} 项${failed.length ? `，${failed.length} 项失败` : ""}`);
   if (failed.length) console.warn("素材删除失败：", failed);
+}
+
+// 卡片单件删除：确认文案按源区分，成功后就地重渲染。
+async function deleteOneMediaFromCard(item) {
+  const isCanvas = item.source !== "fsa";
+  const tip = isCanvas
+    ? `将「${item.name}」移入回收目录（可恢复）？`
+    : `将「${item.name}」移入项目 .trash/ 目录（保原路径，可手动找回；大视频较慢）？`;
+  if (!window.confirm(tip)) return;
+  try {
+    await removeOneMediaItem(item);
+    if (state.mediaActive === item) closeMediaLightbox();
+    renderMediaFilter();
+    renderMediaGrid();
+    showToast(`《${item.name}》已移入回收`);
+  } catch (error) {
+    showToast(`删除失败：${(error && error.message) || error}`);
+  }
 }
 
 // FSA 缩略图：blob URL 由 media-fsa 缓存（懒句柄不占内存），逐卡异步填，失败留图标。
@@ -1257,22 +1286,19 @@ async function uploadMediaFiles(files) {
 async function trashActiveMedia() {
   const item = state.mediaActive;
   if (!item) return;
+  const isCanvas = item.source !== "fsa";
+  const tip = isCanvas
+    ? `将「${item.name}」移入回收目录（可恢复）？`
+    : `将「${item.name}」移入项目 .trash/ 目录（保原路径，可手动找回；大视频较慢）？`;
+  if (!window.confirm(tip)) return;
   try {
-    const response = await fetch("/__media_index/", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "move", root: item.root, path: item.path }),
-    });
-    const data = await response.json();
-    if (!data.ok) throw new Error(data.error || "移入回收失败");
-    state.mediaItems = state.mediaItems.filter((entry) => !(entry.root === item.root && entry.path === item.path));
-    state.mediaSelected.delete(item);
+    await removeOneMediaItem(item);
     closeMediaLightbox();
     renderMediaFilter();
     renderMediaGrid();
-    showToast(`《${item.name}》已移入回收目录`);
+    showToast(`《${item.name}》已移入回收`);
   } catch (error) {
-    showToast(`操作失败：${error.message}`);
+    showToast(`操作失败：${(error && error.message) || error}`);
   }
 }
 
@@ -1792,6 +1818,12 @@ function setupEvents() {
 
   $("#mediaGrid")?.addEventListener("click", (event) => {
     if (event.target.closest(".media-check")) return; // 勾选框自己处理，不开预览
+    const del = event.target.closest("[data-media-del]");
+    if (del) {
+      const item = (state.mediaShown || [])[Number(del.dataset.mediaDel)];
+      if (item) deleteOneMediaFromCard(item);
+      return;
+    }
     const card = event.target.closest("[data-media-pos]");
     if (!card) return;
     const item = (state.mediaShown || [])[Number(card.dataset.mediaPos)];
