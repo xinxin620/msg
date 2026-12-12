@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>数字人视频 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261209-1" sizes="any" />
-    <link rel="stylesheet" href="assets/motion.css?v=20261210-1" />
+    <link rel="stylesheet" href="assets/motion.css?v=20261212-2" />
     <script>
       (() => {
-        const currentVersion = "20261211-18";
+        const currentVersion = "20261212-2";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -65,10 +65,12 @@
     <script src="../story/assets/story-gen.js?v=20261204-83"></script>
     <script src="../canvas/yunwu-pricing.js?v=20261211-18"></script>
     <script src="../story/assets/story-img.js?v=20261211-1"></script>
-    <script src="../story/assets/story-video.js?v=20261210-2"></script>
+    <script src="../story/assets/story-video.js?v=20261212-2"></script>
     <script src="assets/motion-map.js?v=20261210-1"></script>
     <script src="assets/motion-audio.js?v=20261209-3"></script>
-    <script src="assets/motion-data.js?v=20261210-1"></script>
-    <script src="assets/motion.js?v=20261210-1" defer></script>
+    <script src="assets/motion-data.js?v=20261212-2"></script>
+    <!-- 共享任务登记层（与 tasks 页同文件同 localStorage 键，纯逻辑无 DOM） -->
+    <script src="../tasks/assets/task-jobs.js?v=20261212-2"></script>
+    <script src="assets/motion.js?v=20261212-2" defer></script>
   </body>
 </html>

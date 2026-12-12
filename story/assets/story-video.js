@@ -498,6 +498,7 @@
       throw new Error(error?.message || "没有可用的 ComfyUI，请检查「ComfyUI 设置」。");
     }
     try {
+      args.onBackend?.(target.name || target.id);
       return await runVideoComfy(target, args);
     } catch (error) {
       // 连接级失败才冷却（工作流自身报错冷却会误伤同盘其它任务的选机）
@@ -508,15 +509,17 @@
     }
   }
 
-  async function runVideoComfy(target, { prompt, images = [], audios = [], videos = [], workflowPath, signal, paramEdits, offGroups, authoritative = true, onWarn } = {}) {
+  async function runVideoComfy(target, { prompt, images = [], audios = [], videos = [], workflowPath, signal, paramEdits, offGroups, authoritative = true, onWarn, onStage, onSubmit } = {}) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
     if (!workflowPath) throw new Error("没有选中 ComfyUI 视频工作流，请先在画布 ComfyUI 设置里勾选一个出视频的工作流。");
     const base = target.base;
     const key = target.apiKey || "";
     const headers = comfyHeaders({ apiKey: key });
+    onStage?.("read");
     const types = await IMG().comfyObjectInfo(base, key);
     const basePrompt = await comfyReadWorkflow(base, key, workflowPath, { offGroups: offGroups || [], types, force: true });
+    if (images.length || audios.length || videos.length) onStage?.("upload");
     if (images.length) {
       const uploaded = [];
       for (let i = 0; i < images.length; i++) {
@@ -578,6 +581,7 @@
       return fp;
     })();
 
+    onStage?.("submit");
     const submitResp = await fetch(`${COMFY_PROXY}prompt?base=${encodeURIComponent(base)}`, {
       method: "POST", headers, body: JSON.stringify({ prompt: finalPrompt }), signal, mode: "same-origin",
     });
@@ -590,11 +594,27 @@
     }
     const promptId = submitPayload?.prompt_id;
     if (!promptId) throw new Error("ComfyUI 没有返回任务编号，无法跟踪结果。");
+    onSubmit?.(promptId, base);
+    onStage?.("queued");
 
     const deadline = Date.now() + comfyWaitMs();
+    let seenRunning = false;
+    let pollTries = 0;
     while (Date.now() < deadline) {
       if (signal?.aborted) throw new Error("已停止出片。");
       await sleep(COMFY_POLL_MS, signal);
+      // 排队/生成中的真实信号：history 里出现 running 状态（新版 ComfyUI）之外，
+      // 每 3 轮再查一次 /queue——任务在 running 队列即切「生成中」。查到一次就停探针，不加持续负载。
+      pollTries += 1;
+      if (!seenRunning && pollTries % 3 === 1) {
+        try {
+          const qResp = await fetch(`${COMFY_PROXY}queue?base=${encodeURIComponent(base)}`, { method: "GET", headers, signal, mode: "same-origin", cache: "no-store" });
+          if (qResp.ok) {
+            const q = JSON.parse(await qResp.text());
+            if ((q.queue_running || []).some((t) => String(t?.[1]) === String(promptId))) { seenRunning = true; onStage?.("running"); }
+          }
+        } catch (_) { /* 探测失败不影响轮询主流程 */ }
+      }
       const historyResp = await fetch(
         `${COMFY_PROXY}history/${encodeURIComponent(promptId)}?base=${encodeURIComponent(base)}`,
         { method: "GET", headers, signal, mode: "same-origin" },
@@ -604,7 +624,8 @@
       try { history = JSON.parse(historyText); } catch (_) { history = null; }
       if (!historyResp.ok) throw new Error(history?.error || `HTTP ${historyResp.status}`);
       const entry = history?.[promptId];
-      if (!entry) continue;
+      if (!entry) continue; // 还没进 history＝仍在 ComfyUI 队列里排队
+      if (!seenRunning && entry.status?.status_str === "running") { seenRunning = true; onStage?.("running"); }
       if (entry.status?.status_str === "error") {
         const messages = Array.isArray(entry.status?.messages) ? entry.status.messages : [];
         let text = "";
@@ -618,6 +639,7 @@
       const video = (outputs.videos || [])[0]
         || (outputs.images || []).find((o) => /\.(mp4|webm|mov|mkv|gif)$/i.test(String(o.filename || "")));
       if (video) {
+        onStage?.("fetch");
         const blob = await comfyDownload(comfyViewUrl(base, video), signal);
         return {
           blob, mime: blob.type || "video/mp4",

@@ -16,6 +16,7 @@
   const IMG = window.__MS_STORY_IMG__;
   const VID = window.__MS_STORY_VIDEO__;
   const GEN = window.__MS_STORY_GEN__;
+  const JOBS = window.__MS_TASK_JOBS__; // 共享任务登记层（tasks/assets/task-jobs.js）：跨刷新/跨页的任务台账
 
   const body = document.getElementById("motionBody");
   const toastEl = document.getElementById("motionToast");
@@ -58,6 +59,7 @@
     pick: new Set(),
     busy: new Set(),
     notes2: {},             // 段 ID -> {cls, text}
+    jobIds: {},             // 段 ID -> 登记层任务 ID（跨刷新真相源在 task-jobs.js）
     abort: null,            // 批量共享 AbortController
     open: new Set(),        // 展开的段卡
     clips: {},              // 段 ID -> {file, url}
@@ -370,6 +372,7 @@
     state.notes = [];
     state.busy = new Set();
     state.notes2 = {};
+    state.jobIds = {};
     state.open = new Set();
     state.pick = new Set();
     state.clips = {};
@@ -393,6 +396,9 @@
     }
 
     render();
+
+    // 队列页「重试」登记的意图：打开本作品时自动勾上对应段
+    consumeRetries();
 
     try {
       const l = await FS.listDir(state.token, workRel(name, DATA.REFS_DIR));
@@ -597,13 +603,18 @@
     }
     rail.appendChild(preview);
 
-    // 本次运行日志（内存态，刷新即清——不假装成任务历史）
-    const notes = Object.entries(state.notes2);
+    // 本次日志：登记层（task-jobs）里本作品的任务流水，刷新/切页仍在；
+    // 没有台账（老记录/未载登记层）时退回旧的内存 notes2，绝不做假历史。
+    const jobLog = JOBS ? JOBS.list({ module: "motion" })
+      .filter((j) => !state.cur || j.work === state.cur.name)
+      .flatMap((j) => j.log.map((n) => ({ t: n.t, seg: j.segNo, cls: n.cls, text: n.text })))
+      .sort((a, b) => a.t - b.t) : [];
+    const notes = jobLog.length ? jobLog.slice(-8).reverse() : Object.entries(state.notes2).map(([id, n]) => ({ seg: id, cls: n.cls, text: n.text }));
     if (notes.length) {
       const log = el("div", "rail-log");
-      log.appendChild(el("div", "rail-log-h", "本次日志"));
-      for (const [id, n] of notes.slice(-8).reverse()) {
-        log.appendChild(el("p", "rail-log-i " + (n.cls || ""), `${id} ${n.text}`));
+      log.appendChild(el("div", "rail-log-h", jobLog.length ? "本作品日志（任务台账）" : "本次日志"));
+      for (const n of notes) {
+        log.appendChild(el("p", "rail-log-i " + (n.cls || ""), `${n.seg} ${n.text}`));
       }
       rail.appendChild(log);
     }
@@ -1542,11 +1553,14 @@
     const genB = btn("btn-primary", state.busy.has(seg.id) ? "生成中…" : "出这一段", () => {
       if (state.busy.has(seg.id)) return;
       const ctrl = new AbortController();
+      ctrl.signal._msCtrl = ctrl; // generateSeg/队列页停止位反查用
       state.segCtrl = ctrl;
       generateSeg(seg, ctrl.signal)
         .catch((e) => {
-          if (e && e.name === "AbortError") note2(seg, "", "已停止");
+          const abort = (e && e.name === "AbortError") || /已停止/.test(String((e && e.message) || ""));
+          if (abort) note2(seg, "", "已停止");
           else note2(seg, "bad", "失败：" + errText(e));
+          endJob(seg, e, abort);
         })
         .finally(() => { state.busy.delete(seg.id); state.segCtrl = null; render(); });
     });
@@ -1559,11 +1573,23 @@
       const stopB = btn("btn-ghost btn-mini", "停止本段", () => state.segCtrl && state.segCtrl.abort());
       g.appendChild(stopB);
     }
-    const pro = el("div", "progress");
-    const pfill = el("i");
-    pfill.dataset.seg = seg.id;
-    pro.appendChild(pfill);
-    g.appendChild(pro);
+    // 运行态＝阶段名 + 真实用时走表（task-jobs 登记层）。旧的按耗时线性涨假百分比条已删。
+    // 只在「本页在跑」或「登记层心跳还在」时显示——刷新遗留的死任务绝不在段卡上装成进行中。
+    if (JOBS) {
+      const jobId = state.jobIds[seg.id] || (JOBS.findOpen("motion", cur.name, seg.id) || {}).id || "";
+      const job = jobId ? JOBS.get(jobId) : null;
+      if (job && (state.busy.has(seg.id) || job.live)) {
+        const pr = el("div", "gen-live");
+        const gs = el("span", "gen-stage", job.status === "queued" ? "排队中" : (job.stage || "进行中"));
+        gs.dataset.seg = seg.id;
+        pr.appendChild(gs);
+        const tm = el("span", "gen-timer");
+        tm.dataset.seg = seg.id;
+        tm.textContent = JOBS.fmtDur(Date.now() - job.startedAt);
+        pr.appendChild(tm);
+        g.appendChild(pr);
+      }
+    }
     right.appendChild(g);
 
     // 动作迁移：本段驱动视频（预览＋换/摘），挂不上就不给出片按钮
@@ -1660,6 +1686,11 @@
   }
   function note2(seg, cls, text) {
     state.notes2[seg.id] = { cls, text };
+    // 「run」是阶段过渡话（阶段步骤条已记），只把结果类（ok/bad/停）同步进台账日志，避免重复刷屏；
+    // 且只写还没结束的当前任务——事后（出词等）不再往已完成行续写
+    const jobId = state.jobIds[seg.id];
+    const live = jobId && JOBS ? JOBS.get(jobId) : null;
+    if (live && cls !== "run" && (live.status === "queued" || live.status === "running")) JOBS.log(jobId, text, cls);
     for (const card of body.querySelectorAll(".seg-card")) {
       if (!card.textContent.includes(seg.id)) continue;
       let p = card.querySelector(".gen-note");
@@ -1669,9 +1700,61 @@
       return;
     }
   }
-  function setProgress(segId, pct) {
-    const bar = body.querySelector(`.progress i[data-seg="${CSS.escape(segId)}"]`);
-    if (bar) bar.style.width = Math.min(99, Math.max(0, Math.round(pct))) + "%";
+  /* ---- 任务登记（task-jobs.js）：只加记录，不改切段/出片主流程 ---- */
+  function jobFor(seg) {
+    if (!JOBS || !state.cur) return "";
+    let id = state.jobIds[seg.id];
+    const job = id ? JOBS.get(id) : null;
+    if (job) {
+      // 上一轮已到终态（重试复用旧行）：重开；还在排队/进行中的行直接续用
+      if (job.status !== "queued" && job.status !== "running") JOBS.reopen(id);
+      return id;
+    }
+    const open = JOBS.findOpen("motion", state.cur.name, seg.id);
+    if (open) { state.jobIds[seg.id] = open.id; return open.id; }
+    id = JOBS.start({
+      module: "motion", work: state.cur.name, segNo: seg.id,
+      label: `${seg.id} ${seg.title || ""}·${isTransfer() ? "动作迁移" : "对口型"}`.trim(),
+      status: "queued", meta: { backend: "", file: "" },
+    });
+    state.jobIds[seg.id] = id;
+    return id;
+  }
+  // 队列页「重试」意图：打开作品时取走，勾上对应段并复用旧任务 id（下次出片刷新同一条记录）
+  function consumeRetries() {
+    if (!JOBS || !state.cur) return;
+    const hits = JOBS.takeRetries(state.cur.name);
+    if (!hits.length) return;
+    const segs = currentSegs();
+    let n = 0;
+    hits.forEach((job) => {
+      const seg = segs.find((s) => s.id === job.segNo);
+      if (!seg) return;
+      state.pick.add(seg.id);
+      state.jobIds[seg.id] = job.id; // 复用旧任务：重跑刷新同一条台账，不堆重复行
+      n += 1;
+    });
+    if (n) { toast(`队列重试：已勾上 ${n} 段，点「生成已勾段」重跑`); render(); }
+  }
+  function stageJob(seg, name, note) {
+    const id = state.jobIds[seg.id];
+    if (!JOBS || !id) return;
+    const job = JOBS.stage(id, name, note);
+    // 段卡上就地刷新阶段名（不整页 render——正在输入的 textarea 会丢焦点，同 story 的坑）
+    const st = job && job.status === "queued" ? "排队中" : (job && job.stage) || "";
+    for (const card of body.querySelectorAll(".seg-card")) {
+      const g = card.querySelector(`.gen-live .gen-stage[data-seg="${CSS.escape(seg.id)}"]`);
+      if (g) g.textContent = st;
+    }
+  }
+  function endJob(seg, e, aborted) {
+    const id = state.jobIds[seg.id];
+    if (!JOBS || !id) return;
+    const job = JOBS.get(id);
+    if (!job || job.status === "done") return;
+    if (aborted || (e && (e.name === "AbortError" || /已停止/.test(String(e && e.message || ""))))) JOBS.stopped(id);
+    else if (e) JOBS.fail(id, e);
+    JOBS.clearStop(id);
   }
   async function pinAdopted(segId, file) {
     const map = { ...(state.cur.adopted || {}), [segId]: file };
@@ -1724,6 +1807,14 @@
 
   /* ---- 出片（ComfyUI：对口型验音频槽、动作迁移验视频槽，缺槽一律硬拦不假出片） ---- */
   async function generateSeg(seg, signal) {
+    // 登记先行：预检失败（未就绪/没挂驱动/切片越界）也是要看原因的失败
+    const jobId = jobFor(seg);
+    const segCtrl = (signal && signal._msCtrl) || null;
+    if (JOBS && jobId) {
+      const st0 = JOBS.get(jobId);
+      if (st0 && st0.status === "queued") JOBS.stage(jobId, "read");
+      JOBS.beat(jobId);
+    }
     if (!IMG || !VID) throw new Error("story-img / story-video 未加载，刷新页面");
     const cfg = IMG.comfyConfig();
     if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。到画布「设置 · API设置」补全。`);
@@ -1734,9 +1825,22 @@
 
     state.busy.add(seg.id);
     render();
-    const t0 = Date.now();
-    const tick = setInterval(() => { setProgress(seg.id, ((Date.now() - t0) / 60000) * 100); }, 1000);
+    const t0 = (JOBS && jobId && (JOBS.get(jobId) || {}).startedAt) || Date.now(); // 走表起点＝任务登记时刻（含排队），与台账耗时同口径
+    // 阶段化进度＝从提交起秒数走表（mm:ss）＋真实阶段名，不再画按耗时瞎涨的假百分比条
+    const tick = setInterval(() => {
+      if (JOBS && jobId) {
+        if (JOBS.shouldStop(jobId)) {
+          JOBS.clearStop(jobId);
+          if (segCtrl) segCtrl.abort();
+          else if (state.abort) state.abort.abort(); // 批量当前段：signal 直接透传给 story-video
+        } else JOBS.beat(jobId);
+      }
+      const el2 = body.querySelector(`.gen-timer[data-seg="${CSS.escape(seg.id)}"]`);
+      if (el2) el2.textContent = JOBS ? JOBS.fmtDur(Date.now() - t0) : "";
+    }, 2000);
     try {
+      if (JOBS && jobId) JOBS.setMeta(jobId, { work: state.cur.name, wf: state.wf });
+      stageJob(seg, "read", "本地准备");
       const offGroups = await resolveOffGroups(state.wf);
       const probe = await IMG.comfyReadWorkflow(cfg.base, cfg.key, state.wf, { offGroups });
       let wav = null;
@@ -1784,16 +1888,20 @@
         authoritative: state.auth,
         onWarn: (msg) => toast(msg, true),
         signal,
+        onBackend: (name) => { if (JOBS && jobId) JOBS.setMeta(jobId, { backend: name }); },
+        // 真信号来自 story-video 轮询（读工作流/上传/提交/排队/生成中/取回），全走同名阶段
+        onStage: (name) => stageJob(seg, name),
+        onSubmit: (promptId, base) => { if (JOBS && jobId) JOBS.registerComfy(jobId, promptId, base); },
       };
       if (tr_) {
-        note2(seg, "run", `提交 ComfyUI（${images.length} 图 + 1 驱动视频 ${seg.drive}）…`);
+        stageJob(seg, "upload", `驱动 ${seg.drive}`);
         args.videos = [{ blob: driveBlob, fileName: seg.drive }];
       } else {
-        note2(seg, "run", `提交 ComfyUI（${images.length} 图 + 1 音频切片）…`);
+        stageJob(seg, "upload", `${images.length} 图 + 音频切片`);
         args.audios = [{ blob: wav, fileName: AUD.sliceFileName(seg.id, seg.from, seg.to) }];
       }
       const result = await VID.generateVideoComfy(args);
-      note2(seg, "run", "取回成片…");
+      stageJob(seg, "save");
       const blob = await VID.resultToBlob(result, signal);
       // 扩展名跟 ComfyUI 输出真实文件名（result.comfySource.name），拿不到再按 mp4 落
       const ext = (/\.(mp4|webm|mov|m4v|mkv)$/i.exec(String(result.comfySource?.name || blob.name || "")) || [])[1]?.toLowerCase() || "mp4";
@@ -1809,34 +1917,81 @@
         } catch (_) { /* 清理失败不伤已落盘成片 */ }
       }
       note2(seg, "ok", `已落盘 ${nxt.name}`);
+      if (JOBS && jobId) JOBS.finish(jobId, { file: nxt.name });
       const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, state.cur.name);
       state.cur.videos = scan.videos;
       state.cur.adopted = scan.adopted;
       toast(`${seg.id} 出片完成：${nxt.name}`);
     } finally {
       clearInterval(tick);
-      setProgress(seg.id, 0);
     }
   }
+  // 出片结果统一收口见 endJob（成功走 finish、失败/停止走 fail/stopped）
 
   async function batchGen() {
     const targets = currentSegs().filter((s) => state.pick.has(s.id));
     if (!targets.length) { toast("没勾任何段", true); return; }
-    state.abort = new AbortController();
+    state.abort = new AbortController(); // 整批主控（「停止生成」按钮）
     let okN = 0;
     let badN = 0;
+    // 全部预登记为「排队中」——串行队列里未跑的段也有等待态，tasks 页刷新后同样看得到
+    if (JOBS) {
+      for (const seg of targets) {
+        if (!state.jobIds[seg.id] || !JOBS.get(state.jobIds[seg.id])) {
+          const id = JOBS.start({
+            module: "motion", work: state.cur.name, segNo: seg.id,
+            label: `${seg.id} ${seg.title || ""}·${isTransfer() ? "动作迁移" : "对口型"}`.trim(),
+            status: "queued", meta: { backend: "", file: "", batch: true },
+          });
+          state.jobIds[seg.id] = id;
+        }
+      }
+    }
+    render();
     for (const seg of targets) {
       if (state.abort.signal.aborted) break;
-      if (!String(seg.prompt || "").trim()) { note2(seg, "bad", "跳过：提示词为空"); badN += 1; continue; }
-      if (isTransfer() && !seg.drive) { note2(seg, "bad", "跳过：本段没挂驱动视频"); badN += 1; continue; }
+      if (JOBS) {
+        // 批量在跑＝本页是整串任务的 owner：给所有未结束任务续心跳，排队段不误判「已中断」
+        for (const s of targets) {
+          const q = state.jobIds[s.id];
+          const j = q && JOBS.get(q);
+          if (!j || (j.status !== "queued" && j.status !== "running")) continue;
+          if (s.id !== seg.id && JOBS.shouldStop(q)) { JOBS.clearStop(q); JOBS.stopped(q, "队列页停止（未开跑）"); continue; }
+          JOBS.beat(q);
+        }
+        const jid = state.jobIds[seg.id]; if (jid) { JOBS.log(jid, "轮到本段（串行队列）", ""); JOBS.beat(jid); }
+      }
+      if (!String(seg.prompt || "").trim()) { note2(seg, "bad", "跳过：提示词为空"); if (JOBS && state.jobIds[seg.id]) JOBS.fail(state.jobIds[seg.id], "提示词为空（批量跳过）"); badN += 1; continue; }
+      if (isTransfer() && !seg.drive) { note2(seg, "bad", "跳过：本段没挂驱动视频"); if (JOBS && state.jobIds[seg.id]) JOBS.fail(state.jobIds[seg.id], "本段没挂驱动视频（批量跳过）"); badN += 1; continue; }
       render();
+      // 每段独立 ctrl：队列页按段停止只掐本段继续跑下一段；「停止生成」/整批停止才断全批
+      const segCtrl = new AbortController();
+      segCtrl.signal._msCtrl = segCtrl;
+      const onMaster = () => segCtrl.abort();
+      state.abort.signal.addEventListener("abort", onMaster, { once: true });
       try {
-        await generateSeg(seg, state.abort.signal);
+        await generateSeg(seg, segCtrl.signal);
         okN += 1;
       } catch (e) {
-        if (e && e.name === "AbortError") break;
         badN += 1;
-        note2(seg, "bad", "失败：" + errText(e));
+        if (e && (e.name === "AbortError" || /已停止/.test(String((e && e.message) || "")))) {
+          note2(seg, "", "已停止"); // 记一行台账（stopped 不再自带日志）
+          endJob(seg, null, true);
+          if (state.abort.signal.aborted) break; // 整批停止
+        } else {
+          note2(seg, "bad", "失败：" + errText(e));
+          endJob(seg, e);
+        }
+      } finally {
+        state.abort.signal.removeEventListener("abort", onMaster);
+      }
+    }
+    // 停止/异常收尾：仍未跑的排队任务标「已停止」，别留永久排队假状态
+    if (JOBS) {
+      for (const seg of targets) {
+        const jid = state.jobIds[seg.id];
+        const job = jid ? JOBS.get(jid) : null;
+        if (job && (job.status === "queued" || job.status === "running")) JOBS.stopped(jid, "批量已结束，本段未跑");
       }
     }
     state.abort = null;
@@ -1862,6 +2017,12 @@
 
     await loadProjects();
     await refreshWorks();
+
+    // 队列页点「重试」：本页已开着作品时经 storage 事件即时消费（没开则等打开时取走）
+    window.addEventListener("storage", (e) => {
+      if (!JOBS || e.key !== JOBS.LS.retry) return;
+      if (state.view === "work" && state.cur) consumeRetries();
+    });
   }
 
   window.addEventListener("beforeunload", (e) => {
