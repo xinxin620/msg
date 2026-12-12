@@ -1,11 +1,13 @@
 // 素材管理 · FSA 源扫描层（剧情导演台 / 数字人视频）。
 // 依赖 story-fs.js（__MS_STORY_FS__，顶层窗口直连 IndexedDB 句柄，与导演台/motion 页同源共享授权）。
-// 只读：listProjects/hasPermission/listDir/listDirDetail/readBlob，绝不写、绝不删。
+// 扫描只读（listProjects/hasPermission/listDir/listDirDetail/readBlob）；写只限两处：
+// uploadToProject 落项目根「上传/」、trashMove 复制进项目根「.trash/」再删原件（可找回），绝不碰流水线目录。
 // 目录约定改动要回看 story.js（剧集/EPxxx/{assets,videos,videos/manual}）与
 // motion-data.js 头注释（数字人/<作品>/{audio,drive,videos}）。
 (() => {
   "use strict";
 
+  const UPLOAD_DIR = "上传"; // 项目根手动上传区（两源共享）
   const IMG_EXT = /\.(png|jpe?g|webp|gif|avif)$/i;
   const VID_EXT = /\.(mp4|webm|mov|m4v|mkv)$/i;
   const AUD_EXT = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i;
@@ -59,6 +61,11 @@
     );
   }
 
+  // 项目根「上传/」＝两源共享的手动上传区（与流水线目录隔离，不占 EP/作品结构）。
+  async function uploadItems(fs, p) {
+    return detailItems(fs, p, UPLOAD_DIR, `${p.name} · 上传`);
+  }
+
   async function scanStory() {
     return eachProject(async (fs, p) => {
       const eps = (await fs.listDir(p.token, "剧集")).dirs
@@ -75,6 +82,7 @@
           catch (_) { /* 目录不存在＝该集无此类产物 */ }
         }
       }
+      try { out.push(...(await uploadItems(fs, p))); } catch (_) { /* 无上传目录 */ }
       return out;
     });
   }
@@ -93,8 +101,45 @@
           catch (_) { /* 无此类目录 */ }
         }
       }
+      try { out.push(...(await uploadItems(fs, p))); } catch (_) { /* 无上传目录 */ }
       return out;
     });
+  }
+
+  // 列已授权项目（供上传目标下拉）：hasPermission 只 query 不弹窗。
+  async function listAuthedProjects() {
+    const fs = FS();
+    const projects = (await fs.listProjects()) || [];
+    const out = [];
+    await Promise.all(
+      projects.map(async (p) => {
+        try { if (await fs.hasPermission(p.token)) out.push({ token: p.token, name: p.name }); }
+        catch (_) { /* 权限查询失败＝当未授权，不进候选 */ }
+      }),
+    );
+    out.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+    return out;
+  }
+
+  // 上传到项目「上传/」：重名加 -N（对齐 server __media_upload 口径），writeBinary 自动建目录。
+  async function uploadToProject(token, file) {
+    const fs = FS();
+    const dot = file.name.lastIndexOf(".");
+    const base = dot > 0 ? file.name.slice(0, dot) : file.name;
+    const ext = dot > 0 ? file.name.slice(dot) : "";
+    let existing = [];
+    try { existing = (await fs.listDir(token, UPLOAD_DIR)).files.map((f) => f.name); } catch (_) { /* 目录还没有 */ }
+    const taken = new Set(existing);
+    let name = file.name;
+    for (let n = 1; taken.has(name); n += 1) name = `${base}-${n}${ext}`;
+    const rel = `${UPLOAD_DIR}/${name}`;
+    const info = await fs.writeBinary(token, rel, file, file.type);
+    return {
+      name,
+      path: rel,
+      size: file.size,
+      mtime: Math.floor((info.lastModified || Date.now()) / 1000),
+    };
   }
 
   // blob URL 集中缓存（key=token|path）：缩略图与放大共用，dispose 统一 revoke。
@@ -138,5 +183,8 @@
     urlCache.clear();
   }
 
-  window.__MS_MEDIA_FSA__ = { scanStory, scanMotion, srcFor, dropUrl, dispose, trashMove, kindOf };
+  window.__MS_MEDIA_FSA__ = {
+    scanStory, scanMotion, srcFor, dropUrl, dispose, trashMove, kindOf,
+    listAuthedProjects, uploadToProject, UPLOAD_DIR,
+  };
 })();

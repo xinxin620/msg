@@ -4424,6 +4424,52 @@ main > .page .section-space { padding-bottom: 40px; }
 }
 .media-del:focus-visible { outline: 2px solid #1b5eab; outline-offset: 2px; opacity: 1; }
 
+/* 项目源上传：目标项目选择弹层（复用 lightbox 遮罩口径） */
+.media-pick {
+  position: fixed;
+  inset: 0;
+  z-index: 420;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+.media-pick.is-open { opacity: 1; pointer-events: auto; }
+.media-pick-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 8, 10, 0.6);
+  backdrop-filter: blur(8px);
+}
+.media-pick-dialog {
+  position: relative;
+  width: min(440px, 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface, rgba(22, 22, 26, 0.97));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+}
+.media-pick-dialog h3 { margin: 0; font-size: 17px; color: var(--text); }
+.media-pick-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.media-pick-field { color: var(--text-soft); font-size: 13px; }
+.media-pick-select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font-size: 14px;
+  font-family: inherit;
+}
+.media-pick-empty { margin: 0; color: var(--gold); font-size: 13px; line-height: 1.6; }
+.media-pick-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 4px; }
+
 .media-card-info h3 {
   margin: 0 0 4px;
   font-size: 13px;

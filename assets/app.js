@@ -62,6 +62,7 @@ const state = {
   mediaActive: null,
   mediaShown: [], // 当前源+类型过滤后的渲染数组（卡片按位置索引取 item）
   mediaSelected: new Set(), // 勾选删除的 item 引用集
+  mediaUploadTarget: null, // FSA 上传目标 token（null＝画布服务器上传）
   mediaSource: "canvas", // canvas=服务器根枚举；story/motion=项目授权目录 FSA 只读
   mediaFsa: {
     story: { items: [], loaded: false, loading: false, noAuth: [], errors: [] },
@@ -946,8 +947,77 @@ function renderMediaSources() {
       `;
     },
   ).join("");
-  const upload = document.querySelector(".media-upload-button");
-  if (upload) upload.style.display = state.mediaSource === "canvas" ? "" : "none";
+  // 三源都可上传（画布→uploads 根；项目源→选项目落「上传/」），按钮常驻。
+}
+
+// 上传按钮：画布源直接开文件框；项目源先弹项目选择（写句柄需用户手势，选完点「选择文件」再开框）。
+async function onMediaUploadClick() {
+  const input = $("#mediaUploadInput");
+  if (state.mediaSource === "canvas") {
+    if (input) input.accept = "image/*,video/*,audio/*,.json,.txt,.md"; // 画布源保留文本类
+    input?.click();
+    return;
+  }
+  if (input) input.accept = "image/*,video/*,audio/*"; // 项目源只收媒体（与列表口径一致）
+  const fsa = MEDIA_FSA();
+  if (!fsa) { showToast("目录授权模块未加载，请刷新页面"); return; }
+  const box = $("#mediaUploadPick");
+  const select = $("#mediaUploadProject");
+  const empty = $("#mediaPickEmpty");
+  const choose = $("#mediaPickChoose");
+  if (!box || !select) return;
+  const projects = await fsa.listAuthedProjects();
+  select.innerHTML = projects.map((p) => `<option value="${escapeHtml(p.token)}">${escapeHtml(p.name)}</option>`).join("");
+  const has = projects.length > 0;
+  if (empty) empty.hidden = has;
+  select.style.display = has ? "" : "none";
+  document.querySelector(".media-pick-field").style.display = has ? "" : "none";
+  if (choose) choose.disabled = !has;
+  box.classList.add("is-open");
+  box.setAttribute("aria-hidden", "false");
+  document.body.classList.add("is-locked");
+}
+
+function closeMediaPick() {
+  const box = $("#mediaUploadPick");
+  if (!box) return;
+  box.classList.remove("is-open");
+  box.setAttribute("aria-hidden", "true");
+  if (!$("#mediaLightbox")?.classList.contains("is-open") && !$("#searchPanel")?.classList.contains("is-open") && !$("#detailPanel")?.classList.contains("is-open")) {
+    document.body.classList.remove("is-locked");
+  }
+}
+
+// 项目源上传：逐个 writeBinary 落「上传/」，成功就地并入当前源 items（不整源重扫）。
+async function uploadMediaToFsa(files) {
+  const fsa = MEDIA_FSA();
+  const token = $("#mediaUploadProject")?.value;
+  if (!fsa || !token) return;
+  const slot = state.mediaFsa[state.mediaSource];
+  const project = slot.items.find((i) => i.token === token)?.project
+    || (await fsa.listAuthedProjects()).find((p) => p.token === token)?.name || "项目";
+  let ok = 0;
+  const failed = [];
+  for (let index = 0; index < files.length; index += 1) {
+    const file = files[index];
+    setUploadBar(true, `上传中 ${index + 1}/${files.length}：${file.name}`, index / files.length);
+    try {
+      const info = await fsa.uploadToProject(token, file);
+      slot.items.push({
+        source: "fsa", token, project, group: `${project} · 上传`,
+        path: info.path, name: info.name, kind: fsa.kindOf(info.name), size: info.size, mtime: info.mtime,
+      });
+      ok += 1;
+    } catch (error) {
+      failed.push(`${file.name}（${(error && error.message) || error}）`);
+    }
+  }
+  setUploadBar(false, "", 0);
+  slot.loaded = true;
+  renderMediaFilter();
+  renderMediaGrid();
+  if (ok) showToast(`已上传 ${ok} 个文件到《${project}》${failed.length ? `，${failed.length} 个失败` : ""}`);
+  if (failed.length) console.warn("项目素材上传失败：", failed);
 }
 
 async function switchMediaSource(source) {
@@ -1781,9 +1851,19 @@ function setupEvents() {
     loadMediaFsa(state.mediaSource);
   });
 
+  $("#mediaUploadBtn")?.addEventListener("click", onMediaUploadClick);
+  $("#mediaPickChoose")?.addEventListener("click", () => {
+    if (!$("#mediaUploadProject")?.value) return;
+    closeMediaPick();
+    $("#mediaUploadInput")?.click(); // 仍在本次点击手势链内，FSA 写句柄可用
+  });
+
   $("#mediaUploadInput")?.addEventListener("change", (event) => {
     const files = event.target.files;
-    if (files && files.length) uploadMediaFiles(files);
+    if (files && files.length) {
+      if (state.mediaSource === "canvas") uploadMediaFiles(files);
+      else uploadMediaToFsa(files);
+    }
     event.target.value = "";
   });
 
@@ -1948,6 +2028,11 @@ function setupEvents() {
       return;
     }
 
+    if (event.target.closest("[data-close-pick]")) {
+      closeMediaPick();
+      return;
+    }
+
     if (event.target.closest("[data-search-term]")) {
       const term = event.target.closest("[data-search-term]").dataset.searchTerm;
       const input = $("#searchInput");
@@ -1973,7 +2058,9 @@ function setupEvents() {
     }
 
     if (event.key === "Escape") {
-      if ($("#mediaLightbox")?.classList.contains("is-open")) {
+      if ($("#mediaUploadPick")?.classList.contains("is-open")) {
+        closeMediaPick();
+      } else if ($("#mediaLightbox")?.classList.contains("is-open")) {
         closeMediaLightbox();
       } else if ($("#detailPanel")?.classList.contains("is-open")) {
         closeDetail();

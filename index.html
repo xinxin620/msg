@@ -14,11 +14,11 @@
     <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png?v=20261114-7" />
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261114-7" />
     <link rel="manifest" href="assets/site.webmanifest?v=20261114-7" />
-    <link rel="stylesheet" href="assets/styles.css?v=20261212-4" />
-    <!-- 素材管理 FSA 源：story-fs 与 story/tasks/motion 页同 URL 同版本（命中同一缓存）；只读扫描层见 media-fsa 头注释 -->
+    <link rel="stylesheet" href="assets/styles.css?v=20261212-5" />
+    <!-- 素材管理 FSA 源：story-fs 与 story/tasks/motion 页同 URL 同版本（命中同一缓存）；扫描/上传/回收见 media-fsa 头注释 -->
     <script src="story/assets/story-fs.js?v=20261209-1" defer></script>
-    <script src="assets/media-fsa.js?v=20261212-4" defer></script>
-    <script src="assets/app.js?v=20261212-4" defer></script>
+    <script src="assets/media-fsa.js?v=20261212-5" defer></script>
+    <script src="assets/app.js?v=20261212-5" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -446,7 +446,7 @@
             <div>
               <h2 id="mediaTitle">素材管理</h2>
               <p class="section-description">
-                画布、剧情导演台、数字人视频的图片、视频、音频统一在这里浏览与预览。画布源可上传，删除移入回收目录不直接销毁；项目目录源只读。
+                画布、剧情导演台、数字人视频的图片、视频、音频统一在这里浏览与预览。画布源上传落 uploads 根；项目源选项目后落该项目「上传」目录。删除一律移入回收目录不直接销毁。
               </p>
             </div>
             <div class="media-head-actions">
@@ -454,10 +454,8 @@
                 重新扫描
                 <svg class="icon"><use href="#icon-arrow"></use></svg>
               </button>
-              <label class="button button-primary media-upload-button">
-                上传素材
-                <input type="file" id="mediaUploadInput" accept="image/*,video/*,audio/*,.json,.txt,.md" multiple hidden />
-              </label>
+              <button class="button button-primary media-upload-button" type="button" id="mediaUploadBtn">上传素材</button>
+              <input type="file" id="mediaUploadInput" multiple hidden />
             </div>
           </div>
 
@@ -576,6 +574,21 @@
             </button>
             <button class="text-button media-danger" type="button" id="mediaTrash">移入回收</button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="media-pick" id="mediaUploadPick" aria-hidden="true">
+      <div class="media-pick-backdrop" data-close-pick></div>
+      <div class="media-pick-dialog" role="dialog" aria-modal="true" aria-labelledby="mediaPickTitle">
+        <h3 id="mediaPickTitle">上传素材到项目</h3>
+        <p class="media-pick-note">文件将存入所选项目根目录的「上传」文件夹（图片 / 视频 / 音频）。</p>
+        <label class="media-pick-field" for="mediaUploadProject">目标项目</label>
+        <select id="mediaUploadProject" class="media-pick-select"></select>
+        <p class="media-pick-empty" id="mediaPickEmpty" hidden>没有已授权的项目。先在剧情导演台 / 数字人视频里打开一次项目完成目录授权。</p>
+        <div class="media-pick-actions">
+          <button class="text-button" type="button" data-close-pick>取消</button>
+          <button class="button button-primary" type="button" id="mediaPickChoose">选择文件</button>
         </div>
       </div>
     </div>
