@@ -95,11 +95,143 @@
     return row;
   }
 
-  function epRow(ep) {
+  function epRow(proj, ep) {
     const row = el("div", "ep-row");
     row.appendChild(el("span", "ep-name", ep.name));
-    DATA.judgeEpisode(ep).columns.forEach((c) => row.appendChild(colNode(c, false)));
+    DATA.judgeEpisode(ep).columns.forEach((c) => {
+      const node = colNode(c, false);
+      if ((c.key === "assets" || c.key === "video") && ep[c.key === "assets" ? "assetTotal" : "videoTotal"] > 0) {
+        node.classList.add("clickable");
+        node.title = c.key === "assets" ? "查看资产图" : "查看成片";
+        node.addEventListener("click", (e) => { e.stopPropagation(); openArtifacts(proj, ep, c.key); });
+      }
+      row.appendChild(node);
+    });
     return row;
+  }
+
+  // ---- 产物弹层（资产图墙 / 成片列表，点开才读 blob） ----
+  let overlay = null;
+  const objUrls = new Set();
+  function objUrl(blob) { const u = URL.createObjectURL(blob); objUrls.add(u); return u; }
+  function closeOverlay() {
+    if (!overlay) return;
+    overlay.remove();
+    overlay = null;
+    objUrls.forEach((u) => URL.revokeObjectURL(u));
+    objUrls.clear();
+  }
+
+  async function blobTo(token, rel) {
+    try { return await FS.readBlob(token, rel); }
+    catch (e) { return { error: (e && e.message) || String(e) }; }
+  }
+
+  function mediaCell(token, dir, name, kind, cap) {
+    const cell = el("div", "art-cell");
+    const box = el("div", "art-box");
+    box.appendChild(el("div", "art-loading", "载入…"));
+    cell.appendChild(box);
+    if (cap) cell.appendChild(el("div", "art-cap", cap));
+    blobTo(token, `${dir}/${name}`).then((file) => {
+      if (!box.isConnected) return;
+      if (file.error) { box.replaceChildren(el("div", "art-err", file.error)); return; }
+      box.replaceChildren();
+      if (kind === "video") {
+        const v = el("video");
+        v.src = objUrl(file);
+        v.controls = true; v.preload = "metadata"; v.playsInline = true;
+        box.appendChild(v);
+      } else {
+        const img = el("img", "art-img");
+        img.src = objUrl(file);
+        img.alt = cap || name;
+        img.addEventListener("click", () => {
+          const zoom = el("div", "art-zoom");
+          const big = el("img");
+          big.src = img.src;
+          big.addEventListener("click", () => zoom.remove());
+          zoom.appendChild(big);
+          zoom.addEventListener("click", (e) => { if (e.target === zoom) zoom.remove(); });
+          overlay.appendChild(zoom);
+        });
+        box.appendChild(img);
+      }
+    });
+    return cell;
+  }
+
+  function versionRow(token, dir, id, names, kind, title) {
+    const row = el("div", "art-row");
+    const head = el("div", "art-row-head");
+    head.appendChild(el("span", "art-id", id));
+    if (title) head.appendChild(el("span", "art-title", title));
+    row.appendChild(head);
+    const strip = el("div", "art-strip");
+    names.forEach((n) => strip.appendChild(mediaCell(token, dir, n, kind, names.length > 1 ? n : "")));
+    row.appendChild(strip);
+    return row;
+  }
+
+  function section(host, label, count) {
+    const h = el("div", "art-sec");
+    h.appendChild(el("span", null, label));
+    if (count != null) h.appendChild(el("span", "art-sec-n", String(count)));
+    host.appendChild(h);
+    return h;
+  }
+
+  function openArtifacts(proj, ep, key) {
+    closeOverlay();
+    overlay = el("div", "art-overlay");
+    const modal = el("div", "art-modal");
+    const head = el("div", "art-head");
+    head.appendChild(el("strong", null, `${proj.name} · ${ep.name} · ${key === "assets" ? "资产图" : "成片"}`));
+    const close = el("button", "art-close", "关闭");
+    close.addEventListener("click", closeOverlay);
+    head.appendChild(close);
+    modal.appendChild(head);
+
+    const bodyEl = el("div", "art-body");
+    modal.appendChild(bodyEl);
+    overlay.appendChild(modal);
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) closeOverlay(); });
+    document.body.appendChild(overlay);
+
+    if (key === "video") {
+      const g = DATA.groupVideos(ep);
+      const autoIds = Object.keys(g.auto), manIds = Object.keys(g.manual);
+      const missing = (ep.unitIds || []).filter((id) => !g.auto[id] && !g.manual[id]);
+      if (autoIds.length) {
+        section(bodyEl, "出片", autoIds.length);
+        autoIds.forEach((id) => bodyEl.appendChild(versionRow(proj.token, DATA.videoDir(ep.name, false), id, g.auto[id], "video", ep.unitTitles[id])));
+      }
+      if (manIds.length) {
+        section(bodyEl, "手动出片", manIds.length);
+        manIds.forEach((id) => bodyEl.appendChild(versionRow(proj.token, DATA.videoDir(ep.name, true), id, g.manual[id], "video", ep.unitTitles[id])));
+      }
+      if (missing.length) {
+        section(bodyEl, "未出片", missing.length);
+        bodyEl.appendChild(el("div", "art-missing", missing.map((id) => id + (ep.unitTitles[id] ? " " + ep.unitTitles[id] : "")).join("、")));
+      }
+      if (!autoIds.length && !manIds.length && !missing.length) bodyEl.appendChild(el("div", "art-missing", "没有分镜单元，无从出片。"));
+    } else {
+      const g = DATA.groupAssets(ep);
+      const ids = ep.assetIds || [];
+      const hit = ids.filter((id) => g[id]);
+      const miss = ids.filter((id) => !g[id]);
+      if (hit.length) {
+        section(bodyEl, "已出图", hit.length);
+        const grid = el("div", "art-grid");
+        hit.forEach((id) => g[id].forEach((n) => grid.appendChild(mediaCell(proj.token, DATA.assetDir(ep.name), n, "img", `${id}${g[id].length > 1 ? " · " + n : ""}${ep.assetNames[id] ? " " + ep.assetNames[id] : ""}`))));
+        bodyEl.appendChild(grid);
+      }
+      if (miss.length) {
+        section(bodyEl, "缺图", miss.length);
+        bodyEl.appendChild(el("div", "art-missing", miss.map((id) => id + (ep.assetNames[id] ? " " + ep.assetNames[id] : "")).join("、")));
+      }
+      if (!ids.length) bodyEl.appendChild(el("div", "art-missing", "没有资产清单（先跑资产提取）。"));
+    }
   }
 
   function projCard(p) {
@@ -133,7 +265,7 @@
       pad.appendChild(el("div", "proj-state", "还没有剧集（导入小说会自动建集）。"));
     } else {
       pad.appendChild(epHeadRow());
-      p.episodes.forEach((ep) => pad.appendChild(epRow(ep)));
+      p.episodes.forEach((ep) => pad.appendChild(epRow(p, ep)));
     }
     panel.appendChild(pad);
 
@@ -158,7 +290,7 @@
 
   function summaryView() {
     const inner = el("div", "tasks-inner");
-    inner.appendChild(el("p", "head-note", "按项目汇总每集 剧本 / 分镜 / 资产图 / 成片 的产出进度。点项目展开看每集。"));
+    inner.appendChild(el("p", "head-note", "按项目汇总每集 剧本 / 分镜 / 资产图 / 成片 的产出进度。点项目展开看每集，点「资产图 / 成片」列看具体产物。"));
     if (state.loading) {
       inner.appendChild(el("div", "empty", "扫描中…"));
       return inner;
@@ -179,6 +311,7 @@
   }
 
   function render() {
+    closeOverlay();
     body.replaceChildren();
     if (state.view === "queue") {
       body.appendChild(soonView("任务队列", "跨工作区的生成任务总览（进行中/失败）将在后续版本接入。"));
@@ -200,6 +333,7 @@
     render();
   });
   refreshBtn.addEventListener("click", () => { scan(); toast("已重新扫描"); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeOverlay(); });
 
   scan();
 })();

@@ -29,7 +29,7 @@
 
     const scriptDone = SCRIPT_FILE_NAMES.filter(has).length;
 
-    let units = 0, missingPrompt = 0, truncated = 0, unitIds = [];
+    let units = 0, missingPrompt = 0, truncated = 0, unitIds = [], unitTitles = {};
     if (has("H3分镜.md")) {
       try {
         const { text } = await fs.readText(token, `剧集/${epName}/H3分镜.md`);
@@ -38,14 +38,17 @@
         missingPrompt = parsed.stats.missingPrompt;
         truncated = (parsed.stats.truncated || []).length;
         unitIds = parsed.units.map((u) => u.id);
+        parsed.units.forEach((u) => { if (u.id && u.title) unitTitles[u.id] = u.title; });
       } catch (_) { /* 读/解析失败：分镜列按 0 单元，不废整集 */ }
     }
 
-    let assetIds = [];
+    let assetIds = [], assetNames = {};
     if (has("资产生图提示词.md")) {
       try {
         const { text } = await fs.readText(token, `剧集/${epName}/资产生图提示词.md`);
-        assetIds = render.parseAssetPrompts(text).items.map((i) => i.id);
+        const items = render.parseAssetPrompts(text).items;
+        assetIds = items.map((i) => i.id);
+        items.forEach((i) => { if (i.id && i.name) assetNames[i.id] = i.name; });
       } catch (_) { /* 退化成无 ID */ }
     }
 
@@ -53,16 +56,22 @@
     try { assetFiles = (await fs.listDir(token, `剧集/${epName}/${ASSETS_DIR}`)).files.map((f) => f.name); } catch (_) { /* 目录不存在＝0 图 */ }
     const assetHit = assetIds.filter((id) => assetFiles.some((n) => imgRe(id).test(n))).length;
 
+    // 成片＝videos/（出片）+ videos/manual/（手动出片）并集；口径同 story.videosDir。
     let videoFiles = [];
-    try { videoFiles = (await fs.listDir(token, `剧集/${epName}/${VIDEOS_DIR}`)).files.map((f) => f.name); } catch (_) { /* 0 片 */ }
-    const videoHit = unitIds.filter((id) => videoFiles.some((n) => vidRe(id).test(n))).length;
+    for (const manual of [false, true]) {
+      try {
+        const dir = `剧集/${epName}/${VIDEOS_DIR}${manual ? "/manual" : ""}`;
+        (await fs.listDir(token, dir)).files.forEach((f) => videoFiles.push({ name: f.name, manual }));
+      } catch (_) { /* 目录不存在＝无片 */ }
+    }
+    const videoHit = unitIds.filter((id) => videoFiles.some((v) => vidRe(id).test(v.name))).length;
 
     return {
       name: epName,
       scriptDone, scriptTotal: SCRIPT_FILE_NAMES.length,
-      boardReady: has("H3分镜.md"), units, missingPrompt, truncated,
-      assetTotal: assetIds.length, assetHit,
-      videoTotal: unitIds.length, videoHit,
+      boardReady: has("H3分镜.md"), units, missingPrompt, truncated, unitIds, unitTitles,
+      assetTotal: assetIds.length, assetHit, assetIds, assetNames, assetFiles,
+      videoTotal: unitIds.length, videoHit, videoFiles,
     };
   }
 
@@ -118,9 +127,33 @@
     return Promise.all((projects || []).map((p) => scanProject(fs, render, p, opts)));
   }
 
+  /* ---- 产物弹层用：路径 + ID→文件分组（纯函数，可测） ---- */
+  const assetDir = (epName) => `剧集/${epName}/${ASSETS_DIR}`;
+  const videoDir = (epName, manual) => `剧集/${epName}/${VIDEOS_DIR}${manual ? "/manual" : ""}`;
+  // 按 ID 分组文件名：同 story 口径（ID 精确 + (-N) 版本后缀），组内按 -N 升序，无后缀视作 1。
+  function groupById(ids, names, re) {
+    const num = (n) => { const m = /-(\d+)\./.exec(n); return m ? Number(m[1]) : 1; };
+    const out = {};
+    (ids || []).forEach((id) => {
+      const hit = (names || []).filter((n) => re(id).test(n)).sort((a, b) => num(a) - num(b) || a.localeCompare(b));
+      if (hit.length) out[id] = hit;
+    });
+    return out;
+  }
+  const groupAssets = (ep) => groupById(ep.assetIds || [], ep.assetFiles || [], imgRe);
+  // 成片：出片 + 手动片分开分组（视图据此标「手动」）。
+  function groupVideos(ep) {
+    const files = ep.videoFiles || [];
+    return {
+      auto: groupById(ep.unitIds || [], files.filter((f) => !f.manual).map((f) => f.name), vidRe),
+      manual: groupById(ep.unitIds || [], files.filter((f) => f.manual).map((f) => f.name), vidRe),
+    };
+  }
+
   const api = {
     EP_FILE_NAMES, SCRIPT_FILE_NAMES, ASSETS_DIR, VIDEOS_DIR,
     isEpisodeName, imgRe, vidRe, scanEpisode, judgeEpisode, scanProject, scanAll,
+    assetDir, videoDir, groupById, groupAssets, groupVideos,
   };
   if (typeof window !== "undefined") window.__MS_TASKS_DATA__ = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
