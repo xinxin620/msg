@@ -991,11 +991,12 @@ function closeMediaPick() {
 // 项目源上传：逐个 writeBinary 落「上传/」，成功就地并入当前源 items（不整源重扫）。
 async function uploadMediaToFsa(files) {
   const fsa = MEDIA_FSA();
-  const token = $("#mediaUploadProject")?.value;
+  const sel = $("#mediaUploadProject");
+  const token = sel?.value;
   if (!fsa || !token) return;
   const slot = state.mediaFsa[state.mediaSource];
-  const project = slot.items.find((i) => i.token === token)?.project
-    || (await fsa.listAuthedProjects()).find((p) => p.token === token)?.name || "项目";
+  // 项目名直接取下拉选中项（同步，不再 await listAuthedProjects 走 IDB）
+  const project = sel.options[sel.selectedIndex]?.textContent || "项目";
   let ok = 0;
   const failed = [];
   for (let index = 0; index < files.length; index += 1) {
