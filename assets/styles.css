@@ -4234,6 +4234,17 @@ main > .page.is-visible { display: block; }
 main > .page .section-space { padding-bottom: 40px; }
 
 /* 素材管理 */
+.media-sources { margin-bottom: 12px; }
+.media-sources + .media-upload-bar { margin-top: 0; }
+.media-card-group {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.media-lightbox-actions a.text-button { text-decoration: none; }
 .media-head-actions {
   display: flex;
   align-items: center;

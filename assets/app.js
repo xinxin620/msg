@@ -60,7 +60,25 @@ const state = {
   mediaLoaded: false,
   mediaLoading: false,
   mediaActive: null,
+  mediaShown: [], // 当前源+类型过滤后的渲染数组（卡片按位置索引取 item）
+  mediaSource: "canvas", // canvas=服务器根枚举；story/motion=项目授权目录 FSA 只读
+  mediaFsa: {
+    story: { items: [], loaded: false, loading: false, noAuth: [], errors: [] },
+    motion: { items: [], loaded: false, loading: false, noAuth: [], errors: [] },
+  },
 };
+
+const MEDIA_FSA = () => window.__MS_MEDIA_FSA__ || null;
+const MEDIA_SOURCES = [
+  { id: "canvas", label: "画布" },
+  { id: "story", label: "剧情导演台" },
+  { id: "motion", label: "数字人视频" },
+];
+
+function currentMediaItems() {
+  if (state.mediaSource === "canvas") return state.mediaItems;
+  return state.mediaFsa[state.mediaSource].items;
+}
 
 // 观看进度：anime -> 已观看集数集合。首次访问带演示数据。
 const PROGRESS_DEFAULTS = { "after-rain": [1, 2, 3, 4, 5, 6], "midnight-line": [1, 2] };
@@ -882,11 +900,74 @@ async function loadMedia() {
   }
 }
 
+// FSA 源（剧情导演台/数字人视频）：只读扫描项目授权目录；首次进入才扫，重扫先 revoke 旧 blob URL。
+async function loadMediaFsa(source) {
+  const fsa = MEDIA_FSA();
+  const slot = state.mediaFsa[source];
+  if (!fsa) {
+    slot.loaded = true;
+    slot.errors = ["目录授权模块未加载，请刷新页面"];
+    renderMediaFilter();
+    renderMediaGrid();
+    return;
+  }
+  if (slot.loading) return;
+  slot.loading = true;
+  const grid = $("#mediaGrid");
+  if (grid) grid.innerHTML = `<div class="media-empty">正在读取项目目录…</div>`;
+  try {
+    const result = source === "story" ? await fsa.scanStory() : await fsa.scanMotion();
+    slot.items = result.items;
+    slot.noAuth = result.noAuth;
+    slot.errors = result.errors;
+    slot.loaded = true;
+  } catch (error) {
+    slot.items = [];
+    slot.loaded = false;
+    slot.errors = [(error && error.message) || String(error)];
+  } finally {
+    slot.loading = false;
+    renderMediaFilter();
+    renderMediaGrid();
+  }
+}
+
+function renderMediaSources() {
+  const bar = $("#mediaSources");
+  if (!bar) return;
+  const hasFsa = !!MEDIA_FSA();
+  bar.innerHTML = MEDIA_SOURCES.map(
+    (s) => {
+      const disabled = s.id !== "canvas" && !hasFsa;
+      return `
+        <button class="filter-chip ${s.id === state.mediaSource ? "is-active" : ""}"
+          type="button" data-media-source="${s.id}" ${disabled ? "disabled title=\"目录授权模块未加载\"" : ""}>${s.label}</button>
+      `;
+    },
+  ).join("");
+  const upload = document.querySelector(".media-upload-button");
+  if (upload) upload.style.display = state.mediaSource === "canvas" ? "" : "none";
+}
+
+async function switchMediaSource(source) {
+  if (source === state.mediaSource) return;
+  state.mediaSource = source;
+  state.mediaKind = "全部";
+  renderMediaSources();
+  if (source !== "canvas") {
+    const slot = state.mediaFsa[source];
+    if (!slot.loaded && !slot.loading) await loadMediaFsa(source);
+  }
+  renderMediaFilter();
+  renderMediaGrid();
+}
+
 function renderMediaFilter() {
   const bar = $("#mediaFilter");
   if (!bar) return;
-  const counts = { 全部: state.mediaItems.length };
-  state.mediaItems.forEach((item) => {
+  const items = currentMediaItems();
+  const counts = { 全部: items.length };
+  items.forEach((item) => {
     counts[item.kind] = (counts[item.kind] || 0) + 1;
   });
   bar.innerHTML = Object.keys(MEDIA_KIND_LABELS)
@@ -904,34 +985,51 @@ function renderMediaGrid() {
   const grid = $("#mediaGrid");
   if (!grid) return;
 
-  if (!state.mediaLoaded) {
+  const isCanvas = state.mediaSource === "canvas";
+  const slot = isCanvas ? null : state.mediaFsa[state.mediaSource];
+  if (isCanvas && !state.mediaLoaded) {
     grid.innerHTML = `<div class="media-empty">尚未扫描。点右上角「重新扫描」读取本地生成目录。</div>`;
     return;
   }
+  if (!isCanvas && slot && !slot.loaded) {
+    grid.innerHTML = `<div class="media-empty">${slot.loading ? "正在读取项目目录…" : escapeHtml((slot.errors[0]) || "尚未扫描。")}</div>`;
+    return;
+  }
 
-  const items = state.mediaItems
+  const items = currentMediaItems()
     .filter((item) => state.mediaKind === "全部" || item.kind === state.mediaKind)
     .sort((a, b) => b.mtime - a.mtime);
+  state.mediaShown = items; // 卡片按位置索引取回，避免跨源 indexOf 错乱
 
   if (!items.length) {
-    grid.innerHTML = `<div class="media-empty">${state.mediaItems.length ? "这个类型暂时没有文件。" : "生成目录里还没有可管理的图片、视频或音频。去画布跑一次生成，再回来看看。"}</div>`;
+    let empty = "这个来源暂时没有可显示的文件。";
+    if (isCanvas) {
+      empty = state.mediaItems.length
+        ? "这个类型暂时没有文件。"
+        : "生成目录里还没有可管理的图片、视频或音频。去画布跑一次生成，再回来看看。";
+    } else if (slot.noAuth.length) {
+      empty = `未授权项目：${slot.noAuth.join("、")}（去剧情导演台/数字人视频打开一次项目即可授权）`;
+    }
+    grid.innerHTML = `<div class="media-empty">${escapeHtml(empty)}</div>`;
     return;
   }
 
   grid.innerHTML = items
-    .map((item) => {
-      const preview =
-        item.kind === "image"
+    .map((item, pos) => {
+      const placeholder = item.kind === "image" ? "▦" : item.kind === "video" ? "▶" : item.kind === "audio" ? "♪" : "T";
+      const preview = isCanvas
+        ? item.kind === "image"
           ? `<img class="media-thumb-img" src="${mediaSrc(item)}" alt="" loading="lazy" />`
           : item.kind === "video"
             ? `<video class="media-thumb-img" src="${mediaSrc(item)}#t=0.5" muted preload="metadata"></video>`
-            : item.kind === "audio"
-              ? `<span class="media-thumb-icon">♪</span>`
-              : `<span class="media-thumb-icon">T</span>`;
+            : `<span class="media-thumb-icon">${placeholder}</span>`
+        : `<span class="media-thumb-icon">${placeholder}</span>`; // FSA 缩略图渲染后异步换真图
+      const groupLine = item.group ? `<p class="media-card-group" title="${escapeHtml(item.path)}">${escapeHtml(item.group)}</p>` : "";
       return `
-        <article class="media-card" data-media-index="${state.mediaItems.indexOf(item)}" tabindex="0">
+        <article class="media-card" data-media-pos="${pos}" tabindex="0">
           <div class="media-thumb">${preview}<span class="media-kind">${MEDIA_KIND_LABELS[item.kind] || item.kind}</span></div>
           <div class="media-card-info">
+            ${groupLine}
             <h3 title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</h3>
             <p>${formatDate(item.mtime)} · ${formatBytes(item.size)}</p>
           </div>
@@ -939,30 +1037,68 @@ function renderMediaGrid() {
       `;
     })
     .join("");
+
+  if (!isCanvas) fillFsaThumbs(grid, items);
 }
 
-function openMediaLightbox(item) {
+// FSA 缩略图：blob URL 由 media-fsa 缓存（懒句柄不占内存），逐卡异步填，失败留图标。
+async function fillFsaThumbs(grid, items) {
+  const fsa = MEDIA_FSA();
+  if (!fsa) return;
+  const cards = [...grid.querySelectorAll(".media-card")];
+  await Promise.all(
+    items.map(async (item, i) => {
+      if (item.kind !== "image" && item.kind !== "video") return;
+      const thumb = cards[i]?.querySelector(".media-thumb");
+      if (!thumb) return;
+      const url = await fsa.srcFor(item);
+      if (!url || !thumb.isConnected) return;
+      const node =
+        item.kind === "image"
+          ? Object.assign(document.createElement("img"), { className: "media-thumb-img", src: url, alt: "", loading: "lazy" })
+          : Object.assign(document.createElement("video"), { className: "media-thumb-img", src: `${url}#t=0.5`, muted: true, preload: "metadata" });
+      thumb.prepend(node);
+    }),
+  );
+}
+
+async function openMediaLightbox(item) {
   const box = $("#mediaLightbox");
   const stage = $("#mediaLightboxStage");
   if (!box || !stage || !item) return;
   state.mediaActive = item;
+  const isCanvas = item.source !== "fsa";
+  const url = isCanvas ? mediaSrc(item) : await (MEDIA_FSA()?.srcFor(item) || Promise.resolve(null));
 
   let media = "";
-  if (item.kind === "image") media = `<img src="${mediaSrc(item)}" alt="${escapeHtml(item.name)}" />`;
-  else if (item.kind === "video") media = `<video src="${mediaSrc(item)}" controls autoplay></video>`;
-  else if (item.kind === "audio") media = `<audio src="${mediaSrc(item)}" controls autoplay></audio>`;
+  if (!url) media = `<pre class="media-text-preview">文件读取失败（可能已被移动或删除）</pre>`;
+  else if (item.kind === "image") media = `<img src="${url}" alt="${escapeHtml(item.name)}" />`;
+  else if (item.kind === "video") media = `<video src="${url}" controls autoplay></video>`;
+  else if (item.kind === "audio") media = `<audio src="${url}" controls autoplay></audio>`;
   else media = `<pre class="media-text-preview" id="mediaTextPreview">加载中…</pre>`;
   stage.innerHTML = media;
 
   $("#mediaLightboxTitle").textContent = item.name;
-  $("#mediaLightboxMeta").textContent = `${state.mediaRoots[item.root] || ""}/${item.path} · ${formatBytes(item.size)} · ${formatDate(item.mtime)}`;
+  $("#mediaLightboxMeta").textContent = isCanvas
+    ? `${state.mediaRoots[item.root] || ""}/${item.path} · ${formatBytes(item.size)} · ${formatDate(item.mtime)}`
+    : `${item.project} · ${item.path} · ${formatBytes(item.size)} · ${formatDate(item.mtime)}`;
+
+  const dl = $("#mediaDownload");
+  if (dl) {
+    dl.href = url || "#";
+    dl.download = item.name;
+    dl.style.display = url ? "" : "none";
+  }
+  $("#mediaCopyPath")?.style.setProperty("display", url ? "" : "none");
+  $("#mediaOpenFolder")?.style.setProperty("display", isCanvas ? "" : "none");
+  $("#mediaTrash")?.style.setProperty("display", isCanvas ? "" : "none");
 
   box.classList.add("is-open");
   box.setAttribute("aria-hidden", "false");
   document.body.classList.add("is-locked");
 
-  if (item.kind === "text") {
-    fetch(mediaSrc(item))
+  if (url && isCanvas && item.kind === "text") {
+    fetch(url)
       .then((r) => r.text())
       .then((text) => {
         const pre = $("#mediaTextPreview");
@@ -974,6 +1110,15 @@ function openMediaLightbox(item) {
       });
   }
   window.setTimeout(() => box.querySelector(".media-lightbox-close")?.focus(), 80);
+}
+
+function copyActiveMediaPath() {
+  const item = state.mediaActive;
+  if (!item) return;
+  const text = item.source === "fsa" ? `${item.project}/${item.path}` : `${state.mediaRoots[item.root] || ""}/${item.path}`;
+  const done = () => showToast("路径已复制");
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, () => window.prompt("复制路径：", text));
+  else window.prompt("复制路径：", text);
 }
 
 function closeMediaLightbox() {
@@ -1382,7 +1527,10 @@ function showPage(page) {
   });
   const active = document.querySelector(`#main > .page[data-page="${target}"]`);
   if (active) active.scrollTop = 0;
-  if (target === "media" && !state.mediaLoaded && !state.mediaLoading) loadMedia();
+  if (target === "media") {
+    renderMediaSources();
+    if (!state.mediaLoaded && !state.mediaLoading) loadMedia();
+  }
   closeMobileMenu();
 }
 
@@ -1533,7 +1681,14 @@ function setupEvents() {
     renderSchedule(state.activeDay);
   });
 
-  $("#mediaRefresh")?.addEventListener("click", loadMedia);
+  $("#mediaRefresh")?.addEventListener("click", () => {
+    if (state.mediaSource === "canvas") { loadMedia(); return; }
+    MEDIA_FSA()?.dispose();
+    const slot = state.mediaFsa[state.mediaSource];
+    slot.loaded = false;
+    slot.errors = [];
+    loadMediaFsa(state.mediaSource);
+  });
 
   $("#mediaUploadInput")?.addEventListener("change", (event) => {
     const files = event.target.files;
@@ -1564,15 +1719,22 @@ function setupEvents() {
     renderMediaGrid();
   });
 
+  $("#mediaSources")?.addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-media-source]");
+    if (!chip || chip.disabled) return;
+    switchMediaSource(chip.dataset.mediaSource);
+  });
+
   $("#mediaGrid")?.addEventListener("click", (event) => {
-    const card = event.target.closest("[data-media-index]");
+    const card = event.target.closest("[data-media-pos]");
     if (!card) return;
-    const item = state.mediaItems[Number(card.dataset.mediaIndex)];
+    const item = (state.mediaShown || [])[Number(card.dataset.mediaPos)];
     if (item) openMediaLightbox(item);
   });
 
   $("#mediaOpenFolder")?.addEventListener("click", openActiveMediaFolder);
   $("#mediaTrash")?.addEventListener("click", trashActiveMedia);
+  $("#mediaCopyPath")?.addEventListener("click", copyActiveMediaPath);
 
   $("#websitesFilter")?.addEventListener("click", (event) => {
     const chip = event.target.closest("[data-website-filter]");

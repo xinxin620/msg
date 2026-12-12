@@ -9,6 +9,7 @@
 至少检查：
 
 1. 主站导航「社区」右侧出现「AI 创作工作台」和「资产」；桌面导航与移动菜单文案、链接一致，均指向 `studio/index.html` 与 `gallery/index.html`，主站不再直接链到 `canvas/index.html`。导航在 1440/1280/1100/1000px 下都不得出现横向滚动。
+1b. 主站素材管理页（`#media`，`20261212-2` 起）**三源子 tab**（`#mediaSources` 内 `[data-media-source]` chip）：默认「画布」源行为与加 tab 前完全一致（`__media_index` 枚举、类型筛选、lightbox 预览/删除→回收/上传，上传按钮仅此源显示）；切「剧情导演台」「数字人视频」＝`assets/media-fsa.js` 走 `story-fs.js` FSA 句柄**只读**扫描已授权项目目录（导演台 `剧集/EPxxx/{assets,videos,videos/manual}`、数字人 `数字人/<作品>/{videos,audio,drive}`），卡片带「项目·集 / 作品·类」组标签行，缩略图 `readBlob`+`createObjectURL` 异步填（失败留占位图标），lightbox 只有「下载 / 复制路径」两动作、**无删除无打开目录**（FSA 真删不可恢复，只读拍板）。**扫描绝不弹系统目录框**（先 `hasPermission` 只 query，未授权项目进 `noAuth` 空态提示「去导演台/数字人打开一次」，绝不调 listDir）；单目录缺失吞 `NotFoundError` 不废整源；首次进某源才扫、切走再切回复用缓存、「重新扫描」先 `dispose()` revoke 旧 blob URL 再重扫；FSA 模块未加载（story-fs/media-fsa 脚本缺失）时两 chip 置灰、画布源不受影响。冒烟 `_scratch/media-fsa.test.js`（假 `__MS_STORY_FS__` 注入，18 断言：txt 不进清单/mtime 毫秒折秒/manual 单列/未授权进 noAuth/缓存命中不重复 createObjectURL/读失败返 null/dispose revoke）。
 2. 点击「AI 创作工作台」在浏览器新标签页打开工作台，而不是替换主站页面；工作台默认落在上次使用的或 hash 指定的工作区。
 3. 画布 React 根节点完成渲染，`#canvasBoot` 消失。
 4. 浏览器控制台没有未处理异常。

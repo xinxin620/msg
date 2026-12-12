@@ -14,8 +14,11 @@
     <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png?v=20261114-7" />
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261114-7" />
     <link rel="manifest" href="assets/site.webmanifest?v=20261114-7" />
-    <link rel="stylesheet" href="assets/styles.css?v=20261212-1" />
-    <script src="assets/app.js?v=20261212-1" defer></script>
+    <link rel="stylesheet" href="assets/styles.css?v=20261212-2" />
+    <!-- 素材管理 FSA 源：story-fs 与 story/tasks/motion 页同 URL 同版本（命中同一缓存）；只读扫描层见 media-fsa 头注释 -->
+    <script src="story/assets/story-fs.js?v=20261209-1" defer></script>
+    <script src="assets/media-fsa.js?v=20261212-2" defer></script>
+    <script src="assets/app.js?v=20261212-2" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -440,7 +443,7 @@
             <div>
               <h2 id="mediaTitle">素材管理</h2>
               <p class="section-description">
-                画布生成的与手动上传的图片、视频、音频统一在这里浏览、预览与整理；删除的文件移入回收目录，不直接销毁。
+                画布、剧情导演台、数字人视频的图片、视频、音频统一在这里浏览与预览。画布源可上传，删除移入回收目录不直接销毁；项目目录源只读。
               </p>
             </div>
             <div class="media-head-actions">
@@ -454,6 +457,8 @@
               </label>
             </div>
           </div>
+
+          <div class="filter-bar media-sources" role="group" aria-label="素材来源" id="mediaSources"></div>
 
           <div class="media-upload-bar" id="mediaUploadBar" hidden>
             <span id="mediaUploadText">上传中…</span>
@@ -553,6 +558,8 @@
             <p class="media-lightbox-meta" id="mediaLightboxMeta"></p>
           </div>
           <div class="media-lightbox-actions">
+            <a class="text-button" id="mediaDownload" download style="display:none">下载</a>
+            <button class="text-button" type="button" id="mediaCopyPath" style="display:none">复制路径</button>
             <button class="text-button" type="button" id="mediaOpenFolder">
               打开所在目录
               <svg class="icon"><use href="#icon-arrow"></use></svg>

@@ -1,0 +1,121 @@
+// 素材管理 · FSA 源扫描层（剧情导演台 / 数字人视频）。
+// 依赖 story-fs.js（__MS_STORY_FS__，顶层窗口直连 IndexedDB 句柄，与导演台/motion 页同源共享授权）。
+// 只读：listProjects/hasPermission/listDir/listDirDetail/readBlob，绝不写、绝不删。
+// 目录约定改动要回看 story.js（剧集/EPxxx/{assets,videos,videos/manual}）与
+// motion-data.js 头注释（数字人/<作品>/{audio,drive,videos}）。
+(() => {
+  "use strict";
+
+  const IMG_EXT = /\.(png|jpe?g|webp|gif|avif)$/i;
+  const VID_EXT = /\.(mp4|webm|mov|m4v|mkv)$/i;
+  const AUD_EXT = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i;
+
+  const kindOf = (name) =>
+    IMG_EXT.test(name) ? "image" : VID_EXT.test(name) ? "video" : AUD_EXT.test(name) ? "audio" : "other";
+
+  const FS = () => {
+    const fs = window.__MS_STORY_FS__;
+    if (!fs) throw new Error("目录授权模块未加载，请刷新页面");
+    return fs;
+  };
+
+  // 已授权项目并行扫；未授权（hasPermission 只 query 不弹窗）收进 noAuth，绝不调 listDir。
+  async function eachProject(scanOne) {
+    const fs = FS();
+    const projects = (await fs.listProjects()) || [];
+    const items = [];
+    const noAuth = [];
+    const errors = [];
+    await Promise.all(
+      projects.map(async (p) => {
+        try {
+          if (!(await fs.hasPermission(p.token))) { noAuth.push(p.name); return; }
+          const got = await scanOne(fs, p);
+          if (got && got.length) items.push(...got);
+        } catch (e) {
+          if (e && e.name === "NotFoundError") return; // 没建过该目录＝此源无产物
+          errors.push(`${p.name}：${(e && e.message) || e}`);
+        }
+      }),
+    );
+    return { items, noAuth, errors };
+  }
+
+  function detailItems(fs, p, dir, group) {
+    return fs.listDirDetail(p.token, dir).then(({ files }) =>
+      files
+        .filter((f) => kindOf(f.name) !== "other")
+        .map((f) => ({
+          source: "fsa",
+          token: p.token,
+          project: p.name,
+          group,
+          path: `${dir}/${f.name}`,
+          name: f.name,
+          kind: kindOf(f.name),
+          size: f.size,
+          mtime: Math.floor((f.lastModified || 0) / 1000), // 对齐 formatDate（秒）
+        })),
+    );
+  }
+
+  async function scanStory() {
+    return eachProject(async (fs, p) => {
+      const eps = (await fs.listDir(p.token, "剧集")).dirs
+        .map((d) => d.name)
+        .filter((n) => /^EP\d+/i.test(n));
+      const out = [];
+      for (const ep of eps) {
+        for (const [dir, label] of [
+          [`剧集/${ep}/assets`, `${ep} · 资产图`],
+          [`剧集/${ep}/videos`, `${ep} · 成片`],
+          [`剧集/${ep}/videos/manual`, `${ep} · 手动出片`],
+        ]) {
+          try { out.push(...(await detailItems(fs, p, dir, label))); }
+          catch (_) { /* 目录不存在＝该集无此类产物 */ }
+        }
+      }
+      return out;
+    });
+  }
+
+  async function scanMotion() {
+    return eachProject(async (fs, p) => {
+      const works = (await fs.listDir(p.token, "数字人")).dirs.map((d) => d.name);
+      const out = [];
+      for (const w of works) {
+        for (const [sub, label] of [
+          ["videos", `${w} · 成片`],
+          ["audio", `${w} · 音频`],
+          ["drive", `${w} · 驱动`],
+        ]) {
+          try { out.push(...(await detailItems(fs, p, `数字人/${w}/${sub}`, label))); }
+          catch (_) { /* 无此类目录 */ }
+        }
+      }
+      return out;
+    });
+  }
+
+  // blob URL 集中缓存（key=token|path）：缩略图与放大共用，dispose 统一 revoke。
+  const urlCache = new Map();
+  async function srcFor(item) {
+    const key = `${item.token}|${item.path}`;
+    if (urlCache.has(key)) return urlCache.get(key);
+    try {
+      const file = await FS().readBlob(item.token, item.path);
+      const url = URL.createObjectURL(file);
+      urlCache.set(key, url);
+      return url;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function dispose() {
+    urlCache.forEach((u) => URL.revokeObjectURL(u));
+    urlCache.clear();
+  }
+
+  window.__MS_MEDIA_FSA__ = { scanStory, scanMotion, srcFor, dispose, kindOf };
+})();
