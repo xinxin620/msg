@@ -1738,16 +1738,19 @@
       bkValue.classList.toggle("is-pinned", label.pinned);
       bkValue.title = label.pinned
         ? `已钉定「${node.data.comfyBackendName || node.data.comfyBackendId}」：只提交给它，不自动换机（机器不可达会直接报错）。改回「自动分配」即按任务池空闲派发。`
-        : "自动分配：提交前查任务池各机 /queue，挑队列最短的一台。单台 ComfyUI 自身仍是串行队列，并行靠多台。";
+        : "自动分配：提交前查任务池各机 /queue，挑队列最短的一台（平分秋色本机优先）。「上次」是最近一次实际提交到的机器，仅回显、不钉定。单台 ComfyUI 自身仍是串行队列，并行靠多台。";
     }
   }
 
-  // 后端行显示文案：钉定显示机器名（卡已删则标「已删除」并仍按自动执行），自动显示池概览
+  // 后端行显示文案：钉定显示机器名（卡已删则标「已删除」并仍按自动执行），自动显示池概览；
+  // 未钉定时若跑过，追加「上次「机器名」」——自动分配落点每次现挑，用户需要知道实际去了哪台
   function backendLabel(node) {
     const id = String(node?.data?.comfyBackendId || "");
     if (!id) {
       const members = POOL() ? POOL().poolMembers(readComfyState()) : [];
-      return { text: members.length > 1 ? `自动分配（池内 ${members.length} 台）` : "自动分配", pinned: false };
+      const base = members.length > 1 ? `自动分配（池内 ${members.length} 台）` : "自动分配";
+      const last = String(node?.data?.comfyLastBackendName || "");
+      return { text: last ? `${base} · 上次「${last}」` : base, pinned: false };
     }
     const cs = readComfyState();
     const p = POOL() ? POOL().profileById(cs, id) : (cs.profiles || []).find(x => x.id === id);
@@ -2826,6 +2829,9 @@
       }
       const promptId = submitPayload?.prompt_id;
       if (!promptId) throw new Error("ComfyUI 没有返回任务编号，无法跟踪结果。");
+      // 落点回显与「钉定」分字段：comfyBackendId 只由用户在下拉里写（旧版成功后写回它，
+      // 自动分配跑一次就被静默钉死在那台，后续不再摊派——20261212-5 起拆干净）。
+      patchNodeData(node.id, { comfyLastBackendId: target.id, comfyLastBackendName: target.name });
       showToast(`任务已提交到「${target.name}」，等待执行…`);
 
       const startedAt = Date.now();
@@ -2858,7 +2864,9 @@
             ...(outputs.audios || []).slice(0, 4).map(item => ({ kind: "audio", fileName: item.filename, subfolder: item.subfolder, type: item.type, viewUrl: viewUrl(url, item) })),
             ...(outputs.texts || []).slice(0, 4).map(text => ({ kind: "text", textContent: text })),
           ];
-          patchNodeData(node.id, { status: "success", results, activeResultIndex: 0, comfyBackendId: target.id, comfyBackendName: target.name });
+          // 只刷新落点回显，绝不写 comfyBackendId（钉定字段归用户下拉独占）——旧版这里写回
+          // 钉定＝自动分配成功一次就被静默钉死在该台，后续不再摊派（20261212-5 修）
+          patchNodeData(node.id, { status: "success", results, activeResultIndex: 0, comfyLastBackendId: target.id, comfyLastBackendName: target.name });
           showToast(`「${target.name}」生成完成：${outputs.images.length} 张图片${outputs.videos.length ? `、${outputs.videos.length} 个视频` : ""}${(outputs.audios || []).length ? `、${outputs.audios.length} 段音频` : ""}${(outputs.texts || []).length ? `、${outputs.texts.length} 段文本` : ""}`, "success");
           break;
         }
