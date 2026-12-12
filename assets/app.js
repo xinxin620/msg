@@ -1,20 +1,16 @@
 const weekdayLabels = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
-// 站点数据全部在 data/*.json（「数据管理」页可上传/编辑，POST /__data/ 写回）。
+// 站点数据全部在 data/*.json（app.js 启动 fetch；改数据直接编辑文件，刷新即生效）。
 let animeLibrary = [];
 let scheduleMap = {};
 let websiteDirectory = [];
 let communityTopics = [];
 
 const SITE_DATA = [
-  { key: "animeLibrary", file: "data/anime.json", label: "番剧库", shape: "array",
-    hint: "数组，每项一部番：id/title/en/kanji/theme/genres/year/score/episodes/status/badge/studio/synopsis，可选 featured:true 设为首页推荐。" },
-  { key: "scheduleMap", file: "data/schedule.json", label: "新番排播", shape: "object",
-    hint: "对象，键为周一…周日，值为 [[番剧id, '24:00'], …]，id 必须存在于番剧库。" },
-  { key: "websiteDirectory", file: "data/websites.json", label: "网站大全", shape: "array",
-    hint: "数组，每项一个分类：category/icon/sites[]，site 含 name/url/desc。" },
-  { key: "communityTopics", file: "data/community.json", label: "社区话题", shape: "array",
-    hint: "数组，每项一个话题：id/author/avatar/avatarClass/title/excerpt/hashtag/replies/likes/minutesAgo，可选 large/theme/ghost/tag。" },
+  { key: "animeLibrary", file: "data/anime.json" },
+  { key: "scheduleMap", file: "data/schedule.json" },
+  { key: "websiteDirectory", file: "data/websites.json" },
+  { key: "communityTopics", file: "data/community.json" },
 ];
 
 async function loadSiteData() {
@@ -39,256 +35,6 @@ async function loadSiteData() {
 function featuredAnime() {
   return animeLibrary.find((anime) => anime.featured) || animeLibrary[0];
 }
-
-// ---------- 数据管理：在线编辑 / 上传 / 写回 ----------
-
-let dataActiveKey = "animeLibrary";
-const dataDirty = new Set();
-
-function siteDataEntry(key) {
-  return SITE_DATA.find((entry) => entry.key === key);
-}
-
-function currentDataValue(key) {
-  return { animeLibrary, scheduleMap, websiteDirectory, communityTopics }[key];
-}
-
-function renderDataTabs() {
-  const tabs = $("#dataTabs");
-  if (!tabs) return;
-  tabs.innerHTML = SITE_DATA.map(
-    (entry) => `
-      <button class="filter-chip ${entry.key === dataActiveKey ? "is-active" : ""}"
-        type="button" role="tab" data-data-key="${entry.key}"
-        aria-selected="${entry.key === dataActiveKey}">${entry.label}${dataDirty.has(entry.key) ? " ·" : ""}</button>
-    `,
-  ).join("");
-}
-
-function renderDataEditor() {
-  const entry = siteDataEntry(dataActiveKey);
-  const area = $("#dataEditor");
-  const hint = $("#dataEditorHint");
-  const error = $("#dataError");
-  if (!entry || !area) return;
-  if (error) error.textContent = "";
-  if (hint) hint.textContent = entry.hint;
-  area.value = JSON.stringify(currentDataValue(entry.key), null, 2);
-  renderDataTabs();
-}
-
-function validateDataText(key, text) {
-  const entry = siteDataEntry(key);
-  let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch (error) {
-    return { ok: false, error: `JSON 语法错误：${error.message}` };
-  }
-  if (entry.shape === "array" && !Array.isArray(parsed)) return { ok: false, error: "顶层必须是数组" };
-  if (entry.shape === "object" && (Array.isArray(parsed) || typeof parsed !== "object" || parsed === null)) {
-    return { ok: false, error: "顶层必须是对象" };
-  }
-  if (key === "scheduleMap") {
-    const ids = new Set(animeLibrary.map((anime) => anime.id));
-    for (const [day, entries] of Object.entries(parsed)) {
-      if (!Array.isArray(entries)) return { ok: false, error: `${day} 的值必须是数组` };
-      for (const pair of entries) {
-        if (!Array.isArray(pair) || pair.length !== 2) return { ok: false, error: `${day} 内每项必须是 [番剧id, "时间"]` };
-        if (!ids.has(pair[0])) return { ok: false, error: `${day} 引用了番剧库不存在的 id「${pair[0]}」` };
-      }
-    }
-  }
-  if (key === "animeLibrary") {
-    const missing = parsed.filter((anime) => !anime.id || !anime.title || !anime.theme);
-    if (missing.length) return { ok: false, error: "每项至少要有 id / title / theme 字段" };
-    const dup = parsed.map((anime) => anime.id).filter((id, index, all) => all.indexOf(id) !== index);
-    if (dup.length) return { ok: false, error: `id 重复：${[...new Set(dup)].join("、")}` };
-  }
-  return { ok: true, parsed };
-}
-
-function setDataStatus(text, kind = "") {
-  const status = $("#dataStatus");
-  if (!status) return;
-  status.textContent = text;
-  status.className = `data-status ${kind}`;
-}
-
-async function saveActiveData() {
-  const entry = siteDataEntry(dataActiveKey);
-  const result = validateDataText(entry.key, $("#dataEditor").value);
-  const error = $("#dataError");
-  if (!result.ok) {
-    if (error) error.textContent = result.error;
-    showToast("数据格式有误，未保存");
-    return;
-  }
-  if (error) error.textContent = "";
-  setDataStatus("保存中…");
-  try {
-    const response = await fetch(`/__data/${entry.file.split("/")[1]}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(result.parsed),
-    });
-    const data = await response.json();
-    if (!data.ok) throw new Error(data.error || "保存失败");
-    applyDataValue(entry.key, result.parsed);
-    dataDirty.delete(entry.key);
-    renderAll();
-    renderDataEditor();
-    setDataStatus(`已保存到 ${entry.file} · 全站已生效`, "is-ok");
-    showToast(`《${entry.label}》已保存并生效`);
-  } catch (err) {
-    setDataStatus("");
-    showToast(`保存失败：${err.message}（确认 server.py 在运行）`);
-  }
-}
-
-function applyDataValue(key, value) {
-  if (key === "animeLibrary") animeLibrary = value;
-  if (key === "scheduleMap") scheduleMap = value;
-  if (key === "websiteDirectory") websiteDirectory = value;
-  if (key === "communityTopics") communityTopics = value;
-}
-
-function renderPosterPanel() {
-  const list = $("#posterList");
-  if (!list) return;
-  if (!animeLibrary.length) {
-    list.innerHTML = `<p class="poster-empty">番剧库为空——先在上方 JSON 编辑器里添加数据并保存。</p>`;
-    return;
-  }
-  list.innerHTML = animeLibrary
-    .map(
-      (anime) => `
-        <div class="poster-row" data-poster-id="${anime.id}">
-          <span class="poster-row-cover">${coverMarkup(anime, 0)}</span>
-          <span class="poster-row-name">${escapeHtml(anime.title)}</span>
-          <span class="poster-row-state">${anime.image ? "已上传海报" : "默认封面"}</span>
-          <label class="text-button poster-row-upload">
-            ${anime.image ? "更换海报" : "上传海报"}
-            <input type="file" accept="image/png,image/jpeg,image/webp" data-poster-input="${anime.id}" hidden />
-          </label>
-          ${anime.image ? `<button class="text-button media-danger" type="button" data-poster-remove="${anime.id}">移除</button>` : ""}
-        </div>
-      `,
-    )
-    .join("");
-}
-
-async function saveAnimePoster(animeId, imagePath) {
-  const anime = byId(animeId);
-  if (!anime) return;
-  if (imagePath === null) {
-    delete anime.image;
-    delete anime.imageRoot;
-  } else {
-    anime.image = imagePath;
-    anime.imageRoot = 2;
-  }
-  try {
-    const response = await fetch("/__data/anime.json", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(animeLibrary),
-    });
-    const data = await response.json();
-    if (!data.ok) throw new Error(data.error || "写入 anime.json 失败");
-    dataDirty.delete("animeLibrary");
-    renderAll();
-    renderPosterPanel();
-    renderDataEditor();
-    showToast(imagePath === null ? `《${anime.title}》已恢复默认封面` : `《${anime.title}》海报已更新，全站生效`);
-  } catch (error) {
-    showToast(`海报保存失败：${error.message}`);
-  }
-}
-
-function setupPosterPanel() {
-  const list = $("#posterList");
-  if (!list) return;
-
-  list.addEventListener("change", async (event) => {
-    const input = event.target.closest("[data-poster-input]");
-    if (!input) return;
-    const file = input.files?.[0];
-    if (!file) return;
-    const animeId = input.dataset.posterInput;
-    const extMatch = /\.(png|jpe?g|webp)$/i.exec(file.name);
-    const safeName = `cover-${animeId}${extMatch ? extMatch[0].toLowerCase() : ".png"}`;
-    try {
-      const data = await uploadOneMedia(file, null, safeName, "posters");
-      await saveAnimePoster(animeId, `posters/${data.path}`);
-    } catch (error) {
-      showToast(`海报上传失败：${error.message}`);
-    }
-    input.value = "";
-  });
-
-  list.addEventListener("click", (event) => {
-    const remove = event.target.closest("[data-poster-remove]");
-    if (remove) saveAnimePoster(remove.dataset.posterRemove, null);
-  });
-
-  renderPosterPanel();
-}
-
-function setupDataPage() {
-  $("#dataTabs")?.addEventListener("click", (event) => {
-    const tab = event.target.closest("[data-data-key]");
-    if (!tab || tab.dataset.dataKey === dataActiveKey) return;
-    dataActiveKey = tab.dataset.dataKey;
-    renderDataEditor();
-  });
-
-  $("#dataEditor")?.addEventListener("input", () => {
-    dataDirty.add(dataActiveKey);
-    renderDataTabs();
-    const result = validateDataText(dataActiveKey, $("#dataEditor").value);
-    $("#dataError").textContent = result.ok ? "" : result.error;
-  });
-
-  $("#dataSave")?.addEventListener("click", saveActiveData);
-
-  $("#dataFormat")?.addEventListener("click", () => {
-    const area = $("#dataEditor");
-    try {
-      area.value = JSON.stringify(JSON.parse(area.value), null, 2);
-      $("#dataError").textContent = "";
-    } catch (error) {
-      $("#dataError").textContent = `无法格式化：${error.message}`;
-    }
-  });
-
-  $("#dataReload")?.addEventListener("click", () => {
-    dataDirty.delete(dataActiveKey);
-    renderDataEditor();
-    setDataStatus("已重载磁盘上的当前数据");
-  });
-
-  $("#dataUploadInput")?.addEventListener("change", (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const area = $("#dataEditor");
-      area.value = String(reader.result);
-      dataDirty.add(dataActiveKey);
-      renderDataTabs();
-      const result = validateDataText(dataActiveKey, area.value);
-      $("#dataError").textContent = result.ok ? "" : result.error;
-      setDataStatus(result.ok ? `已载入 ${file.name}，点「保存并生效」写入磁盘` : "上传文件校验未通过", result.ok ? "is-ok" : "is-bad");
-    };
-    reader.readAsText(file);
-    event.target.value = "";
-  });
-
-  renderDataEditor();
-  setupPosterPanel();
-}
-
 
 // scheduleMap 是排播唯一数据源；需要「周几/几点」时从这里反查。
 function broadcastSlot(id) {
@@ -1614,7 +1360,7 @@ function setupReveal() {
   elements.forEach((element) => observer.observe(element));
 }
 
-const PAGES = new Set(["top", "library", "ranking", "schedule", "community", "websites", "media", "data"]);
+const PAGES = new Set(["top", "library", "ranking", "schedule", "community", "websites", "media"]);
 
 const MEDIA_KIND_LABELS = { 全部: "全部", image: "图片", video: "视频", audio: "音频", text: "文本" };
 let currentPage = "top";
@@ -1993,7 +1739,6 @@ async function init() {
   setupEvents();
   await loadSiteData();
   renderAll();
-  setupDataPage();
   showPage(pageFromHash());
 }
 
