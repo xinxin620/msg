@@ -312,6 +312,20 @@
   }
 
   // 只查不弹（同 hasPermission 语义）：某域根 token 的可用性判据＝根句柄存在且 read 已授。
+  // 重启后 queryPermission 变 prompt：在用户手势链里调本函数补授权（只弹浏览器内确认条，
+  // 不是系统选目录框）。非手势链调用会静默 denied，调用方保证点击上下文。
+  async function requestRootPermission(domain = "story") {
+    const rec = await idbGet(rootKeyOf(domain));
+    const handle = rec?.handle;
+    if (!handle) return false;
+    if (typeof handle.queryPermission !== "function") return true;
+    try {
+      if ((await handle.queryPermission({ mode: "readwrite" })) === "granted") return true;
+      if (typeof handle.requestPermission !== "function") return false;
+      return (await handle.requestPermission({ mode: "readwrite" })) === "granted";
+    } catch (_) { return false; }
+  }
+
   async function hasRoot(domain = "story") {
     const record = await idbGet(rootKeyOf(domain));
     const handle = record?.handle;
@@ -381,19 +395,27 @@
   // 删旧 token 记录；对不上/缺 剧集/ 一律原样保留（双轨，绝不误挂）。
   // 已授根＝目录即项目：扫 根\导演台\ 下文件夹，未注册的自动补 root: 卡（磁盘零改动，
   // 只写注册表；隐藏目录跳过）。motion 不需要（作品列表本就扫根）。
+  // 返回 {added, reason}：失败不再静默——reason 供调用方 toast 说人话。
   async function syncRootProjects(domain = "story") {
     const rec = await idbGet(rootKeyOf(domain));
     const root = rec?.handle;
-    if (!root || typeof root.entries !== "function" || typeof root.getDirectoryHandle !== "function") return [];
+    if (!root) return { added: [], reason: "no-record" };
+    if (typeof root.getDirectoryHandle !== "function") return { added: [], reason: "bad-handle" };
+    if (typeof root.queryPermission === "function") {
+      let st = "granted";
+      try { st = await root.queryPermission({ mode: "read" }); } catch (_) { st = "denied"; }
+      if (st !== "granted") return { added: [], reason: "not-granted" }; // 重启后待重新授权
+    }
     const subdir = domain === "motion" ? MOTION_SUBDIR : STORY_SUBDIR;
     let dir;
-    try { dir = await root.getDirectoryHandle(subdir); } catch (_) { return []; }
+    try { dir = await root.getDirectoryHandle(subdir); }
+    catch (_) { return { added: [], reason: "no-subdir" }; } // 根下没有 导演台\/数字人\ 这层
     const names = [];
     try {
       for await (const [name, h] of dir.entries()) {
         if (h.kind === "directory" && !name.startsWith(".")) names.push(name);
       }
-    } catch (_) { return []; }
+    } catch (e) { return { added: [], reason: "scan-fail: " + (e?.message || e) }; }
     const list = await listProjects();
     const known = new Set(list.map((p) => p.token));
     const added = [];
@@ -402,7 +424,7 @@
       if (!known.has(token)) { list.push({ token, name, createdAt: Date.now() }); added.push(name); }
     }
     if (added.length) await saveProjects(list);
-    return added;
+    return { added, reason: "ok", scanned: names.length };
   }
 
   async function reconcileProjects() {
@@ -719,6 +741,7 @@
     saveRootHandle,
     getRootRecord,
     hasRoot,
+    requestRootPermission,
     rootRelToken,
     ensureRootSubdir,
     rootSubdirExists,

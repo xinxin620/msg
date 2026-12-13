@@ -526,8 +526,13 @@
     const refreshBtn = el("button", "btn-ghost db-btn", "刷新");
     refreshBtn.type = "button";
     refreshBtn.addEventListener("click", async () => {
-      // 刷新＝重扫根目录（磁盘上新建的文件夹即项目，目录即项目模型）
-      if (state.hasRoot) { try { await FS.syncRootProjects(); } catch (_) {} }
+      // 刷新＝重扫根目录（磁盘上新建的文件夹即项目，目录即项目模型）。
+      // 点击链里先补一次根授权（重启后 queryPermission=prompt，request 只弹浏览器内
+      // 「允许」确认条，不是系统选框），再扫——免用户去设置页重选。
+      if (state.hasRoot || await hasRootRecord()) {
+        try { await FS.requestRootPermission(); } catch (_) {}
+        try { reportSync(await FS.syncRootProjects()); } catch (_) {}
+      }
       await loadProjects();
       if (state.token) await loadProject(state.token, state.projectName, true);
       else renderDesk();
@@ -574,12 +579,35 @@
     renderPhasePanel(panel);
   }
 
+  // 「新模型」判据＝根记录存在（不要求权限已授）：重启后 queryPermission=prompt 也照常
+  // 走根卡视图；真正读写时 story-fs 的 rootHandle 会在点击手势链里 requestPermission。
+  async function hasRootRecord() {
+    try { return !!(await FS.getRootRecord("story")?.handle); } catch (_) { return false; }
+  }
+
+  // syncRootProjects 结果统一播报：收录报名单，失败报人话（静默失败＝用户只能瞎猜）。
+  // quietOk＝扫描成功但没新增时不弹 toast（后台重读链路用）。
+  function reportSync(res, quietOk) {
+    if (!res) return;
+    if (res.added && res.added.length) { toast(`已收录根目录项目：${res.added.join("、")}`); return; }
+    if (res.reason === "ok") { if (!quietOk) toast("已扫描根目录，没有新项目"); return; }
+    const tips = {
+      "no-record": "还没授权导演台根目录：设置→常用→剧情导演台存储目录→选择根目录",
+      "bad-handle": "根目录授权记录已损坏，请到 设置→常用 重新选择根目录",
+      "not-granted": "浏览器重启后需重新确认根目录授权：点顶栏「刷新」即可（只弹浏览器内『允许』条，不用重选目录）",
+      "no-subdir": "当前根目录下没有「导演台」文件夹，请确认根选的是「漫时光」这一层（设置→常用可更换）",
+    };
+    toast(tips[res.reason] || `扫描根目录失败：${res.reason}`, true);
+  }
+
   async function loadProjects() {
     projectStats.clear(); // 刷新/增删项目后重新统计
     try {
       state.projects = await FS.listProjects();
-      // 已授权根＝新模型：列表只认 root: 卡；旧 webdir 卡隐藏（磁盘数据不动，撤根即回来）。
-      if (state.hasRoot) state.projects = state.projects.filter((p) => FS.domainOfToken(p.token) === "story");
+      // 已授根＝新模型：列表只认 root: 卡；旧 webdir 卡隐藏（磁盘数据不动，撤根即回来）。
+      // 判据用「记录存在」而非权限已授：浏览器重启后 queryPermission 变 prompt，
+      // 若按权限过滤会退回旧串门视图；点进 root: 卡时 story-fs 自己会 requestPermission 补授权。
+      if (await hasRootRecord()) state.projects = state.projects.filter((p) => FS.domainOfToken(p.token) === "story");
       state.projects.sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0));
       if (state.token && !state.projects.some((p) => p.token === state.token)) {
         state.token = ""; state.projectName = ""; state.episodes = [];
@@ -6663,7 +6691,7 @@
         if (state.hasRoot) {
           const { merged } = await FS.reconcileProjects();
           if (merged.length) toast(`已并入根目录：${merged.join("、")}`);
-          await FS.syncRootProjects();
+          reportSync(await FS.syncRootProjects(), true);
         }
         await loadProjects();
         if (state.token && !state.projects.some((p) => p.token === state.token)) {
@@ -6679,15 +6707,17 @@
       body.replaceChildren(el("div", "wrap", '<div class="pc-empty"><strong>导演台脚本未加载</strong>请通过本地静态服务器（start.bat）打开本页。</div>'));
       return;
     }
-    // 一级根已授权时，先把旧 webdir 卡对账并入根下同名文件夹（不搬文件、不弹框）。
+    // 一级根有记录时（含重启后待重新确认），先把旧 webdir 卡对账并入根下同名文件夹，
+    // 再扫根补卡。boot 无用户手势，权限=prompt 时扫描报 not-granted——提示点「刷新」即可补。
     // hasRoot 结果缓存进 state：addProject 要同步读它决定走免弹框路径（picker 前不能有 await）。
     try {
       state.hasRoot = await FS.hasRoot();
-      if (state.hasRoot) {
-        const { merged } = await FS.reconcileProjects();
-        if (merged.length) toast(`已并入根目录：${merged.join("、")}`);
-        const added = await FS.syncRootProjects();
-        if (added.length) toast(`已收录根目录项目：${added.join("、")}`);
+      if (await hasRootRecord()) {
+        if (state.hasRoot) {
+          const { merged } = await FS.reconcileProjects();
+          if (merged.length) toast(`已并入根目录：${merged.join("、")}`);
+        }
+        reportSync(await FS.syncRootProjects(), true); // 静默成功；失败才报人话
       }
     } catch (_) { /* 对账失败不阻断启动，旧卡仍按原 token 可用 */ state.hasRoot = false; }
     await loadProjects();
