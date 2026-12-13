@@ -526,6 +526,8 @@
     const refreshBtn = el("button", "btn-ghost db-btn", "刷新");
     refreshBtn.type = "button";
     refreshBtn.addEventListener("click", async () => {
+      // 刷新＝重扫根目录（磁盘上新建的文件夹即项目，目录即项目模型）
+      if (state.hasRoot) { try { await FS.syncRootProjects(); } catch (_) {} }
       await loadProjects();
       if (state.token) await loadProject(state.token, state.projectName, true);
       else renderDesk();
@@ -619,7 +621,7 @@
     const head = el("div", "desk-intro-head");
     const dhText = el("div", "dh-text");
     dhText.appendChild(el("h2", null, "选择一个项目继续"));
-    dhText.appendChild(el("p", null, "或点右上「＋ 添加项目」授权新的本地目录；项目 = 一个已授权的本地目录。"));
+    dhText.appendChild(el("p", null, state.hasRoot ? "项目＝根目录「导演台\\」下的文件夹，新建后点「刷新」即收录；或点「＋ 添加项目」填名建夹。" : "或点右上「＋ 添加项目」授权根目录；项目＝根目录下「导演台\\」里的文件夹。"));
     head.appendChild(dhText);
 
 
@@ -6661,6 +6663,7 @@
         if (state.hasRoot) {
           const { merged } = await FS.reconcileProjects();
           if (merged.length) toast(`已并入根目录：${merged.join("、")}`);
+          await FS.syncRootProjects();
         }
         await loadProjects();
         if (state.token && !state.projects.some((p) => p.token === state.token)) {
@@ -6683,6 +6686,8 @@
       if (state.hasRoot) {
         const { merged } = await FS.reconcileProjects();
         if (merged.length) toast(`已并入根目录：${merged.join("、")}`);
+        const added = await FS.syncRootProjects();
+        if (added.length) toast(`已收录根目录项目：${added.join("、")}`);
       }
     } catch (_) { /* 对账失败不阻断启动，旧卡仍按原 token 可用 */ state.hasRoot = false; }
     await loadProjects();

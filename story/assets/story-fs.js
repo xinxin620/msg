@@ -379,6 +379,32 @@
   // 旧项目卡对账（只并轨导演台）：webdir 句柄与 导演台根\<卡名> isSameEntry 命中，
   // 且该文件夹确实含 剧集/（证明是真项目位置）→ token 换成 root:<名>（不搬文件、不弹框），
   // 删旧 token 记录；对不上/缺 剧集/ 一律原样保留（双轨，绝不误挂）。
+  // 已授根＝目录即项目：扫 根\导演台\ 下文件夹，未注册的自动补 root: 卡（磁盘零改动，
+  // 只写注册表；隐藏目录跳过）。motion 不需要（作品列表本就扫根）。
+  async function syncRootProjects(domain = "story") {
+    const rec = await idbGet(rootKeyOf(domain));
+    const root = rec?.handle;
+    if (!root || typeof root.entries !== "function" || typeof root.getDirectoryHandle !== "function") return [];
+    const subdir = domain === "motion" ? MOTION_SUBDIR : STORY_SUBDIR;
+    let dir;
+    try { dir = await root.getDirectoryHandle(subdir); } catch (_) { return []; }
+    const names = [];
+    try {
+      for await (const [name, h] of dir.entries()) {
+        if (h.kind === "directory" && !name.startsWith(".")) names.push(name);
+      }
+    } catch (_) { return []; }
+    const list = await listProjects();
+    const known = new Set(list.map((p) => p.token));
+    const added = [];
+    for (const name of names) {
+      const token = rootRelToken(`${subdir}/${name}`, domain);
+      if (!known.has(token)) { list.push({ token, name, createdAt: Date.now() }); added.push(name); }
+    }
+    if (added.length) await saveProjects(list);
+    return added;
+  }
+
   async function reconcileProjects() {
     const rootRecord = await idbGet(ROOT_KEYS.story);
     if (!rootRecord?.handle) return { merged: [], kept: [] };
@@ -697,5 +723,6 @@
     ensureRootSubdir,
     rootSubdirExists,
     reconcileProjects,
+    syncRootProjects,
   };
 })();
