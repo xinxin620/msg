@@ -439,7 +439,7 @@
         } else if (rec?.handle) {
           granted = true;
         }
-        rootsState[d.id] = rec?.handle ? { name: rec.name || "已授权目录", granted } : null;
+        rootsState[d.id] = rec?.handle ? { name: rec.name || "已授权目录", granted, handle: rec.handle } : null;
       } catch (_) {
         rootsState[d.id] = null;
       }
@@ -506,13 +506,21 @@
     if (!FS) { setRootsStatus(domain, "目录模块未加载，请刷新页面", true); return; }
     rootsState.busy = domain;
     renderRootsCards();
+    // startIn 必须在任何 await 前同步取（picker 是手势链首个 await）：弹框开在当前根内。
+    const startIn = rootsState[domain]?.handle || null;
     try {
       // 根授权＝当前 frame 手势栈内直弹（story-fs 内部处理，并通知顶层 chip）；
       // 委托顶层在 postMessage 回调里弹必被拒（无用户激活），别再走那条路。
-      const rec = await FS.pickRootDirectory(domain);
+      const rec = await FS.pickRootDirectory(domain, { startIn });
       rootsState.busy = "";
       await refreshRootsState();
-      setRootsStatus(domain, `已授权「${rec?.name || ""}」`);
+      const d = ROOT_DOMAINS.find((x) => x.id === domain);
+      // 常见误选：把根下面的 导演台\/数字人\ 子文件夹本身当成了根（路径会变成 导演台\导演台）。
+      if (rec?.name && d && rec.name === d.subdir) {
+        setRootsStatus(domain, `注意：选中的是「${d.subdir}」子文件夹，一般应选它的上级（如 漫时光）。可再点「更换根目录」纠正。`, true);
+      } else {
+        setRootsStatus(domain, `已授权「${rec?.name || ""}」`);
+      }
     } catch (error) {
       rootsState.busy = "";
       const cancelled = error && error.name === "AbortError";
