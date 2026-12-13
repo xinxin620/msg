@@ -1391,9 +1391,10 @@
     const openError = String(detail?.openError || "");
     const directoryName = String(detail?.directoryName || "").trim();
     const displayPath = getHardcodedAssetDisplayPath(directoryName);
-    const directoryTitle = displayPath
+    // detail.title 允许其它卡（设置页导演台/数字人根目录「查看目录」）自定义标题，缺省仍走资产口径。
+    const directoryTitle = String(detail?.title || "").trim() || (displayPath
       ? `资产目录：${displayPath}`
-      : `资产目录：${directoryName || "未选择"}`;
+      : `资产目录：${directoryName || "未选择"}`);
     const titleHint = displayPath
       ? `浏览器授权目录名：${escapeHtml(directoryName)}；实际路径由页面固定显示。`
       : "浏览器安全限制：网页不能打开 Windows 资源管理器，只能查看已授权目录的内容。";

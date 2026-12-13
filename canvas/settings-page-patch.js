@@ -423,7 +423,7 @@
     { id: "motion", title: "数字人视频存储目录", subdir: "数字人", hint: "作品落 根\\数字人\\<作品名>\\…" },
   ];
   const rootCardId = (domain) => `ms-roots-card-${domain}`;
-  const rootsState = { story: null, motion: null, busy: "" };
+  const rootsState = { story: null, motion: null, busy: "", busyOpen: "" };
 
   // 读两域根记录（story-fs 同源同库）；只 query 不弹窗。
   async function refreshRootsState() {
@@ -473,6 +473,7 @@
           <div class="path-picker">
             <input class="url-input" type="text" readonly value="${escAttr(path)}" title="${escAttr(d.hint)}">
             <button type="button" class="path-picker__btn" data-ms-roots-action="pick" data-ms-roots-domain="${d.id}" ${rootsState.busy === d.id ? "disabled" : ""}>${rootsState.busy === d.id ? "等待选择…" : (st ? "更换根目录" : "选择根目录")}</button>
+            <button type="button" class="path-picker__btn" data-ms-roots-action="inspect" data-ms-roots-domain="${d.id}" ${st && st.granted ? "" : "disabled"} title="${st && st.granted ? `查看已授权根目录「${escAttr(st.name)}」的内容（浏览器安全限制：网页不能打开资源管理器）` : "尚未授权根目录，无法查看"}">${rootsState.busyOpen === d.id ? "读取中…" : "查看目录"}</button>
           </div>
           <p class="form-hint">${d.hint}。授权一次后新建免系统弹框，与画布/另一域互不影响。</p>
           <div class="ms-roots-status" role="status" aria-live="polite"></div>
@@ -517,12 +518,51 @@
     }
   }
 
+  // 「查看目录」：浏览器拿不到根目录绝对路径、根目录也不在 server 白名单，
+  // 无法真开资源管理器——与画布卡「打开目录」在本地服务不可用时的退化一致，
+  // 改为复用 api-profiles-patch 的目录查看弹层（manshiguang:directory-inspected）。
+  async function handleRootsInspect(domain) {
+    const FS = window.__MS_STORY_FS__;
+    if (!FS) { setRootsStatus(domain, "目录模块未加载，请刷新页面", true); return; }
+    rootsState.busyOpen = domain;
+    renderRootsCards();
+    const detail = { directoryName: "", directories: [], files: [], truncated: false, error: "" };
+    try {
+      const rec = await FS.getRootRecord(domain);
+      const handle = rec?.handle;
+      if (!handle) throw new Error("尚未授权根目录，请先点击「选择根目录」");
+      if (typeof handle.queryPermission === "function") {
+        let state = await handle.queryPermission({ mode: "read" });
+        if (state !== "granted" && typeof handle.requestPermission === "function") {
+          state = await handle.requestPermission({ mode: "read" });
+        }
+        if (state !== "granted") throw new Error("根目录授权已失效，请重新选择根目录");
+      }
+      detail.directoryName = rec.name || "已授权根目录";
+      const MAX = 120;
+      for await (const [name, child] of handle.entries()) {
+        if (detail.directories.length + detail.files.length >= MAX) { detail.truncated = true; break; }
+        (child.kind === "directory" ? detail.directories : detail.files).push(name);
+      }
+      detail.directories.sort((a, b) => a.localeCompare(b, "zh-CN"));
+      detail.files.sort((a, b) => a.localeCompare(b, "zh-CN"));
+    } catch (error) {
+      detail.error = error?.message || String(error);
+    }
+    rootsState.busyOpen = "";
+    renderRootsCards();
+    const label = ROOT_DOMAINS.find((d) => d.id === domain)?.title || "根目录";
+    detail.title = `${label}：${detail.directoryName || "未选择"}`;
+    window.dispatchEvent(new CustomEvent("manshiguang:directory-inspected", { detail }));
+  }
+
   function handleRootsCardClick(event) {
     const btn = event.target instanceof Element ? event.target.closest("[data-ms-roots-action]") : null;
     if (!btn || !btn.closest(".ms-roots-card")) return;
     event.preventDefault();
     event.stopPropagation();
     if (btn.dataset.msRootsAction === "pick") void handleRootsAction(btn.dataset.msRootsDomain);
+    else if (btn.dataset.msRootsAction === "inspect") void handleRootsInspect(btn.dataset.msRootsDomain);
   }
 
   let rootsClickBound = false;
