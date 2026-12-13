@@ -578,8 +578,12 @@
       ROOT_DOMAINS.forEach((d) => document.getElementById(rootCardId(d.id))?.remove());
       return;
     }
-    // 顺序：画布卡 → 导演台卡 → 数字人卡（React 重渲染会打乱，每帧复位——幂等）
+    // 顺序：画布卡 → API配置存储卡 → 导演台卡 → 数字人卡。
+    // ⚠ 锚点必须让开 api-profiles-patch 的 ms-api-storage-card（它也要插画布卡后）：
+    // 两张卡抢同一插槽会互相踢出→每帧重插（实测 120 次/秒），真鼠标 hover/点击全失效。
     let anchor = assetCard;
+    const storageCard = document.getElementById("ms-api-storage-card");
+    if (storageCard && storageCard.previousElementSibling === assetCard) anchor = storageCard;
     for (const d of ROOT_DOMAINS) {
       let card = document.getElementById(rootCardId(d.id));
       if (!card) {
