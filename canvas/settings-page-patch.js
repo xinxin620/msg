@@ -151,19 +151,19 @@
       html.${ROOT_CLASS}.${OPEN_CLASS} #${BAR_ID} .ms-sp-reopen { display: none; }
       html.${ROOT_CLASS}:not(.${OPEN_CLASS}) #${BAR_ID} .ms-sp-reopen { display: inline-block; }
 
-      /* 导演台/数字人根目录卡（与画布卡同款独立卡，仅设置整页） */
+      /* 导演台/数字人根目录卡：与「画布资产存储目录」卡同款结构（vendor-card__form > form-group >
+         label + path-picker[只读 url-input + path-picker__btn]），样式全部复用 bundle 原生类，
+         这里只补卡内间距/徽标/状态行。 */
       html.${ROOT_CLASS} .ms-roots-card { gap: 14px; }
       html.${ROOT_CLASS} .ms-roots-card .vendor-card__title { align-items: center; gap: 10px; }
-      html.${ROOT_CLASS} .ms-roots-body { display: flex; flex-direction: column; gap: 8px; }
       html.${ROOT_CLASS} .ms-roots-badge {
         padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
         background: rgba(140,140,140,.14); color: var(--text-secondary, #8a7a67);
       }
       html.${ROOT_CLASS} .ms-roots-badge.is-ok { background: rgba(22,138,91,.12); color: #168a5b; }
       html.${ROOT_CLASS} .ms-roots-badge.is-warn { background: rgba(178,107,0,.14); color: #b26b00; }
-      html.${ROOT_CLASS} .ms-roots-row__path { margin: 0; font-size: 13px; color: var(--text-primary, #2f251c); word-break: break-all; }
-      html.${ROOT_CLASS} .ms-roots-row__hint { margin: 0; font-size: 11px; color: var(--text-secondary, #8a7a67); line-height: 1.5; }
-      html.${ROOT_CLASS} .ms-roots-row__actions { display: flex; gap: 10px; margin-top: 2px; }
+      html.${ROOT_CLASS} .ms-roots-card .form-group > label svg { flex: 0 0 auto; }
+      html.${ROOT_CLASS} .ms-roots-card input.url-input { cursor: default; word-break: break-all; }
       html.${ROOT_CLASS} .ms-roots-status { min-height: 16px; font-size: 12px; }
 
       @media (max-width: 900px) {
@@ -446,6 +446,8 @@
     renderRootsCards();
   }
 
+  const escAttr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
   function rootCardHtml(d) {
     const st = rootsState[d.id];
     const badge = st ? (st.granted ? "已授权" : "需重新授权") : "未授权";
@@ -460,13 +462,21 @@
           <span class="ms-roots-badge ${st ? (st.granted ? "is-ok" : "is-warn") : ""}">${badge}</span>
         </div>
       </div>
-      <div class="ms-roots-body">
-        <p class="ms-roots-row__path">${path}</p>
-        <p class="ms-roots-row__hint">${d.hint}。授权一次后新建免系统弹框，与画布/另一域互不影响。</p>
-        <div class="ms-roots-row__actions">
-          <button type="button" class="path-picker__btn" data-ms-roots-action="pick" data-ms-roots-domain="${d.id}" ${rootsState.busy === d.id ? "disabled" : ""}>${rootsState.busy === d.id ? "等待选择…" : (st ? "更换根目录" : "选择根目录")}</button>
+      <div class="vendor-card__form">
+        <div class="form-group">
+          <label>
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+            </svg>
+            本地根目录
+          </label>
+          <div class="path-picker">
+            <input class="url-input" type="text" readonly value="${escAttr(path)}" title="${escAttr(d.hint)}">
+            <button type="button" class="path-picker__btn" data-ms-roots-action="pick" data-ms-roots-domain="${d.id}" ${rootsState.busy === d.id ? "disabled" : ""}>${rootsState.busy === d.id ? "等待选择…" : (st ? "更换根目录" : "选择根目录")}</button>
+          </div>
+          <p class="form-hint">${d.hint}。授权一次后新建免系统弹框，与画布/另一域互不影响。</p>
+          <div class="ms-roots-status" role="status" aria-live="polite"></div>
         </div>
-        <div class="ms-roots-status" role="status" aria-live="polite"></div>
       </div>`;
   }
 
