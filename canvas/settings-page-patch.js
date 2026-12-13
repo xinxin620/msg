@@ -163,7 +163,8 @@
       html.${ROOT_CLASS} .ms-roots-badge.is-ok { background: rgba(22,138,91,.12); color: #168a5b; }
       html.${ROOT_CLASS} .ms-roots-badge.is-warn { background: rgba(178,107,0,.14); color: #b26b00; }
       html.${ROOT_CLASS} .ms-roots-card .form-group > label svg { flex: 0 0 auto; }
-      html.${ROOT_CLASS} .ms-roots-card input.url-input { cursor: default; word-break: break-all; }
+      /* 根卡路径是展示值非可编辑输入，bundle 默认 --text-secondary 太浅（看着像空框），改主文字色 */
+      html.${ROOT_CLASS} .ms-roots-card input.url-input { cursor: default; word-break: break-all; color: var(--text-primary, #2f251c); -webkit-text-fill-color: currentColor; }
       html.${ROOT_CLASS} .ms-roots-status { min-height: 16px; font-size: 12px; }
 
       @media (max-width: 900px) {
