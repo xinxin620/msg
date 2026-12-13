@@ -6,7 +6,7 @@
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
   const DEFAULT_KEY = "bridge:default";
-  const ROOT_KEY = "bridge:root"; // 左下角「资产根目录」chip 管这条；画布卡管 bridge:default，两条独立
+  const ROOT_KEY = "bridge:root"; // 左下角「工作台根目录」chip 管这条；画布卡管 bridge:default，两条独立
   const STATE_KEY = "manshiguang:studio";
 
   const WORKSPACES = [
@@ -352,15 +352,15 @@
       rootHandleCache = record?.handle || null;
       if (record?.handle) {
         dirChip.classList.add("is-ready");
-        dirLabel.textContent = "导演台根目录已授权";
+        dirLabel.textContent = "工作台根目录已授权";
         dirHint.textContent = record.name ? "当前：" + record.name : "项目落其下「导演台/」";
       } else {
-        dirLabel.textContent = "授权导演台根目录";
-        dirHint.textContent = "点击选择项目根目录（项目在其下「导演台/」建文件夹）";
+        dirLabel.textContent = "授权工作台根目录";
+        dirHint.textContent = "点击选择一级根目录（导演台项目在其下「导演台/」建文件夹）";
       }
     } catch (error) {
       dirChip.classList.add("is-error");
-      dirLabel.textContent = "资产根目录状态未知";
+      dirLabel.textContent = "工作台根目录状态未知";
       dirHint.textContent = error.message || "无法读取授权记录";
     }
   }
@@ -411,7 +411,7 @@
     if (rootHandleCache) opts.startIn = rootHandleCache;
     const handle = await window.showDirectoryPicker(opts);
     rootHandleCache = handle;
-    const record = { token: ROOT_KEY, name: handle.name || "资产根目录", handle, createdAt: Date.now() };
+    const record = { token: ROOT_KEY, name: handle.name || "工作台根目录", handle, createdAt: Date.now() };
     const db = await openBridgeDb();
     try {
       await putRecords(db, [{ key: ROOT_KEY, value: record }]);
@@ -479,7 +479,7 @@
       }
       result = { ok: true, name: record.name };
       // 根变了：刷新左下角 chip（导演台根）+ 通知所有 frame 重读注册表/重扫。
-      if (domain !== "motion") { dirChip.classList.add("is-ready"); dirLabel.textContent = "导演台根目录已授权"; dirHint.textContent = "当前：" + (record.name || "已授权目录"); }
+      if (domain !== "motion") { dirChip.classList.add("is-ready"); dirLabel.textContent = "工作台根目录已授权"; dirHint.textContent = "当前：" + (record.name || "已授权目录"); }
       notifyDirectoryChanged();
     } catch (error) {
       const cancelled = error && (error.name === "AbortError" || error.name === "NotAllowedError");
@@ -499,10 +499,10 @@
     try {
       dirChip.classList.remove("is-error");
       dirLabel.textContent = "等待选择目录…";
-      dirHint.textContent = "在系统窗口中选择导演台根目录";
+      dirHint.textContent = "在系统窗口中选择工作台根目录（如 漫时光）";
       const record = await authorizeRootFromShell();
       dirChip.classList.add("is-ready");
-      dirLabel.textContent = "导演台根目录已授权";
+      dirLabel.textContent = "工作台根目录已授权";
       dirHint.textContent = "当前：" + (record.name || "已授权目录");
       // 根变了＝导演台项目路径变，通知 frame 重读注册表/重扫。
       notifyDirectoryChanged();

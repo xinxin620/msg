@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="assets/studio.css?v=20261212-2" />
     <script>
       (() => {
-        const currentVersion = "20261212-6";
+        const currentVersion = "20261213-1";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -43,7 +43,7 @@
           <button class="rail-chip" id="assetDirChip" type="button" aria-describedby="assetDirHint" title="一级根目录：导演台/数字人在其下建文件夹；画布资产目录在「设置」里单独授权，两者互不影响">
             <span class="chip-dot" id="assetDirDot" aria-hidden="true"></span>
             <span class="chip-body">
-              <strong id="assetDirLabel">资产根目录</strong>
+              <strong id="assetDirLabel">工作台根目录</strong>
               <small id="assetDirHint">点击授权项目根目录（导演台/数字人在其下建文件夹）</small>
             </span>
           </button>
@@ -140,6 +140,6 @@
       </div>
     </template>
 
-    <script src="assets/studio.js?v=20261212-6" defer></script>
+    <script src="assets/studio.js?v=20261213-1" defer></script>
   </body>
 </html>
