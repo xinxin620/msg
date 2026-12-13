@@ -151,27 +151,20 @@
       html.${ROOT_CLASS}.${OPEN_CLASS} #${BAR_ID} .ms-sp-reopen { display: none; }
       html.${ROOT_CLASS}:not(.${OPEN_CLASS}) #${BAR_ID} .ms-sp-reopen { display: inline-block; }
 
-      /* 项目存储根目录卡（导演台/数字人，仅设置整页） */
-      #${ROOTS_CARD_ID} { gap: 14px; }
-      #${ROOTS_CARD_ID} .ms-roots-body { display: flex; flex-direction: column; gap: 14px; }
-      #${ROOTS_CARD_ID} .ms-roots-note { margin: 0; color: var(--text-secondary, #8a7a67); font-size: 12px; line-height: 1.6; }
-      #${ROOTS_CARD_ID} .ms-roots-row {
-        display: flex; flex-direction: column; gap: 6px;
-        padding: 14px 16px; border: 1px solid var(--panel-border, #8f7c6826);
-        border-radius: 12px; background: var(--float-bg, #fffdfaf2);
-      }
-      #${ROOTS_CARD_ID} .ms-roots-row__head { display: flex; align-items: center; gap: 10px; }
-      #${ROOTS_CARD_ID} .ms-roots-row__name { font-weight: 700; font-size: 14px; color: var(--text-primary, #2f251c); }
-      #${ROOTS_CARD_ID} .ms-roots-badge {
+      /* 导演台/数字人根目录卡（与画布卡同款独立卡，仅设置整页） */
+      html.${ROOT_CLASS} .ms-roots-card { gap: 14px; }
+      html.${ROOT_CLASS} .ms-roots-card .vendor-card__title { align-items: center; gap: 10px; }
+      html.${ROOT_CLASS} .ms-roots-body { display: flex; flex-direction: column; gap: 8px; }
+      html.${ROOT_CLASS} .ms-roots-badge {
         padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
         background: rgba(140,140,140,.14); color: var(--text-secondary, #8a7a67);
       }
-      #${ROOTS_CARD_ID} .ms-roots-badge.is-ok { background: rgba(22,138,91,.12); color: #168a5b; }
-      #${ROOTS_CARD_ID} .ms-roots-badge.is-warn { background: rgba(178,107,0,.14); color: #b26b00; }
-      #${ROOTS_CARD_ID} .ms-roots-row__path { margin: 0; font-size: 13px; color: var(--text-primary, #2f251c); word-break: break-all; }
-      #${ROOTS_CARD_ID} .ms-roots-row__hint { margin: 0; font-size: 11px; color: var(--text-secondary, #8a7a67); }
-      #${ROOTS_CARD_ID} .ms-roots-row__actions { display: flex; gap: 10px; margin-top: 2px; }
-      #${ROOTS_CARD_ID} .ms-roots-status { min-height: 16px; font-size: 12px; }
+      html.${ROOT_CLASS} .ms-roots-badge.is-ok { background: rgba(22,138,91,.12); color: #168a5b; }
+      html.${ROOT_CLASS} .ms-roots-badge.is-warn { background: rgba(178,107,0,.14); color: #b26b00; }
+      html.${ROOT_CLASS} .ms-roots-row__path { margin: 0; font-size: 13px; color: var(--text-primary, #2f251c); word-break: break-all; }
+      html.${ROOT_CLASS} .ms-roots-row__hint { margin: 0; font-size: 11px; color: var(--text-secondary, #8a7a67); line-height: 1.5; }
+      html.${ROOT_CLASS} .ms-roots-row__actions { display: flex; gap: 10px; margin-top: 2px; }
+      html.${ROOT_CLASS} .ms-roots-status { min-height: 16px; font-size: 12px; }
 
       @media (max-width: 900px) {
         html.${ROOT_CLASS} .settings-modal__layout { grid-template-columns: 1fr; }
@@ -421,15 +414,15 @@
     );
     const card = name && name.closest(".vendor-card");
     if (card && card.dataset.msAssetCard !== "1") card.dataset.msAssetCard = "1";
-    ensureStorageRootsCard(card);
+    ensureStorageRootsCards(card);
   }
 
-  /* ===== 导演台/数字人根目录卡（仅设置整页，画布内弹窗不出现） ===== */
-  const ROOTS_CARD_ID = "ms-storage-roots-card";
+  /* ===== 导演台/数字人根目录卡：与画布卡同款独立卡×2（仅设置整页，画布内弹窗不出现） ===== */
   const ROOT_DOMAINS = [
-    { id: "story", label: "剧情导演台", subdir: "导演台", hint: "项目落 根\\导演台\\<项目名>\\剧集\\…" },
-    { id: "motion", label: "数字人视频", subdir: "数字人", hint: "作品落 根\\数字人\\<作品名>\\…" },
+    { id: "story", title: "剧情导演台存储目录", subdir: "导演台", hint: "项目落 根\\导演台\\<项目名>\\剧集\\…" },
+    { id: "motion", title: "数字人视频存储目录", subdir: "数字人", hint: "作品落 根\\数字人\\<作品名>\\…" },
   ];
+  const rootCardId = (domain) => `ms-roots-card-${domain}`;
   const rootsState = { story: null, motion: null, busy: "" };
 
   // 读两域根记录（story-fs 同源同库）；只 query 不弹窗。
@@ -450,57 +443,47 @@
         rootsState[d.id] = null;
       }
     }
-    renderRootsCard();
+    renderRootsCards();
   }
 
-  function rootsCardHtml() {
-    const rows = ROOT_DOMAINS.map((d) => {
-      const st = rootsState[d.id];
-      const badge = st
-        ? (st.granted ? "已授权" : "需重新授权")
-        : "未授权";
-      const path = st ? `${st.name}\\${d.subdir}` : `未选择（授权后自动建 ${d.subdir}\\）`;
-      return `
-        <div class="ms-roots-row">
-          <div class="ms-roots-row__head">
-            <span class="ms-roots-row__name">${d.label}</span>
-            <span class="ms-roots-badge ${st ? (st.granted ? "is-ok" : "is-warn") : ""}">${badge}</span>
-          </div>
-          <p class="ms-roots-row__path">${path}</p>
-          <p class="ms-roots-row__hint">${d.hint}</p>
-          <div class="ms-roots-row__actions">
-            <button type="button" class="path-picker__btn" data-ms-roots-action="pick" data-ms-roots-domain="${d.id}" ${rootsState.busy === d.id ? "disabled" : ""}>${rootsState.busy === d.id ? "等待选择…" : (st ? "更换根目录" : "选择根目录")}</button>
-          </div>
-        </div>`;
-    }).join("");
+  function rootCardHtml(d) {
+    const st = rootsState[d.id];
+    const badge = st ? (st.granted ? "已授权" : "需重新授权") : "未授权";
+    const path = st ? `${st.name}\\${d.subdir}` : `未选择（授权后自动建 ${d.subdir}\\）`;
     return `
       <div class="vendor-card__header">
         <div class="vendor-card__title">
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-server" aria-hidden="true">
             <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"></path>
           </svg>
-          <span class="vendor-name">项目存储根目录</span>
+          <span class="vendor-name">${d.title}</span>
+          <span class="ms-roots-badge ${st ? (st.granted ? "is-ok" : "is-warn") : ""}">${badge}</span>
         </div>
       </div>
       <div class="ms-roots-body">
-        <p class="ms-roots-note">导演台与数字人各自独立授权一个根目录，互不影响；画布资产目录在上方「画布资产存储目录」单独设置。授权一次后，新建项目/作品在根下自动建文件夹，不再弹系统窗口。</p>
-        ${rows}
+        <p class="ms-roots-row__path">${path}</p>
+        <p class="ms-roots-row__hint">${d.hint}。授权一次后新建免系统弹框，与画布/另一域互不影响。</p>
+        <div class="ms-roots-row__actions">
+          <button type="button" class="path-picker__btn" data-ms-roots-action="pick" data-ms-roots-domain="${d.id}" ${rootsState.busy === d.id ? "disabled" : ""}>${rootsState.busy === d.id ? "等待选择…" : (st ? "更换根目录" : "选择根目录")}</button>
+        </div>
         <div class="ms-roots-status" role="status" aria-live="polite"></div>
       </div>`;
   }
 
-  function renderRootsCard() {
-    const card = document.getElementById(ROOTS_CARD_ID);
-    if (!card) return;
-    const html = rootsCardHtml();
-    if (card.__msRenderedHtml !== html) {
-      card.innerHTML = html;
-      card.__msRenderedHtml = html;
+  function renderRootsCards() {
+    for (const d of ROOT_DOMAINS) {
+      const card = document.getElementById(rootCardId(d.id));
+      if (!card) continue;
+      const html = rootCardHtml(d);
+      if (card.__msRenderedHtml !== html) {
+        card.innerHTML = html;
+        card.__msRenderedHtml = html;
+      }
     }
   }
 
-  function setRootsStatus(text, isBad) {
-    const el = document.querySelector(`#${ROOTS_CARD_ID} .ms-roots-status`);
+  function setRootsStatus(domain, text, isBad) {
+    const el = document.querySelector(`#${rootCardId(domain)} .ms-roots-status`);
     if (!el) return;
     el.textContent = text || "";
     el.style.color = isBad ? "#b42318" : "var(--text-secondary, #8a7a67)";
@@ -508,50 +491,54 @@
 
   async function handleRootsAction(domain) {
     const FS = window.__MS_STORY_FS__;
-    if (!FS) { setRootsStatus("目录模块未加载，请刷新页面", true); return; }
+    if (!FS) { setRootsStatus(domain, "目录模块未加载，请刷新页面", true); return; }
     rootsState.busy = domain;
-    renderRootsCard();
+    renderRootsCards();
     try {
       const rec = await FS.pickRootDirectory(domain);
       rootsState.busy = "";
-      setRootsStatus(`已授权「${rec?.name || ""}」`);
       await refreshRootsState();
+      setRootsStatus(domain, `已授权「${rec?.name || ""}」`);
     } catch (error) {
       rootsState.busy = "";
       const cancelled = error && (error.name === "AbortError" || error.name === "NotAllowedError");
-      renderRootsCard();
-      if (!cancelled) setRootsStatus(`授权失败：${error?.message || error}`, true);
+      renderRootsCards();
+      if (!cancelled) setRootsStatus(domain, `授权失败：${error?.message || error}`, true);
     }
   }
 
   function handleRootsCardClick(event) {
     const btn = event.target instanceof Element ? event.target.closest("[data-ms-roots-action]") : null;
-    if (!btn || !btn.closest(`#${ROOTS_CARD_ID}`)) return;
+    if (!btn || !btn.closest(".ms-roots-card")) return;
     event.preventDefault();
     event.stopPropagation();
     if (btn.dataset.msRootsAction === "pick") void handleRootsAction(btn.dataset.msRootsDomain);
   }
 
   let rootsClickBound = false;
-  function ensureStorageRootsCard(assetCard) {
+  function ensureStorageRootsCards(assetCard) {
     if (!document.documentElement.classList.contains(ROOT_CLASS)) return; // 仅设置整页
     const FS = window.__MS_STORY_FS__;
-    const existing = document.getElementById(ROOTS_CARD_ID);
     if (!FS || !assetCard) {
-      existing?.remove();
+      ROOT_DOMAINS.forEach((d) => document.getElementById(rootCardId(d.id))?.remove());
       return;
     }
-    let card = existing;
-    if (!card) {
-      card = document.createElement("div");
-      card.id = ROOTS_CARD_ID;
-      card.className = "vendor-card ms-roots-card";
-      assetCard.insertAdjacentElement("afterend", card);
-      renderRootsCard();
-      void refreshRootsState();
-    } else if (card.previousElementSibling !== assetCard) {
-      assetCard.insertAdjacentElement("afterend", card);
+    // 顺序：画布卡 → 导演台卡 → 数字人卡（React 重渲染会打乱，每帧复位——幂等）
+    let anchor = assetCard;
+    for (const d of ROOT_DOMAINS) {
+      let card = document.getElementById(rootCardId(d.id));
+      if (!card) {
+        card = document.createElement("div");
+        card.id = rootCardId(d.id);
+        card.className = "vendor-card ms-roots-card";
+      }
+      if (card.previousElementSibling !== anchor) {
+        anchor.insertAdjacentElement("afterend", card);
+      }
+      anchor = card;
     }
+    renderRootsCards();
+    void refreshRootsState();
     if (!rootsClickBound) {
       rootsClickBound = true;
       document.addEventListener("click", handleRootsCardClick, true);
