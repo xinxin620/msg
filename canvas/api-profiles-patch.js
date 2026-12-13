@@ -1595,8 +1595,13 @@
       card.id = STORAGE_CARD_ID;
       card.className = "vendor-card ms-api-storage-card";
     }
-    if (card.previousElementSibling !== assetCard) {
-      assetCard.insertAdjacentElement("afterend", card);
+    // 设置整页里 settings-page-patch 会在画布卡后注入导演台/数字人根卡；本卡接在根卡链尾，
+    // 保持既有顺序 画布→导演台→数字人→API配置。两补丁若都抢画布卡 afterend 会每帧互踢重挂
+    // （真鼠标 hover/click 全灭），锚点约定见 settings-page-patch ensureStorageRootsCards 注释。
+    const roots = document.querySelectorAll(".ms-roots-card");
+    const anchor = roots.length ? roots[roots.length - 1] : assetCard;
+    if (card.previousElementSibling !== anchor) {
+      anchor.insertAdjacentElement("afterend", card);
     }
     renderApiStorageCard();
   }

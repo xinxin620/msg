@@ -578,12 +578,10 @@
       ROOT_DOMAINS.forEach((d) => document.getElementById(rootCardId(d.id))?.remove());
       return;
     }
-    // 顺序：画布卡 → API配置存储卡 → 导演台卡 → 数字人卡。
-    // ⚠ 锚点必须让开 api-profiles-patch 的 ms-api-storage-card（它也要插画布卡后）：
-    // 两张卡抢同一插槽会互相踢出→每帧重插（实测 120 次/秒），真鼠标 hover/点击全失效。
+    // 顺序：画布卡 → 导演台卡 → 数字人卡 →（API配置存储卡，由 api-profiles-patch 接在本卡链尾）。
+    // ⚠ 两补丁对插槽顺序有约定：本补丁锚画布卡，api-profiles-patch 锚最后一张根卡；
+    // 两边各让各的才不互踢（互踢＝每帧重挂，真鼠标 hover/click 全灭）。
     let anchor = assetCard;
-    const storageCard = document.getElementById("ms-api-storage-card");
-    if (storageCard && storageCard.previousElementSibling === assetCard) anchor = storageCard;
     for (const d of ROOT_DOMAINS) {
       let card = document.getElementById(rootCardId(d.id));
       if (!card) {
