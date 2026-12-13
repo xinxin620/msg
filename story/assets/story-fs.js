@@ -261,14 +261,28 @@
   // ⚠ 必须「当前 frame 手势链内」直调 showDirectoryPicker（它是本函数首个 await，前置 idb 读取会耗尽激活）。
   // 同源 iframe（story/motion/settings）直接弹即可——画布资产卡 web-bridge.pickApiConfigDirectory 实证；
   // 委托顶层窗口在 postMessage 回调里弹**必被拒**（回调无用户激活，实测 NotAllowedError），旧 request-root-directory 代理链已删。
+  // 各域弹框记住自己上次授权句柄：Chrome 不传 startIn 时所有 picker 共享全局「上次位置」，
+  // 四张存储卡会互相串门（导演台弹框开出画布上次选的目录）。非手势链预热，pick 后更新。
+  const rootStartHandles = {};
+  (async () => {
+    for (const dm of ["story", "motion"]) {
+      try {
+        const r = await idbGet(rootKeyOf(dm));
+        if (r?.handle?.getDirectoryHandle) rootStartHandles[dm] = r.handle;
+      } catch (_) { /* 预热失败不影响授权 */ }
+    }
+  })();
+
   async function pickRootDirectory(domain = "story", opts = {}) {
     if (typeof window.showDirectoryPicker !== "function") {
       throw new Error("当前浏览器不支持选择本地目录，请使用最新版 Chrome 或 Edge");
     }
-    // startIn＝调用方同步备好的当前根句柄（非 await 取得，不耗激活）：弹框开在当前根内免得翻找误选。
+    // startIn＝调用方同步传入或本域缓存的当前根句柄（假句柄跳过）：弹框开在自己上次的位置。
+    const start = opts.startIn?.getDirectoryHandle ? opts.startIn : rootStartHandles[domain];
     const pickerOpts = { mode: "readwrite" };
-    if (opts.startIn && typeof opts.startIn.getDirectoryHandle === "function") pickerOpts.startIn = opts.startIn;
+    if (start) pickerOpts.startIn = start;
     const handle = await window.showDirectoryPicker(pickerOpts);
+    rootStartHandles[domain] = handle;
     const key = rootKeyOf(domain);
     const record = { token: key, name: handle.name || "根目录", handle, createdAt: Date.now() };
     await idbPut(key, record);

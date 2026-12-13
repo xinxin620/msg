@@ -1310,19 +1310,42 @@
     }
   }
 
+  // 各 picker 记住自己上次选的句柄：Chrome 不传 startIn 时所有 showDirectoryPicker 共享
+  // 全局「上次位置」，四张存储卡会互相串门。startIn 必须同步可得（picker 前 await 会耗激活），
+  // 故加载时异步预热、点击时只读缓存。
+  let lastPickedAssetsHandle = null;
+  let lastPickedApiConfigHandle = null;
+  (async () => {
+    try {
+      const def = await getDirectoryRecord(DEFAULT_DIRECTORY_KEY);
+      if (def?.handle?.getDirectoryHandle) lastPickedAssetsHandle = def.handle;
+    } catch (_) {}
+    try {
+      const raw = window.localStorage.getItem("manshiguang:canvas-api-storage");
+      const token = raw ? JSON.parse(raw)?.directoryToken : "";
+      if (token) {
+        const rec = await getDirectoryRecord(token);
+        if (rec?.handle?.getDirectoryHandle) lastPickedApiConfigHandle = rec.handle;
+      }
+    } catch (_) {}
+  })();
+
   async function pickDirectory() {
     if (typeof window.showDirectoryPicker !== "function") {
       return DOWNLOAD_ROOT;
     }
     let handle;
+    const opts = { mode: "readwrite" };
+    if (lastPickedAssetsHandle) opts.startIn = lastPickedAssetsHandle;
     try {
       // showDirectoryPicker must run before any await so the click still counts
       // as a user activation. Looking up startIn from IndexedDB would consume it.
-      handle = await window.showDirectoryPicker({ mode: "readwrite" });
+      handle = await window.showDirectoryPicker(opts);
     } catch (error) {
       if (isAbortError(error)) return null;
       throw error;
     }
+    lastPickedAssetsHandle = handle;
     const token = `webdir:${makeId()}:${encodeURIComponent(handle.name || "assets")}`;
     await saveDirectoryRecord(token, handle);
     return token;
@@ -1335,10 +1358,12 @@
       );
     }
     let handle;
+    const opts = { mode: "readwrite" };
+    if (lastPickedApiConfigHandle) opts.startIn = lastPickedApiConfigHandle;
     try {
       // Keep this call first in the handler; IndexedDB lookup before it loses
       // transient user activation and prevents the Windows picker from opening.
-      handle = await window.showDirectoryPicker({ mode: "readwrite" });
+      handle = await window.showDirectoryPicker(opts);
     } catch (error) {
       if (error?.name === "AbortError") return null;
       if (error?.name === "NotAllowedError") {
@@ -1348,6 +1373,7 @@
       }
       throw error;
     }
+    lastPickedApiConfigHandle = handle;
     const token = `webdir:${makeId()}:${encodeURIComponent(handle.name || "api-config")}`;
     await saveDirectoryRecord(token, handle, { makeDefault: false });
     return {
