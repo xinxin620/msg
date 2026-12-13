@@ -76,6 +76,21 @@
         content: "画布";
       }
 
+      /* 画布卡授权徽标：React 原生卡不能注子节点，用 ::after 读 data 属性（同「画布」前缀套路）。
+         未读到状态前（无 data-ms-canvas-badge-state）不渲染，免得闪空药丸。 */
+      html.${ROOT_CLASS} .vendor-card[data-ms-asset-card="1"] .vendor-card__title[data-ms-canvas-badge-state]::after {
+        content: attr(data-ms-canvas-badge);
+        margin-left: 10px;
+        padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+        background: rgba(140,140,140,.14); color: var(--text-secondary, #8a7a67);
+      }
+      html.${ROOT_CLASS} .vendor-card[data-ms-asset-card="1"] .vendor-card__title[data-ms-canvas-badge-state="ok"]::after {
+        background: rgba(22,138,91,.12); color: #168a5b;
+      }
+      html.${ROOT_CLASS} .vendor-card[data-ms-asset-card="1"] .vendor-card__title[data-ms-canvas-badge-state="warn"]::after {
+        background: rgba(178,107,0,.14); color: #b26b00;
+      }
+
       /* 本页只讲 API：常规/快捷键分区与作者打赏区隐藏。 */
       html.${ROOT_CLASS} .settings-sidebar__author { display: none !important; }
       html.${ROOT_CLASS} .settings-sidebar__nav { gap: 6px; }
@@ -415,6 +430,8 @@
     );
     const card = name && name.closest(".vendor-card");
     if (card && card.dataset.msAssetCard !== "1") card.dataset.msAssetCard = "1";
+    renderCanvasBadge();
+    refreshCanvasBadge();
     ensureStorageRootsCards(card);
   }
 
@@ -424,7 +441,64 @@
     { id: "motion", title: "数字人视频存储目录", subdir: "数字人", hint: "作品落 根\\数字人\\<作品名>\\…" },
   ];
   const rootCardId = (domain) => `ms-roots-card-${domain}`;
-  const rootsState = { story: null, motion: null, busy: "", busyOpen: "" };
+  const rootsState = { story: null, motion: null, canvas: undefined, busy: "", busyOpen: "" };
+
+  // 画布卡（bundle 原生只读）授权态：直读同库 bridge:default（web-bridge 的键），只 query 不弹窗。
+  // sync 每帧/800ms 都跑，IDB 连接别反复开——节流 2s，且同一时刻只跑一次。
+  let canvasReadAt = 0;
+  let canvasReading = false;
+  function refreshCanvasBadge() {
+    if (canvasReading || Date.now() - canvasReadAt < 2000) return;
+    canvasReading = true;
+    canvasReadAt = Date.now();
+    readCanvasRootState()
+      .then((st) => { rootsState.canvas = st; renderCanvasBadge(); })
+      .finally(() => { canvasReading = false; });
+  }
+
+  function readCanvasRootState() {
+    return new Promise((resolve) => {
+      try {
+        const rq = indexedDB.open("manshiguang-canvas-bridge", 1);
+        rq.onsuccess = () => {
+          const db = rq.result;
+          try {
+            const tx = db.transaction("directoryHandles", "readonly");
+            const get = tx.objectStore("directoryHandles").get("bridge:default");
+            get.onsuccess = async () => {
+              const handle = get.result?.handle;
+              let st = null;
+              if (handle) {
+                st = { granted: true };
+                if (typeof handle.queryPermission === "function") {
+                  try { st.granted = (await handle.queryPermission({ mode: "read" })) === "granted"; } catch (_) { st.granted = false; }
+                }
+              }
+              db.close();
+              resolve(st);
+            };
+            get.onerror = () => { db.close(); resolve(null); };
+            tx.onabort = () => { db.close(); resolve(null); };
+          } catch (_) { db.close(); resolve(null); }
+        };
+        rq.onerror = () => resolve(null);
+      } catch (_) { resolve(null); }
+    });
+  }
+
+  // 画布卡标题行补同款徽标。画布卡是 bundle 原生 React 节点，往里 appendChild 会被协调打乱，
+  // 改用与「画布」前缀同套的 data 属性 + CSS ::after（content:attr），只写属性不注子节点。
+  function renderCanvasBadge() {
+    const card = document.querySelector('.vendor-card[data-ms-asset-card="1"]');
+    const title = card && card.querySelector(".vendor-card__title");
+    if (!title) return;
+    const st = rootsState.canvas;
+    if (st === undefined) return; // 首次 IDB 读取没回来前不显，免得闪「未授权」
+    const badge = st ? (st.granted ? "已授权" : "需重新授权") : "未授权";
+    const state = st ? (st.granted ? "ok" : "warn") : "none";
+    if (title.dataset.msCanvasBadge !== badge) title.dataset.msCanvasBadge = badge;
+    if (title.dataset.msCanvasBadgeState !== state) title.dataset.msCanvasBadgeState = state;
+  }
 
   // 读两域根记录（story-fs 同源同库）；只 query 不弹窗。
   async function refreshRootsState() {
