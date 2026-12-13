@@ -257,43 +257,11 @@
     return { domain, rel: String(token).slice(prefixOf(domain).length) };
   }
 
-  function requestRootFromShell(domain) {
-    return new Promise((resolve, reject) => {
-      const requestId = "root-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
-      const cleanup = () => {
-        window.removeEventListener("message", onMessage);
-        window.clearTimeout(timer);
-      };
-      const onMessage = (event) => {
-        if (event.origin !== window.location.origin) return;
-        const data = event.data;
-        if (!data || data.source !== "manshiguang-story-host") return;
-        if (data.type !== "root-directory-result" || data.requestId !== requestId) return;
-        cleanup();
-        if (data.ok) resolve({ token: rootRelToken("", domain), name: data.name });
-        else if (data.cancelled) { const e = new Error("已取消选择"); e.name = "AbortError"; reject(e); }
-        else reject(new Error(data.error || "顶层窗口未完成根目录授权"));
-      };
-      const timer = window.setTimeout(() => {
-        cleanup();
-        reject(new Error("等待工作台授权根目录超时，请重试"));
-      }, 120000);
-      window.addEventListener("message", onMessage);
-      try {
-        window.parent.postMessage(
-          { source: "manshiguang-story-embed", type: "request-root-directory", domain, requestId },
-          window.location.origin,
-        );
-      } catch (error) {
-        cleanup();
-        reject(new Error("无法请求工作台授权根目录：" + (error?.message || error)));
-      }
-    });
-  }
-
   // 授权某域一级根：句柄写进对应 ROOT_KEYS[domain]（同 store），不落 per-project token。
+  // ⚠ 必须「当前 frame 手势链内」直调 showDirectoryPicker（它是本函数首个 await，前置 idb 读取会耗尽激活）。
+  // 同源 iframe（story/motion/settings）直接弹即可——画布资产卡 web-bridge.pickApiConfigDirectory 实证；
+  // 委托顶层窗口在 postMessage 回调里弹**必被拒**（回调无用户激活，实测 NotAllowedError），旧 request-root-directory 代理链已删。
   async function pickRootDirectory(domain = "story") {
-    if (isEmbedded()) return requestRootFromShell(domain);
     if (typeof window.showDirectoryPicker !== "function") {
       throw new Error("当前浏览器不支持选择本地目录，请使用最新版 Chrome 或 Edge");
     }
@@ -301,6 +269,12 @@
     const key = rootKeyOf(domain);
     const record = { token: key, name: handle.name || "根目录", handle, createdAt: Date.now() };
     await idbPut(key, record);
+    // 根变了通知工作台顶层刷新左下 chip（story 域）；frame 间靠 directory-changed 既有协议。
+    try {
+      if (domain === "story" && window.self !== window.top) {
+        window.parent.postMessage({ source: "manshiguang-asset-embed", type: "directory-changed" }, window.location.origin);
+      }
+    } catch (_) { /* 顶层已卸载 */ }
     return { token: key, name: record.name };
   }
 

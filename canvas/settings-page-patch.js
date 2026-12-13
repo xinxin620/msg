@@ -507,13 +507,15 @@
     rootsState.busy = domain;
     renderRootsCards();
     try {
+      // 根授权＝当前 frame 手势栈内直弹（story-fs 内部处理，并通知顶层 chip）；
+      // 委托顶层在 postMessage 回调里弹必被拒（无用户激活），别再走那条路。
       const rec = await FS.pickRootDirectory(domain);
       rootsState.busy = "";
       await refreshRootsState();
       setRootsStatus(domain, `已授权「${rec?.name || ""}」`);
     } catch (error) {
       rootsState.busy = "";
-      const cancelled = error && (error.name === "AbortError" || error.name === "NotAllowedError");
+      const cancelled = error && error.name === "AbortError";
       renderRootsCards();
       if (!cancelled) setRootsStatus(domain, `授权失败：${error?.message || error}`, true);
     }
@@ -532,6 +534,8 @@
       const rec = await FS.getRootRecord(domain);
       const handle = rec?.handle;
       if (!handle) throw new Error("尚未授权根目录，请先点击「选择根目录」");
+      // 桩数据/降级记录没有目录 API：别把 TypeError 抛给用户，引导重新授权即可。
+      if (typeof handle.entries !== "function") throw new Error("根目录记录不是有效的授权句柄，请重新选择根目录");
       if (typeof handle.queryPermission === "function") {
         let state = await handle.queryPermission({ mode: "read" });
         if (state !== "granted" && typeof handle.requestPermission === "function") {
