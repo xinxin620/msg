@@ -9,10 +9,10 @@
     <title>AI 创作工作台 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32x32.png?v=20261212-2" />
-    <link rel="stylesheet" href="assets/studio.css?v=20261212-2" />
+    <link rel="stylesheet" href="assets/studio.css?v=20261213-1" />
     <script>
       (() => {
-        const currentVersion = "20261213-1";
+        const currentVersion = "20261213-2";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -40,13 +40,7 @@
         <nav class="rail-list" role="tablist" aria-orientation="vertical" aria-label="工作区" id="railList"></nav>
 
         <div class="rail-foot">
-          <button class="rail-chip" id="assetDirChip" type="button" aria-describedby="assetDirHint" title="一级根目录：导演台/数字人在其下建文件夹；画布资产目录在「设置」里单独授权，两者互不影响">
-            <span class="chip-dot" id="assetDirDot" aria-hidden="true"></span>
-            <span class="chip-body">
-              <strong id="assetDirLabel">工作台根目录</strong>
-              <small id="assetDirHint">点击授权项目根目录（导演台/数字人在其下建文件夹）</small>
-            </span>
-          </button>
+          <!-- 根目录授权 chip 已移除（20261213-2）：导演台/数字人根授权统一走「设置→常用」三张存储卡 -->
           <a class="rail-back" href="../index.html?v=20261212-2">
             <svg class="icon" aria-hidden="true"><use href="#icon-back"></use></svg>
             <span>返回漫时光</span>
@@ -140,6 +134,6 @@
       </div>
     </template>
 
-    <script src="assets/studio.js?v=20261213-1" defer></script>
+    <script src="assets/studio.js?v=20261213-2" defer></script>
   </body>
 </html>

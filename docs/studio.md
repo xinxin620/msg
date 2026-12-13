@@ -21,7 +21,7 @@
     - **队列视图（tasks.js）**：筛选（模块×状态胶囊）+ 列表（徽标/模块/作品·段/阶段/`mm:ss`/相对时间）+ 行点开详情（阶段步骤条+meta+失败原因+日志流+停止/重试/去模块页）；2s ticker 只在队列 tab 且列表有 live 行时刷新走表与探排队位，离开即 `clearInterval`＋摘 `storage` 监听；删除/清除已结束一律 confirm；`storage` 事件防抖 200ms 重绘。空态分「从没跑过」与「筛选无结果」两文案。
     - **版本号事实**：`task-jobs.js` `20261212-2`（motion/index.html、tasks/index.html 同引）；`story-video.js` 加回调升 `20261210-2`→`20261212-2`（story/motion 两页同升）；`motion.js`/`motion.css` 同 `20261212-2`；**tasks 三件（tasks.js/tasks.css/index）合并 main 时因队列 tab 重挂升 `20261212-5`**（main 已砍占位 tab 改版汇总，分支基于旧结构）。冒烟 `_scratch/task-jobs.test.js`（假 localStorage+假 fetch，41 断言：生命周期/阶段同名尾注/日志截断滚动/上限淘汰保 live/心跳超时判中断/停止与重试通道消费/`takeRetries` 过期与错作品不吞/reopen/probeComfy 排队位次与 running/fmtDur 进位）。
   - `ensureFrame()`/`activate()`：每个 frame 工作区只建一次 iframe，切走隐藏不销毁，切回保留工作流与已载索引，仅「重载」强制刷新；当前工作区写 `localStorage["manshiguang:studio"]`（`workspace`+`assetTab`），hash（`#canvas`/`#assets`）深链。
-  - `authorizeRootFromShell()`：chip 管 `bridge:root`＝一级根（如 漫时光），文案「工作台根目录」（`20261213-1` 由「导演台根目录」改，它同时是导演台/数字人的共用一级根入口）。⚠ 旧注释「目录授权必须顶层窗口」已被实测证伪（见 docs/story.md 根授权弹框）：同源 iframe 手势栈内直弹即可，顶层 postMessage 回调里弹必被拒；chip 自身的点击在顶层没问题（本来就是顶层按钮）。
+  - **根授权 chip 已移除（`20261213-2`）**：工作台左下不再有「工作台根目录」chip 与其顶层授权代理（`authorizeRootFromShell`/`handleStoryRootDirectoryRequest`/`request-root-directory` 全删）——导演台/数字人根授权统一走「设置→常用」三张存储卡（frame 内手势链直弹，见 docs/story.md 根授权弹框）。`manshiguang-asset-embed/directory-changed` 仍收：设置页根卡换根后发来，studio 转发 `notifyDirectoryChanged()` 让 story/motion frame 重读根+重扫。项目目录顶层代理（`request-directory`）不受影响仍在。
   - `notifyDirectoryChanged()`：重新授权后向所有已加载 iframe `postMessage` 并用 `BroadcastChannel` 通知独立标签页画布，让桥接层丢弃旧 handle 缓存。
   - `refreshDirChip()`：只读回显「是否已授权+目录名」，从不覆盖已有授权。
 

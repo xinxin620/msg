@@ -1,12 +1,10 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261212-6";
+  const VERSION = "20261213-2";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
-  const DEFAULT_KEY = "bridge:default";
-  const ROOT_KEY = "bridge:root"; // 左下角「工作台根目录」chip 管这条；画布卡管 bridge:default，两条独立
   const STATE_KEY = "manshiguang:studio";
 
   const WORKSPACES = [
@@ -306,7 +304,7 @@
     }
   }
 
-  /* ===== 资产目录状态：读取与画布共享的 IndexedDB ===== */
+  /* ===== 授权记录：与画布共享的 IndexedDB（项目目录代理仍用；根授权 chip 已移除） ===== */
   function openBridgeDb() {
     return new Promise((resolve, reject) => {
       if (!window.indexedDB) {
@@ -321,48 +319,6 @@
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error || new Error("无法打开授权数据库"));
     });
-  }
-
-  async function readRootDirectory() {
-    const db = await openBridgeDb();
-    try {
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE, "readonly");
-        const request = tx.objectStore(STORE).get(ROOT_KEY);
-        request.onsuccess = () => resolve(request.result || null);
-        request.onerror = () => reject(request.error || new Error("读取授权记录失败"));
-      });
-    } finally {
-      db.close();
-    }
-  }
-
-  const dirChip = document.getElementById("assetDirChip");
-  const dirLabel = document.getElementById("assetDirLabel");
-  const dirHint = document.getElementById("assetDirHint");
-  // 上次读到的根句柄：给 chip 弹框当 startIn（默认开在当前根，而不是 Chrome 记忆的
-  // 「上次选过的任意文件夹」）。只在 refreshDirChip（boot/focus，非点击链路）里赋值，
-  // 点击处理同步取用——picker 前零 await，不违反用户手势激活规则。
-  let rootHandleCache = null;
-
-  async function refreshDirChip() {
-    dirChip.classList.remove("is-ready", "is-error");
-    try {
-      const record = await readRootDirectory();
-      rootHandleCache = record?.handle || null;
-      if (record?.handle) {
-        dirChip.classList.add("is-ready");
-        dirLabel.textContent = "工作台根目录已授权";
-        dirHint.textContent = record.name ? "当前：" + record.name : "项目落其下「导演台/」";
-      } else {
-        dirLabel.textContent = "授权工作台根目录";
-        dirHint.textContent = "点击选择一级根目录（导演台项目在其下「导演台/」建文件夹）";
-      }
-    } catch (error) {
-      dirChip.classList.add("is-error");
-      dirLabel.textContent = "工作台根目录状态未知";
-      dirHint.textContent = error.message || "无法读取授权记录";
-    }
   }
 
   function notifyDirectoryChanged() {
@@ -396,29 +352,6 @@
       tx.onerror = () => reject(tx.error || new Error("写入授权记录失败"));
       tx.onabort = () => reject(tx.error || new Error("写入授权记录被中断"));
     });
-  }
-
-  // 授权在工作台顶层完成：顶层点击一定是真实用户手势。
-  // chip 管「一级根」（bridge:root，导演台/数字人共用）——与画布卡（bridge:default）
-  // 两条记录彻底分开，互不覆盖。
-  async function authorizeRootFromShell() {
-    if (typeof window.showDirectoryPicker !== "function") {
-      throw new Error("当前浏览器不支持选择本地目录，请使用最新版 Chrome 或 Edge");
-    }
-    // startIn＝上次根句柄（rootHandleCache 在非点击链路里备好，这里同步取用零 await）：
-    // 换根时对话框开在当前根附近，而不是 Chrome 记忆的「上次任意选择」（如画布 images）。
-    const opts = { mode: "readwrite" };
-    if (rootHandleCache) opts.startIn = rootHandleCache;
-    const handle = await window.showDirectoryPicker(opts);
-    rootHandleCache = handle;
-    const record = { token: ROOT_KEY, name: handle.name || "工作台根目录", handle, createdAt: Date.now() };
-    const db = await openBridgeDb();
-    try {
-      await putRecords(db, [{ key: ROOT_KEY, value: record }]);
-    } finally {
-      db.close();
-    }
-    return record;
   }
 
   // 剧情导演台的项目目录：与资产目录共用同库同 store，但只写 token 记录，
@@ -460,65 +393,8 @@
     } catch (_) { /* iframe 已卸载 */ }
   }
 
-  // 一级根目录授权：导演台（bridge:root）/数字人（bridge:motion）各自一条，互不影响，
-  // 都绝不覆盖 bridge:default（画布资产目录）——与项目授权同守则。
-  async function handleStoryRootDirectoryRequest(requestId, source, domain) {
-    const key = domain === "motion" ? "bridge:motion" : "bridge:root";
-    let result;
-    try {
-      if (typeof window.showDirectoryPicker !== "function") {
-        throw new Error("当前浏览器不支持选择本地目录，请使用最新版 Chrome 或 Edge");
-      }
-      const handle = await window.showDirectoryPicker({ mode: "readwrite" });
-      const record = { token: key, name: handle.name || "根目录", handle, createdAt: Date.now() };
-      const db = await openBridgeDb();
-      try {
-        await putRecords(db, [{ key, value: record }]);
-      } finally {
-        db.close();
-      }
-      result = { ok: true, name: record.name };
-      // 根变了：刷新左下角 chip（导演台根）+ 通知所有 frame 重读注册表/重扫。
-      if (domain !== "motion") { dirChip.classList.add("is-ready"); dirLabel.textContent = "工作台根目录已授权"; dirHint.textContent = "当前：" + (record.name || "已授权目录"); }
-      notifyDirectoryChanged();
-    } catch (error) {
-      const cancelled = error && (error.name === "AbortError" || error.name === "NotAllowedError");
-      result = cancelled
-        ? { ok: false, cancelled: true }
-        : { ok: false, error: error?.message || String(error) };
-    }
-    try {
-      source.postMessage(
-        { source: "manshiguang-story-host", type: "root-directory-result", requestId, ...result },
-        window.location.origin,
-      );
-    } catch (_) { /* iframe 已卸载 */ }
-  }
-
-  async function requestDirectory() {
-    try {
-      dirChip.classList.remove("is-error");
-      dirLabel.textContent = "等待选择目录…";
-      dirHint.textContent = "在系统窗口中选择工作台根目录（如 漫时光）";
-      const record = await authorizeRootFromShell();
-      dirChip.classList.add("is-ready");
-      dirLabel.textContent = "工作台根目录已授权";
-      dirHint.textContent = "当前：" + (record.name || "已授权目录");
-      // 根变了＝导演台项目路径变，通知 frame 重读注册表/重扫。
-      notifyDirectoryChanged();
-    } catch (error) {
-      if (error && (error.name === "AbortError" || error.name === "NotAllowedError")) {
-        await refreshDirChip();
-        dirHint.textContent = "已取消选择，未改动当前授权";
-        return;
-      }
-      dirChip.classList.add("is-error");
-      dirLabel.textContent = "授权失败";
-      dirHint.textContent = error?.message || String(error);
-    }
-  }
-
-  dirChip.addEventListener("click", requestDirectory);
+  // 一级根授权不再走顶层代理（根授权统一在设置页三卡内手势链直弹，见 story-fs.pickRootDirectory），
+  // 旧 request-root-directory handler 已随 chip 移除；残留老缓存页发此消息将无响应→iframe 侧超时中文报错。
 
   refreshBtn.addEventListener("click", () => {
     const workspace = findWorkspace(activeId);
@@ -564,14 +440,7 @@
       handleStoryDirectoryRequest(data.requestId, event.source);
       return;
     }
-    // 一级根目录授权请求（导演台 bridge:root / 数字人 bridge:motion，按 domain 分流）。
-    if (
-      data.source === "manshiguang-story-embed" &&
-      data.type === "request-root-directory"
-    ) {
-      handleStoryRootDirectoryRequest(data.requestId, event.source, data.domain);
-      return;
-    }
+    // 一级根目录授权请求（request-root-directory）已废：根授权走设置页卡内直弹，不再经顶层代理。
     // 剧情导演台点顶栏文本 API 徽标：切到「设置」工作区并定位文本 API 分区。
     if (
       data.source === "manshiguang-story-embed" &&
@@ -598,7 +467,8 @@
     }
     if (data.source !== "manshiguang-asset-embed") return;
     if (data.type === "directory-changed") {
-      refreshDirChip();
+      // 设置页根卡换根后发来：chip 已移除，改为转发所有 frame 重读根/重扫。
+      notifyDirectoryChanged();
       return;
     }
     // 图片工坊里点「插入画布」：把资产交给画布工作区并切过去，
@@ -688,15 +558,12 @@
     }, 2500);
   }
 
-  window.addEventListener("focus", refreshDirChip);
-
   function boot() {
     const hash = (location.hash || "").replace("#", "");
     const saved = readState().workspace;
     const start = findWorkspace(hash) || findWorkspace(saved) || WORKSPACES[0];
     renderRail();
     activate(start.id, { keepHash: !findWorkspace(hash) });
-    refreshDirChip();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

@@ -112,14 +112,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 
 .rail-foot { display: flex; flex-direction: column; gap: 10px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); }
 
-.rail-chip { display: grid; grid-template-columns: 9px minmax(0, 1fr); align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.6); text-align: left; transition: 0.18s ease; }
-.rail-chip:hover { border-color: var(--border-strong); }
-.chip-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-deep); box-shadow: 0 0 0 3px rgba(170, 170, 170, 0.16); transition: 0.2s ease; }
-.rail-chip.is-ready .chip-dot { background: var(--success); box-shadow: 0 0 0 3px rgba(22, 138, 91, 0.2); }
-.rail-chip.is-error .chip-dot { background: var(--danger); box-shadow: 0 0 0 3px rgba(229, 77, 66, 0.2); }
-.chip-body { display: flex; min-width: 0; flex-direction: column; }
-.chip-body strong { font-size: 12px; font-weight: 600; color: var(--text); }
-.chip-body small { overflow: hidden; color: var(--muted); font-size: 9px; white-space: nowrap; text-overflow: ellipsis; }
+/* 根目录授权 chip（rail-chip/chip-dot/chip-body）已随 studio.js 20261213-2 移除 */
 
 .rail-back { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: var(--radius-sm); color: var(--muted); font-size: 12px; transition: 0.18s ease; }
 .rail-back:hover { color: var(--text); background: rgba(26, 26, 26, 0.06); }
@@ -236,9 +229,8 @@ button { color: inherit; font: inherit; cursor: pointer; }
 
 @media (max-width: 1040px) {
   :root { --rail-width: 84px; }
-  .rail-copy, .rail-section, .item-body, .item-tag, .chip-body, .rail-back span { display: none; }
+  .rail-copy, .rail-section, .item-body, .item-tag, .rail-back span { display: none; }
   .rail-item { grid-template-columns: 1fr; justify-items: center; }
-  .rail-chip { grid-template-columns: 1fr; justify-items: center; }
   .studio-bar { flex-wrap: wrap; }
 }
 
