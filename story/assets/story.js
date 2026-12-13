@@ -576,7 +576,12 @@
     projectStats.clear(); // 刷新/增删项目后重新统计
     try {
       state.projects = await FS.listProjects();
+      // 已授权根＝新模型：列表只认 root: 卡；旧 webdir 卡隐藏（磁盘数据不动，撤根即回来）。
+      if (state.hasRoot) state.projects = state.projects.filter((p) => FS.domainOfToken(p.token) === "story");
       state.projects.sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0));
+      if (state.token && !state.projects.some((p) => p.token === state.token)) {
+        state.token = ""; state.projectName = ""; state.episodes = [];
+      }
     } catch (error) {
       state.projects = [];
       toast("项目列表读取失败：" + (error?.message || error), true);

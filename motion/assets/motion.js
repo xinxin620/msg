@@ -173,14 +173,16 @@
   /* ================= 项目（story-fs 注册表共用） ================= */
   async function loadProjects() {
     try {
+      state.hasRoot = await FS.hasRoot("motion");
+    } catch (_) { state.hasRoot = false; }
+    try {
       state.projects = await FS.listProjects();
+      // 已授权根＝新模型：只认本域根 token 卡；旧 webdir 项目卡隐藏（磁盘数据不动）。
+      if (state.hasRoot) state.projects = state.projects.filter((p) => FS.domainOfToken(p.token) === "motion");
     } catch (e) {
       state.projects = [];
       toast("读项目列表失败：" + errText(e), true);
     }
-    try {
-      state.hasRoot = await FS.hasRoot("motion");
-    } catch (_) { state.hasRoot = false; }
     try {
       const saved = localStorage.getItem(LS.project) || "";
       if (saved === ROOT_TOKEN && state.hasRoot) state.token = ROOT_TOKEN; // 根平铺模式（新模型）
