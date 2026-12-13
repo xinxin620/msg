@@ -25,8 +25,8 @@
     if (t.startsWith(ROOT_PREFIXES.story)) return "story";
     return null;
   }
-  // 嵌入顶层工作台时目录授权必须走 shell 代理（顶层窗口）；story 与 motion 两个 iframe 共用这套协议。
-  const HOST_PARAMS = ["story", "motion"];
+  // 嵌入顶层工作台时目录授权必须走 shell 代理（顶层窗口）；story/motion/settings 三个 iframe 共用这套协议。
+  const HOST_PARAMS = ["story", "motion", "settings"];
 
   let dbPromise;
 
@@ -271,6 +271,7 @@
         if (data.type !== "root-directory-result" || data.requestId !== requestId) return;
         cleanup();
         if (data.ok) resolve({ token: rootRelToken("", domain), name: data.name });
+        else if (data.cancelled) { const e = new Error("已取消选择"); e.name = "AbortError"; reject(e); }
         else reject(new Error(data.error || "顶层窗口未完成根目录授权"));
       };
       const timer = window.setTimeout(() => {

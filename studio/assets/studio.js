@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261212-5";
+  const VERSION = "20261212-6";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -83,7 +83,8 @@
       kicker: "SETTINGS",
       icon: "icon-settings",
       type: "frame",
-      url: "../canvas/settings.html?v=" + VERSION,
+      // host=settings：让设置页 iframe 内的根目录授权走顶层窗口代理（目录授权硬边界，iframe 直连弹不出）
+      url: "../canvas/settings.html?v=" + VERSION + "&host=settings",
       state: "在线",
     },
   ];
@@ -477,6 +478,9 @@
         db.close();
       }
       result = { ok: true, name: record.name };
+      // 根变了：刷新左下角 chip（导演台根）+ 通知所有 frame 重读注册表/重扫。
+      if (domain !== "motion") { dirChip.classList.add("is-ready"); dirLabel.textContent = "导演台根目录已授权"; dirHint.textContent = "当前：" + (record.name || "已授权目录"); }
+      notifyDirectoryChanged();
     } catch (error) {
       const cancelled = error && (error.name === "AbortError" || error.name === "NotAllowedError");
       result = cancelled
