@@ -273,7 +273,11 @@
     }
   })();
 
-  async function pickRootDirectory(domain = "story", opts = {}) {
+  // 拆两步：pickRootHandle 只弹框不写库，saveRootHandle 落库+通知顶层 chip。
+  // 设置页换根要先 isSameEntry 确认再落库（取消＝旧记录原样保留），故不能合成一步。
+  // ⚠ 弹框必须「当前 frame 手势链内」直调且是本函数首个 await（前置 idb 读取会耗尽激活）；
+  // 委托顶层窗口在 postMessage 回调里弹必被拒（实测 NotAllowedError），旧 request-root-directory 代理链已删。
+  async function pickRootHandle(domain = "story", opts = {}) {
     if (typeof window.showDirectoryPicker !== "function") {
       throw new Error("当前浏览器不支持选择本地目录，请使用最新版 Chrome 或 Edge");
     }
@@ -281,11 +285,14 @@
     const start = opts.startIn?.getDirectoryHandle ? opts.startIn : rootStartHandles[domain];
     const pickerOpts = { mode: "readwrite" };
     if (start) pickerOpts.startIn = start;
-    const handle = await window.showDirectoryPicker(pickerOpts);
-    rootStartHandles[domain] = handle;
+    return window.showDirectoryPicker(pickerOpts);
+  }
+
+  async function saveRootHandle(domain = "story", handle) {
     const key = rootKeyOf(domain);
-    const record = { token: key, name: handle.name || "根目录", handle, createdAt: Date.now() };
+    const record = { token: key, name: handle?.name || "根目录", handle, createdAt: Date.now() };
     await idbPut(key, record);
+    rootStartHandles[domain] = handle;
     // 根变了通知工作台顶层刷新左下 chip（story 域）；frame 间靠 directory-changed 既有协议。
     try {
       if (domain === "story" && window.self !== window.top) {
@@ -293,6 +300,11 @@
       }
     } catch (_) { /* 顶层已卸载 */ }
     return { token: key, name: record.name };
+  }
+
+  async function pickRootDirectory(domain = "story", opts = {}) {
+    const handle = await pickRootHandle(domain, opts);
+    return saveRootHandle(domain, handle);
   }
 
   async function getRootRecord(domain = "story") {
@@ -677,6 +689,8 @@
     MOTION_SUBDIR,
     domainOfToken,
     pickRootDirectory,
+    pickRootHandle,
+    saveRootHandle,
     getRootRecord,
     hasRoot,
     rootRelToken,

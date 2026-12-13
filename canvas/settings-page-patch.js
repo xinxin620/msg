@@ -575,26 +575,59 @@
     el.style.color = isBad ? "#b42318" : "var(--text-secondary, #8a7a67)";
   }
 
+  // 判断 target 是否就是 root 或在其子树内（FSA 无绝对路径，只能自根向下遍历 isSameEntry 比对）。
+  // 限深 4/预算 600 项（用户树浅：根→导演台/数字人→项目→剧集）；超预算按「不在根内」保守处理。
+  async function isWithinRoot(root, target, maxDepth = 4, budget0 = 600) {
+    try {
+      if (typeof root.isSameEntry === "function" && (await root.isSameEntry(target))) return true;
+    } catch (_) { return false; }
+    if (typeof root.entries !== "function" || typeof target.isSameEntry !== "function") return false;
+    let budget = budget0;
+    const stack = [[root, 0]];
+    while (stack.length) {
+      const [dir, depth] = stack.pop();
+      try {
+        for await (const [, child] of dir.entries()) {
+          if (--budget <= 0) return false;
+          if (child.kind !== "directory") continue;
+          if (await child.isSameEntry(target)) return true;
+          if (depth + 1 < maxDepth) stack.push([child, depth + 1]);
+        }
+      } catch (_) { /* 子目录读不了就跳过该支 */ }
+    }
+    return false;
+  }
+
   async function handleRootsAction(domain) {
     const FS = window.__MS_STORY_FS__;
     if (!FS) { setRootsStatus(domain, "目录模块未加载，请刷新页面", true); return; }
     rootsState.busy = domain;
     renderRootsCards();
     // startIn 必须在任何 await 前同步取（picker 是手势链首个 await）：弹框开在当前根内。
-    const startIn = rootsState[domain]?.handle || null;
+    const prev = rootsState[domain] || null;
+    const startIn = prev?.handle || null;
     try {
-      // 根授权＝当前 frame 手势栈内直弹（story-fs 内部处理，并通知顶层 chip）；
-      // 委托顶层在 postMessage 回调里弹必被拒（无用户激活），别再走那条路。
-      const rec = await FS.pickRootDirectory(domain, { startIn });
+      // 根授权＝当前 frame 手势栈内直弹（picker 只弹不写库，确认后才 saveRootHandle）。
+      const handle = await FS.pickRootHandle(domain, { startIn });
+      // 换根守卫（用户定规则）：选中的必须是当前根本身或其子目录——都在自己管理的树里，放行；
+      // 根外的目录（如 新建文件夹）多半是误选，先确认，取消＝旧根原样不动。
+      if (prev?.handle && !(await isWithinRoot(prev.handle, handle))) {
+        const ok = window.confirm(
+          `「${handle.name || "未命名"}」不在当前根目录「${prev.name}」里面。\n\n` +
+          `确定要把根目录换成它吗？换后新项目落「${handle.name || "新根"}\\」及其子层，旧根下已有项目不再显示。\n` +
+          `若只是想重新授权「${prev.name}」，点「取消」，在弹框里选中它本身即可。`
+        );
+        if (!ok) {
+          rootsState.busy = "";
+          renderRootsCards();
+          setRootsStatus(domain, `已取消，根目录仍是「${prev.name}」`);
+          return;
+        }
+      }
+      const rec = await FS.saveRootHandle(domain, handle);
       rootsState.busy = "";
       await refreshRootsState();
-      const d = ROOT_DOMAINS.find((x) => x.id === domain);
-      // 常见误选：把根下面的 导演台\/数字人\ 子文件夹本身当成了根（路径会变成 导演台\导演台）。
-      if (rec?.name && d && rec.name === d.subdir) {
-        setRootsStatus(domain, `注意：选中的是「${d.subdir}」子文件夹，一般应选它的上级（如 漫时光）。可再点「更换根目录」纠正。`, true);
-      } else {
-        setRootsStatus(domain, `已授权「${rec?.name || ""}」`);
-      }
+      setRootsStatus(domain, `已授权「${rec?.name || ""}」`);
     } catch (error) {
       rootsState.busy = "";
       const cancelled = error && error.name === "AbortError";
