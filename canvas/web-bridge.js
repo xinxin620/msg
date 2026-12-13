@@ -1330,6 +1330,15 @@
     } catch (_) {}
   })();
 
+  // 换目录确认（用户规则同根卡）：新选 ≠ 当前目录先 confirm，取消＝原目录不动。
+  // 返回 null 走调用方既有「取消」分支（不写库、状态行提示原位置未变）。
+  async function sameEntrySafe(a, b) {
+    try {
+      if (a && b && typeof a.isSameEntry === "function") return await a.isSameEntry(b);
+    } catch (_) {}
+    return !!a && !!b && a === b; // 非真句柄（桩/降级记录）无法比对：只认同一对象
+  }
+
   async function pickDirectory() {
     if (typeof window.showDirectoryPicker !== "function") {
       return DOWNLOAD_ROOT;
@@ -1337,6 +1346,7 @@
     let handle;
     const opts = { mode: "readwrite" };
     if (lastPickedAssetsHandle) opts.startIn = lastPickedAssetsHandle;
+    const prevHandle = lastPickedAssetsHandle;
     try {
       // showDirectoryPicker must run before any await so the click still counts
       // as a user activation. Looking up startIn from IndexedDB would consume it.
@@ -1344,6 +1354,13 @@
     } catch (error) {
       if (isAbortError(error)) return null;
       throw error;
+    }
+    if (prevHandle && !(await sameEntrySafe(handle, prevHandle))) {
+      const ok = window.confirm(
+        `当前画布资产目录是「${prevHandle.name || "已授权目录"}」，这次选的是「${handle.name || "未命名"}」，两者不是同一个文件夹。\n\n` +
+        `确定换吗？画布生成物以后落新目录。点「取消」保持原目录不变。`
+      );
+      if (!ok) return null;
     }
     lastPickedAssetsHandle = handle;
     const token = `webdir:${makeId()}:${encodeURIComponent(handle.name || "assets")}`;
@@ -1360,6 +1377,7 @@
     let handle;
     const opts = { mode: "readwrite" };
     if (lastPickedApiConfigHandle) opts.startIn = lastPickedApiConfigHandle;
+    const prevHandle = lastPickedApiConfigHandle;
     try {
       // Keep this call first in the handler; IndexedDB lookup before it loses
       // transient user activation and prevents the Windows picker from opening.
@@ -1372,6 +1390,14 @@
         );
       }
       throw error;
+    }
+    // 同画布资产卡：换目录先确认，取消返回 null（调用方显「原来的保存位置没有改变」）。
+    if (prevHandle && !(await sameEntrySafe(handle, prevHandle))) {
+      const ok = window.confirm(
+        `当前 API 配置目录是「${prevHandle.name || "已授权目录"}」，这次选的是「${handle.name || "未命名"}」，两者不是同一个文件夹。\n\n` +
+        `确定换吗？manshiguang-api-config.json 以后读写新目录。点「取消」保持原目录不变。`
+      );
+      if (!ok) return null;
     }
     lastPickedApiConfigHandle = handle;
     const token = `webdir:${makeId()}:${encodeURIComponent(handle.name || "api-config")}`;
