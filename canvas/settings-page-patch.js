@@ -28,9 +28,10 @@
   const OFF_PAGE_LABELS = ["常规设置", "快捷键设置"];
   // 「常用」分区反过来只显示这两项原生 React 分区，其余（含补丁注入的 tab）全部隐藏。
   const GENERAL_LABELS = /^(常规设置|快捷键设置)$/;
-  // 优先落地的默认分区（改名前后两种写法都认），找不到再退到第一个可见分区。
-  const PREFERRED_TAB = /^(图片API来源设置|API\s*来源设置)$/;
-  const PREFERRED_GENERAL = /^常规设置$/;
+  // 上次停留的侧栏分区记在 localStorage（key=顶栏分区 id，value=侧栏项 DOM id，原生项无 id 记 label），
+  // 再次进来恢复到同一页；没有记录才落该分区第一个可见项（用户口径「没有就默认第一个」）。
+  // 顶栏分区（API设置/常用/SKILL）同样记忆，存在 `top` 键。
+  const LAST_SECTION_KEY = "manshiguang:settings-last-section";
 
   function installStyles() {
     if (document.getElementById(STYLE_ID)) return;
@@ -219,10 +220,88 @@
   }
 
   // 当前顶栏分区；后续新增分区时在这里扩展并按分区裁剪侧栏。
-  let topTab = TOP_TABS[0].id;
+  // 上次停在哪个顶栏分区也记忆，恢复失败（分区被删）回落第一个。
+  let topTab = (() => {
+    const stored = readLastSections().top;
+    return TOP_TABS.some((tab) => tab.id === stored) ? stored : TOP_TABS[0].id;
+  })();
+
+  // 侧栏分区记忆：key=顶栏分区 id，value=侧栏项 id（注入项有 id）或 label（原生项无 id）。
+  function sectionKeyOf(item) {
+    const id = (item?.id || "").trim();
+    return id || (item?.textContent || "").trim();
+  }
+  function readLastSections() {
+    try {
+      const raw = window.localStorage.getItem(LAST_SECTION_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  function rememberSection(tab, item) {
+    if (!item) return;
+    try {
+      const map = readLastSections();
+      const key = sectionKeyOf(item);
+      if (!key || map[tab] === key) return;
+      map[tab] = key;
+      window.localStorage.setItem(LAST_SECTION_KEY, JSON.stringify(map));
+    } catch {
+      // 存不下只影响下次恢复，不打断当前操作。
+    }
+  }
+  // 归一：去空白。原生项 label 会被别的补丁改名（「API 来源设置」→「图片API来源设置」），
+  // 再给一个「包含」兜底，避免旧记忆因改名失效。
+  const normalizeKey = (value) => String(value || "").replace(/\s+/g, "");
+  function restoreSection(visible, tab) {
+    const key = readLastSections()[tab];
+    if (!key) return null;
+    const exact = visible.find((item) => sectionKeyOf(item) === key);
+    if (exact) return exact;
+    const norm = normalizeKey(key);
+    if (!norm) return null;
+    const byNorm = visible.find((item) => normalizeKey(sectionKeyOf(item)) === norm);
+    if (byNorm) return byNorm;
+    if (norm === "API来源设置" || norm === "图片API来源设置") {
+      // 旧记忆可能存改名前的「API 来源设置」：只认图片 API，别落到文本/视频/语音项。
+      return (
+        visible.find((item) => normalizeKey(sectionKeyOf(item)) === "图片API来源设置") || null
+      );
+    }
+    return null;
+  }
+
+  // 该落哪一项：有记忆 → 记忆项；记忆失效/无记忆 → 第一个可见项
+  // （用户口径「记录上次选中的，没有就默认第一个」，不再保留 bundle 自带的默认项）。
+  function pickVisibleTarget(visible, tab) {
+    const target = restoreSection(visible, tab) || visible[0];
+    if (!target) return null;
+    return target.classList.contains("is-active") ? null : target;
+  }
+
+  // 同一个目标 1.2 秒内只点一次：React 尚未接管时点了不会有 is-active，
+  // 既不能和 MutationObserver 成环，也不能就此放弃（超时后允许重试）。
+  // 上限 6 次/分区：侧栏项几秒内还没出现 is-active 说明补丁未接管，别无限重试造成整页重渲染抖动。
+  const restoreTries = {};
+  function tryRestoreClick(nav, target, tab) {
+    if (!target) {
+      nav.__msSpPick = null;
+      return false;
+    }
+    if ((restoreTries[tab] || 0) >= 6) return false;
+    const pick = nav.__msSpPick;
+    if (pick && pick.item === target && Date.now() - pick.at < 1200) return false;
+    restoreTries[tab] = (restoreTries[tab] || 0) + 1;
+    nav.__msSpPick = { item: target, at: Date.now() };
+    target.click();
+    return true;
+  }
 
   function selectTopTab(id) {
     topTab = id;
+    rememberSection("top", { id });
     // 顶栏切走分区时侧栏项只是 hidden，点不到 → 各分区补丁的「点别的项就 deactivate」不会触发。
     // 显式广播一次，SKILL 分区靠它让位（否则 body 上的 ms-skill-view 会一直遮着 API 内容）。
     window.dispatchEvent(
@@ -254,24 +333,13 @@
       if (!offPage) visible.push(item);
     });
     if (!visible.length) return;
-    if (visible.some((item) => item.classList.contains("is-active"))) {
-      nav.__msSpPick = null;
-      return;
-    }
-    const target =
-      visible.find((item) => PREFERRED_TAB.test((item.textContent || "").trim())) || visible[0];
-    // 同一个目标 1.2 秒内只点一次：React 尚未接管时点了不会有 is-active，
-    // 既不能和 MutationObserver 成环，也不能就此放弃（超时后允许重试）。
-    const pick = nav.__msSpPick;
-    if (pick && pick.item === target && Date.now() - pick.at < 1200) return;
-    nav.__msSpPick = { item: target, at: Date.now() };
-    target.click();
+    tryRestoreClick(nav, pickVisibleTarget(visible, "api"), "api");
   }
 
   // 「常用」分区：侧栏只剩 bundle 原生的「常规设置 / 快捷键设置」两项 React 分区，
   // 补丁注入的 API tab 与「SKILL 模板」项全部隐藏。点原生项会触发各补丁捕获监听里的
   // deactivate（非自身项被点 → 撤 VIEW_CLASS 并清 section），API 视图自然让位。
-  // 默认落「常规设置」（PREFERRED_GENERAL），同样 1.2s 节流防 observer 成环。
+  // 默认落上次停留项，没有记录才落第一项（「常规设置」），同样 1.2s 节流防 observer 成环。
   function trimGeneralSections(nav) {
     const visible = [];
     [...nav.querySelectorAll(".settings-sidebar__item")].forEach((item) => {
@@ -280,16 +348,7 @@
       if (onPage) visible.push(item);
     });
     if (!visible.length) return;
-    if (visible.some((item) => item.classList.contains("is-active"))) {
-      nav.__msSpPick = null;
-      return;
-    }
-    const target =
-      visible.find((item) => PREFERRED_GENERAL.test((item.textContent || "").trim())) || visible[0];
-    const pick = nav.__msSpPick;
-    if (pick && pick.item === target && Date.now() - pick.at < 1200) return;
-    nav.__msSpPick = { item: target, at: Date.now() };
-    target.click();
+    tryRestoreClick(nav, pickVisibleTarget(visible, "general"), "general");
   }
 
   // SKILL 模板分区：侧栏只剩 settings-skill-patch 注入的「SKILL 模板」项。
@@ -778,6 +837,24 @@
     installStyles();
     ensureOpen();
     sync();
+    // 用户点了哪个侧栏项就记哪个（各补丁在捕获阶段 stopPropagation，这里用 capture 抢在它们之前）。
+    // 顶栏按钮也在本页自己挂的 click 里处理，顶部条不拦冒泡，这里同一次点击可顺带更新 topTab 记忆；
+    // 顶栏已由 selectTopTab 记过，这里只更新侧栏分区。
+    document.addEventListener(
+      "click",
+      (event) => {
+        // 只记真人点击：本补丁自己的恢复点击（isTrusted=false）不能写记忆，
+        // 否则「记忆项还没挂出来 → 暂点第一个」会把用户上次的选择冲掉。
+        if (!event.isTrusted) return;
+        const item = event.target?.closest?.(".settings-sidebar__item");
+        if (!item || item.hidden) return;
+        // 真人点击＝用户自己的选择，优先级最高：清掉自动恢复计数，免得补丁再把旧记忆项点回来。
+        // （顶栏分区隐藏的项点不到，能点到的都在当前分区内，按当前 topTab 记即可。）
+        restoreTries[topTab] = 0;
+        rememberSection(topTab, item);
+      },
+      true,
+    );
     if (!observer) {
       observer = new MutationObserver(sync);
       observer.observe(document.body, { childList: true, subtree: true });
