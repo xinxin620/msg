@@ -847,16 +847,15 @@
         if (!item || item.hidden) return;
         // 原生 React 项（无 id＝图片API/常规/快捷键）：补丁劫持分区时只清 class、不改 React 的
         // activeSection，React 认为没变化 → 不重渲染 → is-active 永远回不来（实测：文本分区激活后
-        // 点图片项，内容切回但黑色高亮丢失）。这里无条件收口（含本补丁自动恢复的合成点击）：
-        // 延后到 React 自身 click 处理之后，清掉别项 is-active 再点中当前项，与 React 整体写 className 幂等。
+        // 点图片项，内容切回但黑色高亮丢失）。这里同步收口：本监听注册在各补丁之后，
+        // 同帧捕获阶段跑到时补丁 deactivate() 已清完类，立即补 is-active——
+        // 若延到 setTimeout(0)（宏任务），中间 observer→trimSections 会看见「无任何激活项」，
+        // 误触恢复点击把第一个补丁项再激活回去（实测：内容停在文本、双高亮、切换变慢）。
         if (!item.id) {
-          window.setTimeout(() => {
-            if (!item.isConnected) return;
-            document
-              .querySelectorAll(".settings-sidebar__nav .settings-sidebar__item.is-active")
-              .forEach((el) => el !== item && el.classList.remove("is-active"));
-            item.classList.add("is-active");
-          }, 0);
+          document
+            .querySelectorAll(".settings-sidebar__nav .settings-sidebar__item.is-active")
+            .forEach((el) => el !== item && el.classList.remove("is-active"));
+          item.classList.add("is-active");
         }
         // 记忆只认真人点击：本补丁自动恢复的合成点击（isTrusted=false）不能写记忆，
         // 否则「记忆项还没挂出来 → 暂点第一个」会把用户上次的选择冲掉。
