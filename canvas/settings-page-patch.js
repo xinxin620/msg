@@ -843,13 +843,24 @@
     document.addEventListener(
       "click",
       (event) => {
-        // 只记真人点击：本补丁自己的恢复点击（isTrusted=false）不能写记忆，
-        // 否则「记忆项还没挂出来 → 暂点第一个」会把用户上次的选择冲掉。
-        if (!event.isTrusted) return;
         const item = event.target?.closest?.(".settings-sidebar__item");
         if (!item || item.hidden) return;
-        // 真人点击＝用户自己的选择，优先级最高：清掉自动恢复计数，免得补丁再把旧记忆项点回来。
-        // （顶栏分区隐藏的项点不到，能点到的都在当前分区内，按当前 topTab 记即可。）
+        // 原生 React 项（无 id＝图片API/常规/快捷键）：补丁劫持分区时只清 class、不改 React 的
+        // activeSection，React 认为没变化 → 不重渲染 → is-active 永远回不来（实测：文本分区激活后
+        // 点图片项，内容切回但黑色高亮丢失）。这里无条件收口（含本补丁自动恢复的合成点击）：
+        // 延后到 React 自身 click 处理之后，清掉别项 is-active 再点中当前项，与 React 整体写 className 幂等。
+        if (!item.id) {
+          window.setTimeout(() => {
+            if (!item.isConnected) return;
+            document
+              .querySelectorAll(".settings-sidebar__nav .settings-sidebar__item.is-active")
+              .forEach((el) => el !== item && el.classList.remove("is-active"));
+            item.classList.add("is-active");
+          }, 0);
+        }
+        // 记忆只认真人点击：本补丁自动恢复的合成点击（isTrusted=false）不能写记忆，
+        // 否则「记忆项还没挂出来 → 暂点第一个」会把用户上次的选择冲掉。
+        if (!event.isTrusted) return;
         restoreTries[topTab] = 0;
         rememberSection(topTab, item);
       },
