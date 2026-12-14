@@ -658,5 +658,9 @@
       try { localStorage.setItem(GROUP_KEY, value || YUNWU_AUTO); } catch { /* 存不下只影响持久化 */ }
       window.dispatchEvent(new Event("manshiguang:yunwu-group"));
     },
+    // 设置整页（settings-page-patch）点原生 React 项时按此收口让位（跨文件契约，勿改名）。
+    active: () => active,
+    open: () => activate(),
+    close: deactivate,
   };
 })();

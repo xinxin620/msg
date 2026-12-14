@@ -962,6 +962,15 @@
     }
   }
 
+  // 设置整页（settings-page-patch）点原生 React 项时按此收口让位（实测补丁自身 click 让位
+  // 在部分点击路径不触发，视图残留）。勿改名：跨文件契约。
+  window.__MS_COMFY_PATCH__ = {
+    version: "20261214-1",
+    active: () => comfyActive,
+    open: () => { activateComfy(); return comfyActive; },
+    close: deactivateComfy,
+  };
+
   function init() {
     comfyState = readComfyState();
     publishActiveComfy();

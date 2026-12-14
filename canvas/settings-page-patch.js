@@ -845,13 +845,21 @@
       (event) => {
         const item = event.target?.closest?.(".settings-sidebar__item");
         if (!item || item.hidden) return;
-        // 原生 React 项（无 id＝图片API/常规/快捷键）：补丁劫持分区时只清 class、不改 React 的
-        // activeSection，React 认为没变化 → 不重渲染 → is-active 永远回不来（实测：文本分区激活后
-        // 点图片项，内容切回但黑色高亮丢失）。这里同步收口：本监听注册在各补丁之后，
-        // 同帧捕获阶段跑到时补丁 deactivate() 已清完类，立即补 is-active——
-        // 若延到 setTimeout(0)（宏任务），中间 observer→trimSections 会看见「无任何激活项」，
-        // 误触恢复点击把第一个补丁项再激活回去（实测：内容停在文本、双高亮、切换变慢）。
+        // 原生 React 项（无 id＝图片API/常规/快捷键）被点：
+        // 1) 强制让位——各补丁自己的 click 让位在可信点击路径实测不触发（textActive 残留→
+        //    其 sync 每帧把视图/高亮加回来，表现＝点图片内容还是文本、双高亮、发黏）。
+        //    这里直接调各补丁 close() 收口，不依赖它们的自处理。
+        // 2) 同步补高亮——React 的 activeSection 没变不会重渲染，is-active 只能本页补；
+        //    必须在 capture 同步段做（延到宏任务会被 observer→trimSections 误判「无激活项」再点回旧记忆）。
         if (!item.id) {
+          ["__MS_TEXT_API_PATCH__", "__MS_VIDEO_API_PATCH__", "__MS_VOICE_API_PATCH__",
+           "__MS_COMFY_PATCH__", "__MS_USAGE__", "__MS_SKILL_TEMPLATES__"].forEach((name) => {
+            const patch = window[name];
+            try {
+              // deactivate 全部幂等 null-safe；active 缺省（skill 未导出）时直接 close。
+              if (patch && typeof patch.close === "function" && patch.active?.() !== false) patch.close();
+            } catch (_) { /* 某补丁收口失败不影响其余 */ }
+          });
           document
             .querySelectorAll(".settings-sidebar__nav .settings-sidebar__item.is-active")
             .forEach((el) => el !== item && el.classList.remove("is-active"));
