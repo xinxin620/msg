@@ -1,4 +1,16 @@
 {
+  "permissions": {
+    "deny": [
+      "mcp__ccd_sidebar",
+      "mcp__ccd_window",
+      "mcp__ccd_view",
+      "mcp__ccd_directory",
+      "mcp__ccd_settings",
+      "mcp__ccd_host",
+      "mcp__ccd_pr",
+      "mcp__scheduled-tasks"
+    ]
+  },
   "hooks": {
     "PostToolUse": [
       {
