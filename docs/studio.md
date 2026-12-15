@@ -1,39 +1,54 @@
-# AI 创作工作台（studio/）
+# AI 创作工作台（studio/）+ 任务台账（tasks/）+ 数字人（motion/）
 
-> 域记忆。AGENTS.md 路由到这里；改动前先读本文件，再进 `studio/assets/studio.js` 头注释与代码。
-> 零依赖外壳（IIFE 无构建）。画布/图片工坊/剧情导演台/数字人视频/看背影识人/任务与成片/设置七个 iframe 实时页，无占位工作区（`20261212-1` 起 `imagelab`「设定与出图」删除——纯说明卡零功能，且其规划的资产能力已被 story 流水线+图片工坊覆盖；教训：**别为未做的事占一个侧栏 tab**，soon 机制保留备用）。**只是外壳+路由，不代理 API 配置、不复制资产索引、不重实现工作流**——实际能力全在 `canvas/`、`gallery/`、`story/`、`server.py`。「剧情导演台」是独立域（项目卡片/剧集树/剧本渲染全在 `story/`），见 `docs/story.md`；外壳只做两件事：`story` frame 路由 + 代理项目目录授权（`handleStoryDirectoryRequest()`，只写 token 记录、**不覆盖 `bridge:default` 资产目录），契约见该文件。「设置」工作区只是把画布的设置弹窗整页化（`canvas/settings.html`），配置数据仍与画布同源共享，外壳不另存一份；该页顶栏 `TOP_TABS` 是设置分区切换器（现「API设置」+「常用」+「SKILL 模板」三项：前者选中时侧栏只剩 5 个 API 分区，「常用」只剩 bundle 原生「常规设置/快捷键设置」（资产目录、并发、命名、从本地恢复等都在此，数据与画布同源），后者只剩注入的模板项），后续其它设置继续在设置页内加分区，不再新增左栏 tab。
+> 域记忆。AGENTS.md 路由到此，再进 `studio/assets/studio.js`、`tasks/assets/task-jobs.js` 头注释。键位见 `docs/keys.md`。
 
-## 组成
-- `studio/assets/studio.css`：外壳主题。`--rail-width:216px`（`20261126-1` 起从 268 收窄），`.rail-item` 单行紧凑卡：**常驻 1px 边框**（`--border`，hover 加深、激活 `--primary`+底色），默认只显标题、激活项才显副题（`.item-body small`），状态徽标 `在线/规划中` 靠右。`20261126-1` 曾把默认边框设 transparent 导致「只有 hover 才看见边界」，`20261126-2` 已恢复常驻边框——边界线别再用 transparent，靠颜色区分即可。
-- `studio/index.html`：静态骨架（`#railList`/`#stageFrame`/顶部工具条/`#assetDirChip`/`#soonTemplate`）+ 版本守卫，缺/过期 `v` 自动重定向。
-- `studio/assets/studio.js`：
-  - `WORKSPACES` 唯一注册表：`frame`=真实页（可带 `tabs` 分段控制器），`soon`=只渲染 `purpose`/`inputs`/`outputs`/`relation` 规划说明，不做假功能（现无 soon 项）。七项全部在线：`canvas`/`assets`/`story`（剧情导演台，见 `docs/story.md`）/`human`（数字人视频 `../motion/`）/`game`/`settings`（「设置」）/`tasks`（「任务与成片」，`../tasks/index.html`，见下「任务与成片域」）。`buildUrl()` 只对 `assets` 重写 URL，其余 frame 必须在 `url` 里自带 `?v=`（含 `settings` → `../canvas/settings.html?v=`+VERSION）。旧 localStorage 存过已删 id 时 `findWorkspace` 回落 `WORKSPACES[0]`，不炸。
-  - `renderBar()`：切工作区时同步页头文案，并且**画布/设置/剧情导演台/任务与成片 tab 整行收起**（`studioBar.hidden = id==="canvas"||"settings"||"story"||"tasks"`）——画布 iframe 自带 `.app-titlebar`、设置页自带 `#ms-settings-page-bar`、story 自带 `.story-top`、tasks 自带 `.tasks-top` 整页顶栏，外壳那行「CANVAS/SETTINGS/STORY/PIPELINE + 首页·重载·新标签页」是重复信息；其它 tab（图片工坊与两个占位区）保持显示。`studio.css` 里 `.studio-bar[hidden]{display:none}` 是必需的，因为 `.studio-bar` 自身声明了 `display:flex` 会盖掉 `hidden`。story 顶栏自带「返回项目列表 + 首页」，重载走 Ctrl+R，与 settings 收起后同口径。
-  - **任务与成片域（`tasks/`，M1 起）**：`tasks/index.html`+`assets/tasks.js`（视图）+`assets/tasks-data.js`（纯逻辑，双导出可 node require）+`assets/tasks.css`（同 story.css 浅色 token，禁紫）。**复用剧情导演台的两个纯逻辑层**：`<script>` 直载 `../story/assets/story-fs.js`（`__MS_STORY_FS__`）+ `../story/assets/story-render.js`（`__MS_STORY_RENDER__`）——两者 `document.` 出现 0 次、可独立加载，**绝不载 `story.js`**（boot 抓 `#storyBody` 等 DOM）。M1 只做「按项目/集汇总产出进度」：`DATA.scanAll(fs,render)` 逐项目 `hasPermission` 先筛（未授权绝不调 `listDir`，避免 iframe 里静默弹框/抛错）→ `listDir("剧集")` → 各集并行 `listDirDetail("剧集/EP", EP_FILE_NAMES)` + 读 `H3分镜.md`/`资产生图提示词.md` 用 `parseH3`/`parseAssetPrompts` 取单元/IMG-ID → 再 `listDir("剧集/EP/assets"|"videos"|"videos/manual")` 按 ID 精确匹配（口径同 story `adoptedMap`：mtime 优先、`-N` 兜底、前缀不混淆如 `IMG-001` 不吞 `IMG-0010`；**成片＝`videos/`+`videos/manual/` 并集**，手动出片别漏计）→ 四列完成度（剧本 4.md / 分镜单元数 / 资产图命中 / 成片命中）。单集失败只少计一集、`NotFoundError`（无 `剧集/`）当 0 集、外层 `withTimeout 8000` 防 IDB 占锁挂起。**只读，不写任何文件、不改 story 状态**。`scanEpisode` 除计数外还回带 `unitIds/unitTitles/assetIds/assetNames/assetFiles/videoFiles`，配 `groupAssets`/`groupVideos`/`assetDir`/`videoDir`（纯函数，按 ID 分组、组内 `-N` 升序）供产物弹层：视图 `epRow` 里资产图/成片列（该列 total>0 时）渲染成 `artifactEntry` 入口卡（`<button>`：图标+计数+「看成片/看资产图」+chevron，hover 抬升；剧本/分镜保持纯进度条——affordance 必须显式，首版只加 `cursor:pointer` 被用户反馈「看不出能点」），点→`openArtifacts` 弹层（成片分「出片/手动出片/未出片」按单元列 `<video>`、资产图分「已出图/缺图」缩略墙、点图放大），blob **点开才 `FS.readBlob`+`createObjectURL`**（不预载全项目，防内存爆），关闭/Esc/重扫走 `closeOverlay` 统一 `revokeObjectURL`。**汇总即首页（20261212-4）**：「队列/导出」两占位 tab 砍掉（用户反馈「不知道有什么用」——占位 tab 是负价值，真到 M2/M3 有实现再回来）；顶栏剩「展开/收起全部」（`foldBtn`，只作用于有集的项目）+刷新+首页。`DATA.projectStats(p)`（纯函数，四列全局合计+集齐数+待产物数）驱动两处：页顶 `.stat-bar` 四格大数（项目/集齐/资产图/成片，副行缺N）；每张项目卡头部 `.pipe` 四段管道徽标（剧本/分镜/图/片 done/total，色义：绿=齐 蓝=部分 琥珀=0有需求 灰=无数据），一眼看出项目卡在哪环。0 集项目 `.is-empty` 降透明弱化。**教训：静态页别做「后续接入」占位 tab，tab 只在有真实视图时存在。**（`20261212-5` 队列 tab 随登记层落地回归，导出仍不做。）冒烟 `_scratch/tasks-data.test.js`（假 fs/render 注入，22 项：含手动片计入命中/`-N` 升序/前缀不吞/分组/缺图不入组/projectStats 合计）。
-  - **跨模块任务登记层（`tasks/assets/task-jobs.js`，M2 起，`window.__MS_TASK_JOBS__`）**：纯逻辑双导出（可 node require），**真相源＝localStorage**，键分冷热：`manshiguang:task-jobs`（冷：任务数组，上限 120 条，先淘汰最老已结束）、`:beat`（热：owner 心跳，2s 写一次）、`:stop`/`:retry`（热：跨页即时通道——停止意图/重试意图）、`:comfy`（热：`prompt_id→{id,base}` 映射，供现探排队位）。冷数据整写、热数据独立小键，别每 2s 重写整个任务数组。**为什么不落作品目录 `jobs.json`**：登记必须覆盖提交前就失败的行（ComfyUI 未就绪/没挂驱动——那一刻没有可用目录句柄）；队列页要在零授权时列历史；同源 localStorage 天然跨 frame（motion iframe ↔ tasks iframe）共享且 `storage` 事件自带推送。代价＝换浏览器丢台账，可接受（产物在磁盘，队列只是执行记录）。
-    - **记录形状**：`{id, module, work, segNo, label, status(queued/running/done/failed/stopped), stage, note, stages[{name,label,at,endedAt,note}], log[{t,text,cls}], startedAt, endedAt, error, meta}`。`meta` 固定三字段 `backend/file/wf`（story 侧后续加 `shots: {total, done, failed}` 批次聚合）。
-    - **阶段化进度**（取代假百分比）：阶段名表 `STAGES.comfy`＝读工作流→上传素材→提交→排队→生成中→取回→落盘；`stage(id,name,note)` 同名只更新尾注（排队位次会变很多次），换名才追加。motion 真信号从 story-video 轮询点回传：`generateVideoComfy(args)` 新增**可选回调** `onStage(name,note)/onSubmit(promptId,base)/onBackend(name)`——不传零行为变化（story 页照旧），motion 传回调后逐阶段写台账。**别再画按耗时线性涨封顶 99% 的假条**（旧 `setProgress` 已删）；段卡 `.gen-live` ＝阶段名＋`mm:ss` 走表，只在「本页 busy」或「心跳活着」时渲染——刷新遗留的死行绝不装成进行中。
-    - **「已中断」不落库**：running/queued 且 owner 心跳超 20s＝`stalled`，读侧 `decorate()` 现算（心跳没跟上＝出片页被刷/关了，owner 自己永远不知道）。诚实口径，不造假状态。
-    - **跨页停止**：队列页点「停止」→ live 任务写 `:stop` 位，owner 页（motion 的 tick/批量循环）取走→ abort 本段 ctrl（批量当前段**只掐本段继续跑下一段**，非当前段直接标 stopped）；owner 不在线→直接 `stopped(id)` 落库。停止信号与 abort 解耦，别在写侧等网络。
-    - **重试**：队列页「重试」写 `:retry` 意图（10 分钟过期，防陈旧误勾）→ motion 打开对应作品 `takeRetries(work)` 消费→勾上该段＋**复用旧任务 id**，下次出片 `reopen(id)` 清终态重跑同一行（日志留滚动历史），不堆重复行；本页已开作品时靠 `storage` 事件即时消费。
-    - **ComfyUI 真实排队位**（读侧尽力而为，纯增强）：`:comfy` 小键存 `prompt_id→{id,base,at}`（24h TTL，登记层独立于 job 行——job 会被多 frame 整写，嵌套易丢）。`probeComfy()` 只探映射里出现过的 base，GET `/__comfy/queue?base=`（`X-MS-Comfy-Key` 逐 profile 各一份），元组第 1 位＝prompt_id→`{ahead,running}`；解析 profile 优先 `__MS_COMFY_POOL__.poolMembers/readComfyState`，缺模块时自读 `manshiguang:canvas-comfyui` 兜底。探不到静默。
-    - **motion 接入（右栏最小侵入）**：`generateSeg` 开头登记（预检失败也要留失败行），`jobIds[seg.id]→id` 页内映射＋`note2` 同步写 `log`（阶段类文案由 `stageJob` 直写台账不双记）；批量 `batchGen` 先把全部勾段预登记 queued（串行未跑段有「等待」态）、整批期间给所有未结束行续心跳、收尾把没跑到的标 stopped。右栏「本次日志」改从台账取本作品流水（标题「本作品日志（任务台账）」），无台账记录时退回旧内存 notes2——不假装历史。`motion-data.js` 头注释的「生成中/失败＝内存瞬态」自本版起作废：**瞬态改为持久台账**，切段/出片主流程本身没动。
-    - **队列视图（tasks.js）**：筛选（模块×状态胶囊）+ 列表（徽标/模块/作品·段/阶段/`mm:ss`/相对时间）+ 行点开详情（阶段步骤条+meta+失败原因+日志流+停止/重试/去模块页）；2s ticker 只在队列 tab 且列表有 live 行时刷新走表与探排队位，离开即 `clearInterval`＋摘 `storage` 监听；删除/清除已结束一律 confirm；`storage` 事件防抖 200ms 重绘。空态分「从没跑过」与「筛选无结果」两文案。
-    - **版本号事实**：`task-jobs.js` `20261212-2`（motion/index.html、tasks/index.html 同引）；`story-video.js` 加回调升 `20261210-2`→`20261212-2`（story/motion 两页同升）；`motion.js`/`motion.css` 同 `20261212-2`；**tasks 三件（tasks.js/tasks.css/index）合并 main 时因队列 tab 重挂升 `20261212-5`**（main 已砍占位 tab 改版汇总，分支基于旧结构）。冒烟 `_scratch/task-jobs.test.js`（假 localStorage+假 fetch，41 断言：生命周期/阶段同名尾注/日志截断滚动/上限淘汰保 live/心跳超时判中断/停止与重试通道消费/`takeRetries` 过期与错作品不吞/reopen/probeComfy 排队位次与 running/fmtDur 进位）。
-  - `ensureFrame()`/`activate()`：每个 frame 工作区只建一次 iframe，切走隐藏不销毁，切回保留工作流与已载索引，仅「重载」强制刷新；当前工作区写 `localStorage["manshiguang:studio"]`（`workspace`+`assetTab`），hash（`#canvas`/`#assets`）深链。
-  - **根授权 chip 已移除（`20261213-2`）**：工作台左下不再有「工作台根目录」chip 与其顶层授权代理（`authorizeRootFromShell`/`handleStoryRootDirectoryRequest`/`request-root-directory` 全删）——导演台/数字人根授权统一走「设置→常用」三张存储卡（frame 内手势链直弹，见 docs/story.md 根授权弹框）。`manshiguang-asset-embed/directory-changed` 仍收：设置页根卡换根后发来，studio 转发 `notifyDirectoryChanged()` 让 story/motion frame 重读根+重扫。项目目录顶层代理（`request-directory`）不受影响仍在。
-  - `notifyDirectoryChanged()`：重新授权后向所有已加载 iframe `postMessage` 并用 `BroadcastChannel` 通知独立标签页画布，让桥接层丢弃旧 handle 缓存。
-  - `refreshDirChip()`：只读回显「是否已授权+目录名」，从不覆盖已有授权。
+## 定位
+零依赖外壳（IIFE 无构建）。七个 iframe 实时页：`canvas`/`assets`/`story`/`human`(motion)/`game`/`settings`/`tasks`，无占位（`soon` 机制保留备用）。**只做外壳+路由**：不代理 API 配置、不复制资产索引、不重实现工作流——能力在 `canvas/`、`gallery/`、`story/`、`server.py`。导演台见 `docs/story.md`；「设置」是画布弹窗整页化（`canvas/settings.html`），配置与画布同源，外壳不另存。
 
-## 实体
-- Workspace：`id/label/tagline/kicker/icon/type/state`；`frame` 另 `url/tabs`，`soon` 另 `purpose/inputs/outputs/relation`。
+## 外壳
+| 件 | 要点 |
+| --- | --- |
+| `studio.js` | `WORKSPACES` 唯一注册表（`frame` 带 `url`/`tabs`；`soon` 只渲染规划说明）。`buildUrl()` 只重写 `assets`，其余 frame 的 `url` 自带版本参数。旧存储存过已删 id → `findWorkspace` 回落首项 |
+| `renderBar()` | 切 `canvas`/`settings`/`story`/`tasks` 时整行收起外壳工具条（四页各有自己的整页顶栏，重复信息）；`.studio-bar[hidden]{display:none}` 必需（自身 `display:flex` 会盖掉 `hidden`） |
+| `studio.css` | `--rail-width:216px`；`.rail-item` 常驻 1px 边框（hover 加深、激活 `--primary`+底色），默认只显标题、激活才显 `.item-body small`，状态徽标靠右。**边界线别用 `transparent`**（只剩 hover 可见＝踩过的坑），靠颜色区分 |
+| `index.html` | 静态骨架（`#railList`/`#stageFrame`/工具条/`#soonTemplate`）+ 版本守卫：缺/过期参数自动重定向 |
+| `ensureFrame()`/`activate()` | 每工作区只建一次 iframe，切走隐藏不销毁（保留工作流与已载索引），「重载」才强刷；当前工作区写 studio 状态键（见 `docs/keys.md`），hash `#canvas`/`#assets` 深链 |
+| 根授权 | 左下 chip 与其顶层代理已删——导演台/数字人根授权唯一入口＝设置→常用三张卡（frame 内手势链直弹，见 `docs/story.md`）。`directory-changed` 仍收→转发 `notifyDirectoryChanged()`；项目目录代理 `request-directory` 仍在 |
+| `refreshDirChip()` | 只读回显授权态，从不覆盖已有授权 |
+| 设置页顶栏 `TOP_TABS` | 「API设置 / 常用 / SKILL 模板」＝分区切换器；后续设置项在设置页内加分区，不增左栏 tab |
+
+## 任务台账域（`tasks/`）
+- 组成：`index.html` + `assets/tasks.js`（视图）+ `assets/tasks-data.js`（纯逻辑，双导出可 node require）+ `tasks.css`（同 story 浅色 token，禁紫）。
+- **复用导演台两个纯逻辑层**：直载 `../story/assets/story-fs.js`（`__MS_STORY_FS__`）+ `story-render.js`（`__MS_STORY_RENDER__`）——两者零 `document.` 引用；**绝不载 `story.js`**（boot 抓 DOM）。
+- 汇总视图（`DATA.scanAll(fs,render)`）：逐项目 `hasPermission` 先筛（未授权绝不调 `listDir`）→ `listDir("剧集")` → 各集并行 `listDirDetail` + 读 `H3分镜.md`/`资产生图提示词.md` 经 `parseH3`/`parseAssetPrompts` 取单元/IMG-ID
+  → `listDir` 资产/成片目录按 ID 精确匹配（口径同 story `adoptedMap`：mtime 优先、`-N` 兜底、前缀不吞）→ 四列完成度（剧本/分镜/资产图/成片；成片＝`videos/`+`videos/manual/` 并集）
+  → 单集失败只少计一集、缺 `剧集/` 当 0 集、`withTimeout 8000` 防 IDB 占锁。**只读，不写文件、不改 story 状态**。
+- 产物弹层：`scanEpisode` 回带 `unitIds/assetIds/videoFiles` 等，配 `groupAssets`/`groupVideos`/`assetDir`/`videoDir` 纯函数；`epRow` 的资产/成片列渲染成 `artifactEntry` 入口卡（**affordance 必须显式**，只加 `cursor:pointer` 被反馈「看不出能点」）→ `openArtifacts` 弹层。blob **点开才 `FS.readBlob`+`createObjectURL`**，关闭/Esc/重扫统一 `revokeObjectURL`。
+- 首页即汇总：`DATA.projectStats(p)` 驱动页顶 `.stat-bar` 四格 + 项目卡头 `.pipe` 四段徽标（绿=齐 蓝=部分 琥珀=0有需求 灰=无数据）；0 集项目 `.is-empty` 弱化。**教训：静态页别做「后续接入」占位 tab，tab 只在有真实视图时存在。**
+- 队列视图：筛选（模块×状态胶囊）+ 列表 + 行详情（阶段步骤条/meta/失败原因/日志/停止·重试·去模块页）；2s ticker 仅在本 tab 且有 live 行时跑，离开即 `clearInterval`＋摘 `storage` 监听；`storage` 防抖 200ms 重绘；删除一律 confirm；空态分「从没跑过」/「筛选无结果」。
+
+## `task-jobs.js`（跨模块登记层，`window.__MS_TASK_JOBS__`）
+- **真相源＝localStorage**，键分冷热：冷＝任务数组（上限 120，先淘汰最老已结束）；热＝心跳（2s）、停止、重试、`prompt_id→{id,base}`。**不落作品目录 `jobs.json` 的理由**：登记要覆盖提交前就失败的行（那一刻没有可用目录句柄）+ 队列页零授权也能列历史 + 同源 localStorage 天然跨 frame 且自带 `storage` 推送。代价＝换浏览器丢台账（产物在磁盘，可接受）。
+- 记录形状：`{id, module, work, segNo, label, status(queued/running/done/failed/stopped), stage, note, stages[], log[], startedAt, endedAt, error, meta}`；`meta` 固定 `backend/file/wf`。
+- 阶段化进度取代假百分比：`STAGES.comfy`＝读工作流→上传素材→提交→排队→生成中→取回→落盘；`stage(id,name,note)` 同名只更新尾注，换名才追加。**别画按耗时线性涨封顶 99% 的假条。** motion 真信号经 `generateVideoComfy(args)` 的可选回调 `onStage`/`onSubmit`/`onBackend` 回传（不传＝零行为变化）。段卡 `.gen-live` 只在「本页 busy」或「心跳活着」时渲染。
+- 「已中断」不落库：running/queued 且心跳超 20s＝`stalled`，读侧 `decorate()` 现算——不造假状态。
+- 跨页停止：队列页写 stop 位 → owner 页取走 abort 本段（批量中**只掐本段继续跑下一段**）；owner 不在线→直接落 `stopped`。信号与 abort 解耦，写侧不等网络。
+- 重试：队列页写 retry 意图（10 分钟过期）→ motion 开对应作品 `takeRetries(work)` 消费 → 勾该段＋**复用旧 id**，`reopen(id)` 清终态重跑同一行（日志留滚动历史）。
+- ComfyUI 真实排队位（纯增强，探不到静默）：映射键 24h TTL 且独立于 job 行（job 会被多 frame 整写，嵌套易丢）；`probeComfy()` 只探出现过的 base，GET `/__comfy/queue?base=`＋`X-MS-Comfy-Key` 逐 profile；解析优先 `__MS_COMFY_POOL__.poolMembers/readComfyState`，缺模块自读配置兜底。
+- motion 接入（右栏最小侵入）：`generateSeg` 开头登记（预检失败也留失败行）；批量先全量预登记 queued、整批续心跳、收尾把没跑到的标 stopped；「本次日志」改从台账取本作品流水，无记录才退回内存 notes2。
 
 ## 消息契约（都校验 `event.origin === window.location.origin`；非同源退回整页重赋 `src`）
-- 共享目录授权：与画布桥接层共用 4.2 的 IndexedDB 库与 store，同源 iframe 与顶层窗口共享同一份记录，工作台授权一次画布 iframe 立即可用。
-- 工作台→画布：`{source:"manshiguang-studio", type:"directory-changed"}`，走 `postMessage`（同源 iframe）+ `BroadcastChannel("manshiguang-canvas-bridge")`（独立标签页）；桥接层收到清空目录 handle 内存缓存，下次读写重新从 IndexedDB 取。
-- 图片工坊→画布插入：`asset-select` 由 `deliverToCanvas()` 转交画布 iframe 的 `window.__MS_CANVAS_ASSET_HOST__.receiveAsset(asset)`（`canvas/gallery-patch.js` 提供），成功切回画布；画布补丁未就绪先切过去延迟重试一次，仍失败在舞台区显示中文提示**不静默成功**；最终走画布同一条隐藏 `input[type="file"]`+`change` 流程。
-- 设置页→画布重载：`{source:"manshiguang-canvas-settings", type:"apply-to-canvas"}` 由 `canvas/settings-page-patch.js` 的「应用到画布」发出，外壳 `applyCanvasSettings()` 复用 `refreshBtn` 写法只重置画布 iframe 的 `src`（不销毁、不动设置页自身）；画布 frame 尚未创建时直接返回（新建画布首载即读新配置）。设置页在独立标签页打开（`window.self===window.top`）时无父窗口可通知，按钮只提示「请手动刷新画布」，**不伪造自动同步**。
-- 剧情导演台→外壳授权：`{source:"manshiguang-story-embed", type:"request-directory", requestId}` → 外壳 `handleStoryDirectoryRequest()` 顶层 `showDirectoryPicker({mode:"readwrite"})`，回 `{source:"manshiguang-story-host", type:"directory-result", requestId, ok, token, name}`；**只写 token 记录，绝不覆盖 `bridge:default`**（换项目不能动画布资产目录）。取消回 `ok:false, cancelled:true`。完整契约见 `docs/story.md`。
-- 剧情导演台→设置定位：`{source:"manshiguang-story-embed", type:"open-settings"}`（点 story 顶栏文本 API 徽标）→ 外壳 `focusSettingsSection("text-api")`：先 `activate("settings")` 建/切 frame，就绪即向设置 frame 转发 `{source:"manshiguang-studio", type:"focus-section", section:"text-api"}`，未就绪挂 `load` 后延迟 300ms 重试一次（同 `deliverToCanvas` 兜时序写法）。设置页 `settings-page-patch` 收到后 `selectTopTab("api")` 让 SKILL 分区让位，记 `pendingFocus` 由 `sync()` 持续 `tryFocusSection()` 调 `__MS_TEXT_API_PATCH__.open(true)` 直到成功（400ms 节流防 observer 热循环，补丁未加载不报错；详见 `docs/画布.md`）。
-- 设置页「返回」（`20261127-30` 起，`20261202-14` 修显隐）：`activate()` 切进 settings 前把来源工作区记进 `settingsReturnId`（重复切不覆盖）。按钮**显隐与文案由外壳推**：外壳 `pushSettingsBackTarget()` 发 `{source:"manshiguang-studio", type:"settings-back-target", label}`（有来源→设置页顶栏显示「返回××」；无来源（直接开设置工作区/刷新落在 #settings）→按钮保持隐藏，不再误导回 story）；时序双保险——activate(settings) 就绪即推（未就绪挂 load+300ms），设置页 `ensureBar` 建栏时还会发 `{type:"settings-hello"}` 主动要（冷启动补丁未加载会漏消息）。点「返回」发 `{source:"manshiguang-canvas-settings", type:"settings-back"}` → 外壳 `if (settingsReturnId) activate(settingsReturnId)`。story frame 只隐藏不销毁，回去即原界面。
-- story 顶栏 apiChip 实时反映配置：story.js 监听 `storage` 事件（key=`manshiguang:canvas-text-api-profiles`）调 `refreshApiChip()`——设置页改模型/配置后写 localStorage 会广播到其它 frame，否则 story iframe 不重跑 `renderDesk`，徽标会一直显示跳转前的旧模型。
+| 方向 | 消息 | 处理 |
+| --- | --- | --- |
+| 画布↔工作台 | 共用同一 IndexedDB 库/store | 同源 iframe 与顶层共享同一份授权记录，授权一次即可用 |
+| 工作台→画布 | `manshiguang-studio` / `directory-changed` | `postMessage`＋`BroadcastChannel("manshiguang-canvas-bridge")`（独立标签页）；桥接层清 handle 缓存 |
+| 工坊→画布插资产 | `asset-select` | `deliverToCanvas()` → 画布 `window.__MS_CANVAS_ASSET_HOST__.receiveAsset()`（`canvas/gallery-patch.js`）；未就绪先切过去延迟重试一次，仍失败显示中文提示**不静默成功**；最终走画布同一条隐藏 file input 流程 |
+| 设置→画布重载 | `manshiguang-canvas-settings` / `apply-to-canvas` | 外壳 `applyCanvasSettings()` 只重置画布 iframe `src`；画布 frame 未建则直接返回（首载即读新配置）；设置页独立打开时只提示手动刷新，**不伪造自动同步** |
+| 导演台→外壳授权 | `manshiguang-story-embed` / `request-directory` | 顶层 `showDirectoryPicker({mode:"readwrite"})` 回 token；**只写 token 记录，绝不覆盖 `bridge:default`**；取消回 `cancelled:true`。完整契约见 `docs/story.md` |
+| 导演台→设置定位 | `…/open-settings` | `focusSettingsSection("text-api")`：先 `activate("settings")`，未就绪挂 `load`+300ms 重试；设置页 `selectTopTab("api")`＋`pendingFocus` 持续 `tryFocusSection()` 调 `__MS_TEXT_API_PATCH__.open(true)`（400ms 节流防 observer 热循环） |
+| 设置页「返回」 | `settings-back-target` / `settings-hello` / `settings-back` | 外壳在 `activate()` 前记 `settingsReturnId`（重复切不覆盖）并**由外壳推显隐与文案**（无来源则按钮保持隐藏）；设置页建栏时主动 `settings-hello` 要一次（冷启动会漏推）。story frame 只隐藏不销毁，回去即原界面 |
+
+## 坑
+- 跨 frame 消息有时序缺口：靠「就绪即推 + 未就绪挂 `load`+延时重试 + 子页主动 hello」三保险，别只发一次。
+- 外壳的重复工具条会让四页出现双顶栏，收拢时记得 CSS 显式 `display:none`。
+- 台账写侧一律不等网络；心跳/停止/重试独立小键，别每 2s 重写整个任务数组。

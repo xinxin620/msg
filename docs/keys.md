@@ -1,0 +1,75 @@
+# 存储键注册表（唯一属主）
+
+> 本文件是**键名唯一清单**：别处（`docs/<域>.md`、accept、AGENTS）只写「键位见 `docs/keys.md`」，不复述键名。新增/改名键必须同步这里。
+> 键名权威来源＝代码（`grep -rn "manshiguang:" --include=*.js`），本表按域汇总；语义细节属各域文档。
+
+## 作用域约定
+| 前缀 | 介质 | 说明 |
+| --- | --- | --- |
+| `manshiguang:` | localStorage | 全站统一前缀；同前缀的 CustomEvent 名（如 `manshiguang:comfy-changed`）不是键，属代码标识符 |
+| `manshiguang:` | BroadcastChannel | `asset-transfer`（资产库↔画布/导演台搬运） |
+| `webdir:<uuid>` | IndexedDB 句柄记录 | FSA 目录句柄的键（**不是路径**） |
+| `root:` / `mroot:` | 同上 token 前缀 | 导演台根 / 数字人根内子目录 token |
+| `data/*.json` | 磁盘 | 站点数据（anime/schedule/websites/community） |
+| `C:\Users\liliang\msg` | 磁盘 | 明文 API 配置、导出物（仅本人可控目录） |
+
+## 主站（`assets/app.js`）
+`manshiguang:favorites` · `progress` · `topic-likes` · `topic-saved` · `checkin` · `reminders`
+
+## 画布（`canvas/*.js`）
+| 键（省略 `manshiguang:`） | 属主源文件 | 用途 |
+| --- | --- | --- |
+| `canvas-api-profiles` | `api-profiles-patch.js` | 图片 API 多套 profile |
+| `canvas-text-api-profiles` | `text-api-patch.js` | 文本 API profile（导演台复用） |
+| `canvas-video-api-profiles` | `video-api-patch.js` | 视频 API profile |
+| `canvas-voice-api-profiles` | `voice-api-patch.js` | 语音 API profile |
+| `canvas-api-storage` | `api-profiles-patch.js` | API 配置目录模式（固定目录/句柄） |
+| `canvas-comfyui` | `comfy-pool.js` | ComfyUI 池：`activeId`+`poolIds`+profiles |
+| `canvas-comfy-takeover` | `comfy-patch.js` | 桥接接管开关 |
+| `canvas-comfy-dismissed` / `-sheet-v2` / `-pins` | `comfy-node-patch.js` | 视频节点：关闭提示 / 面板偏好 / 置顶 |
+| `canvas-model-choice` | `model-patch.js` | 当前选中模型 |
+| `canvas-skill-templates` | `settings-skill-patch.js` | 自定义 skill 模板（导演台同源） |
+| `canvas-usage` | `usage-meter-patch.js` | 按日调用计数，留 90 天 |
+| `canvas-usage-prices` | `usage-meter-patch.js` | 可编辑价目覆盖 |
+| `canvas-yunwu-group` / `-groups` / `-key-groups` | `yunwu-pricing.js` | 当前分组 / 我的分组 / 该 Key 开通分组 |
+| `canvas-yunwu-list-filter` | `api-profiles-patch.js` | 云雾模型列表筛选 |
+| `settings-last-section` | `settings-page-patch.js` | 设置页侧栏分区记忆 |
+| `storage-migrated-at` / `storage-migration-reloads` | `storage-migration.js` | 迁移标记 / 重载护栏 |
+| `canvas-qingyu*` | `storage-migration.js` | 已迁移旧键前缀（仅出现在迁移器） |
+| `canvas-comfyui`（只读拼装） | `tasks/assets/task-jobs.js` | 任务页打 ComfyUI 代理 |
+
+## 导演台 / 数字人（`story/`、`motion/`）
+| 键（省略 `manshiguang:`） | 属主源文件 | 用途 |
+| --- | --- | --- |
+| `story:spec-image` · `story:grid-size` | `story.js` | 设定图规格 / 九宫格尺寸 |
+| `story:assets-mode` | `story.js` | 资产卡档位 `visual`/`prompts` |
+| `story:active-ep:<token>` | `story.js` | 每项目当前剧集（带 token 后缀） |
+| `story:comfy-concurrency` | `story.js` | 出图并发 |
+| `story:confirm-*` | `story.js` | 定稿链路参数：`backend`/`api`/`image-params`/`comfy-workflow`/`comfy-params`/`comfy-offgroups`/`comfy-authoritative`/`comfy-takeover` |
+| `story:video-*` | `story.js` | 视频链路参数：`backend`/`api`/`resolution`/`params`/`unit-duration`/`comfy-workflow`/`comfy-params`/`comfy-offgroups`/`comfy-authoritative`/`comfy-takeover` |
+| `story:image-wf-elapsed` / `story:video-wf-elapsed` | `story.js` | 工作流耗时缓存 |
+| `story:manual-assets` | `story.js` | 手加资产（带前缀，按项目扩展） |
+| `motion:wf` · `offgroups` · `wfparams` · `skeleton` · `project` | `motion.js` | 数字人工作流参数与当前作品 |
+
+## 工作台 / 任务 / 素材库 / 小游戏
+| 键 | 属主源文件 | 用途 |
+| --- | --- | --- |
+| `manshiguang:studio` | `studio.js` | 工作台 UI 状态 |
+| `story:projects`（**无 `manshiguang:` 前缀**） | `story-fs.js` | 项目注册表，存于下述 IndexedDB store（非 localStorage） |
+| `canvas-api-settings`（无前缀） | `api-profiles-patch.js` | bundle 旧版图片 API 配置兼容键 |
+| `ms_video_model` | bundle 内部 | 只读键，勿动 |
+| `manshiguang:task-jobs` | `task-jobs.js` | 任务冷数据 |
+| `manshiguang:task-jobs:beat` / `:stop` / `:retry` / `:comfy` | `task-jobs.js` | 心跳 / 停止 / 重试 / ComfyUI 会话 |
+| `manshiguang:gallery:size` / `gallery:size:<HOST>` | `gallery.js` | 嵌入尺寸（旧全站键保留兼容） |
+| `manshiguang:game-backview-leaderboard` / `-best` / `-self` | `game.js` | 战绩榜 / 最佳 / 本人 |
+| IDB 同 store → `backview:dir` | `game.js` | 背影外部素材目录 handle |
+
+## FSA 根授权（唯一入口＝设置→常用三张卡）
+IndexedDB 库 `manshiguang-canvas-bridge` / store `directoryHandles`（`story-fs.js`、`web-bridge.js` 同库）：
+
+| 键 | 含义 |
+| --- | --- |
+| `bridge:default` | 画布资产目录（bundle 原生链路） |
+| `bridge:root` | 导演台根，token 前缀 `root:` |
+| `bridge:motion` | 数字人根，token 前缀 `mroot:` |
+| `bridge:mediaPaths` | 三源素材路径映射 |

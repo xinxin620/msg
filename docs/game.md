@@ -7,7 +7,7 @@
 
 | 文件 | 职责 | 关键坑 / 边界 |
 | --- | --- | --- |
-| `index.html` | 三屏骨架（选难度 / 答题 / 结算）+ 素材库、排行榜两个抽屉 + 自带 icon sprite | 版本串 `?v=20261117-1` 与 `game.js` 里的 `VERSION` 必须同步；字体链接与主站/gallery 同一套 |
+| `index.html` | 三屏骨架（选难度 / 答题 / 结算）+ 素材库、排行榜两个抽屉 + 自带 icon sprite | URL 版本参数与 `game.js` 的 `VERSION` 必须同步；字体链接与主站/gallery 同一套 |
 | `assets/game.js` | 全部逻辑：素材归一化、出题、计分、榜单、战绩图、目录授权 | 见下表「出题与计分」「素材三来源」 |
 | `assets/game.css` | 深色玻璃风格 | 变量名与 `assets/styles.css` **逐字对齐**（`--bg/--surface/--primary/--gold`…），改主站配色这里要一起看 |
 | `data/roster.json` | 人物清单，**按人组织**，不是按图 | `people[].id` 是文件夹名与去重键；改名只影响显示，改 id 才影响素材 |
@@ -17,7 +17,10 @@
 
 1. **`data/roster.json` 的 `images`**：路径相对 `game/assets/backview/`，写 `"demo-01/01.svg"`。
 2. **`assets/backview/index.json`**：`{ "人物ID": ["01.png", "02.png"] }`，只写文件夹内文件名，省掉前缀；适合脚本批量生成。
-3. **外部目录授权**：素材库里「授权外部素材目录」，`showDirectoryPicker()` 顶层点击处理里第一个 `await` 前调用，handle 存 IndexedDB `manshiguang-canvas-bridge`/`directoryHandles`，token `backview:dir`（与画布桥接同库不同键）。目录内**每个子文件夹自动成为一个人物**，未在 roster.json 登记也会出题（名字回退用文件夹名）。图片走 `URL.createObjectURL`，**每次重新载入前先 revoke 上一批 blob**，否则反复点「重新载入素材」内存持续涨。
+3. **外部目录授权**：素材库里「授权外部素材目录」，`showDirectoryPicker()` 在顶层点击处理的首个 `await` 前调用；
+   handle 存与画布桥接同库不同键的 backview 目录记录（库/store/键名见 `docs/keys.md`）。
+   目录内**每个子文件夹自动成为一个人物**，未在 roster.json 登记也会出题（名字回退用文件夹名）。
+   图片走 `URL.createObjectURL`，**每次重新载入前先 revoke 上一批 blob**，否则反复点「重新载入素材」内存持续涨。
 
 浏览器读不了任意 Windows 绝对路径，所以外部素材只能靠目录授权；这三条是全部合法入口，别再加「用户填绝对路径然后 fetch」这种伪功能。
 
@@ -30,14 +33,14 @@
 - 得分：`round((100 + 剩余时间比例*100) * gain * (1 + min(连击-1,10)*0.1))`；答错/超时连击归零，不扣分。
 - 段位 `RANKS` 按分数阈值给称号，与难度无关（高难度天然分高）。
 
-## 存储键位（全在浏览器，无服务端）
+## 存储（全在浏览器，无服务端；键名见 `docs/keys.md`）
 
-| 键 | 内容 |
+| 项 | 内容 |
 | --- | --- |
-| `manshiguang:game-backview-leaderboard` | 成绩数组，按分数降序，上限 100 条。字段 `name/score/level/levelName/accuracy/combo/at` |
-| `manshiguang:game-backview-best` | `{ [levelId]: {score, accuracy, at} }`，难度卡上「最佳」角标 |
-| `manshiguang:game-backview-self` | 玩家昵称 |
-| IDB `manshiguang-canvas-bridge` → `backview:dir` | 外部素材目录 handle |
+| 榜单 | 成绩数组按分数降序，上限 100 条；字段 `name/score/level/levelName/accuracy/combo/at` |
+| 最佳 | `{ [levelId]: {score, accuracy, at} }`，驱动难度卡「最佳」角标 |
+| 昵称 | 当前玩家名 |
+| 素材目录 | FSA handle（backview 专用记录） |
 
 榜单是**纯本地**：该站无后端，不做跨设备排名。分享靠「生成战绩图」用 Canvas 画 720×960 PNG 下载，不接任何上传接口。
 
