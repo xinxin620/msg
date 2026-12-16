@@ -289,6 +289,7 @@
     projectName: "",
     projects: [],
     hasRoot: false, // 一级根是否已授权（boot 缓存，addProject 同步读）
+    sub: FS ? FS.STORY_SUBDIR : "导演台", // 根内项目层（boot 缓存；塌陷＝""，文案用）
     episodes: [], // [{ name, files:Set }]
     activeEp: "",
     phase: "script",
@@ -649,7 +650,8 @@
     const head = el("div", "desk-intro-head");
     const dhText = el("div", "dh-text");
     dhText.appendChild(el("h2", null, "选择一个项目继续"));
-    dhText.appendChild(el("p", null, state.hasRoot ? "项目＝根目录「导演台\\」下的文件夹，新建后点「刷新」即收录；或点「＋ 添加项目」填名建夹。" : "或点右上「＋ 添加项目」授权根目录；项目＝根目录下「导演台\\」里的文件夹。"));
+    const where = state.hasRoot && !state.sub ? "根目录本身" : `根目录「${state.sub}\\」`;
+    dhText.appendChild(el("p", null, state.hasRoot ? `项目＝${where}下的文件夹，新建后点「刷新」即收录；或点「＋ 添加项目」填名建夹。` : `或点右上「＋ 添加项目」授权根目录；项目＝${where}里的文件夹。`));
     head.appendChild(dhText);
 
 
@@ -846,6 +848,7 @@
       try {
         const rec = await FS.pickRootDirectory();
         state.hasRoot = true;
+        state.sub = await FS.effectiveSubdir("story"); // 新根的塌陷决策立刻生效
         toast("已授权根目录「" + (rec?.name || "") + "」，再点一次「添加项目」即可免弹框新建");
       } catch (error) {
         const cancelled = error && (error.name === "AbortError" || error.name === "NotAllowedError");
@@ -853,11 +856,13 @@
       }
       return null;
     }
-    const input = window.prompt("新项目名（将在 根目录\\导演台\\ 下建同名文件夹）：", "");
+    // 本分支无系统弹框（授权走上分支），await 不消耗手势激活
+    const sub = await FS.effectiveSubdir("story");
+    const input = window.prompt(sub ? `新项目名（将在 根目录\\${sub}\\ 下建同名文件夹）：` : "新项目名（将在根目录下建同名文件夹）：", "");
     if (input == null) return null;
     const name = safeProjectName(input);
     if (!name) { toast("项目名不能为空或只含非法字符", true); return null; }
-    const rel = `${FS.STORY_SUBDIR}/${name}`;
+    const rel = sub ? `${sub}/${name}` : name;
     try {
       // 已有同名卡 → 复用（对齐旧「重复添加同一目录不产生第二张卡」）
       const existing = (await FS.listProjects()).find((p) => p.token === FS.rootRelToken(rel));
@@ -6688,6 +6693,7 @@
     (async () => {
       try {
         state.hasRoot = await FS.hasRoot();
+        state.sub = await FS.effectiveSubdir("story");
         if (state.hasRoot) {
           const { merged } = await FS.reconcileProjects();
           if (merged.length) toast(`已并入根目录：${merged.join("、")}`);
@@ -6713,6 +6719,7 @@
     try {
       state.hasRoot = await FS.hasRoot();
       if (await hasRootRecord()) {
+        state.sub = await FS.effectiveSubdir("story");
         if (state.hasRoot) {
           const { merged } = await FS.reconcileProjects();
           if (merged.length) toast(`已并入根目录：${merged.join("、")}`);

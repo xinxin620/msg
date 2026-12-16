@@ -9,7 +9,7 @@
 | `manshiguang:` | localStorage | 全站统一前缀；同前缀的 CustomEvent 名（如 `manshiguang:comfy-changed`）不是键，属代码标识符 |
 | `manshiguang:` | BroadcastChannel | `asset-transfer`（资产库↔画布/导演台搬运） |
 | `webdir:<uuid>` | IndexedDB 句柄记录 | FSA 目录句柄的键（**不是路径**） |
-| `root:` / `mroot:` | 同上 token 前缀 | 导演台根 / 数字人根内子目录 token |
+| `root:` / `mroot:` | 同上 token 前缀 | 导演台根 / 数字人根内 token；相对路径是否带层名取决于根记录 `subdir` 快照（可空＝容器即根） |
 | `data/*.json` | 磁盘 | 站点数据（anime/schedule/websites/community） |
 | `C:\Users\liliang\msg` | 磁盘 | 明文 API 配置、导出物（仅本人可控目录） |
 
@@ -70,6 +70,6 @@ IndexedDB 库 `manshiguang-canvas-bridge` / store `directoryHandles`（`story-fs
 | 键 | 含义 |
 | --- | --- |
 | `bridge:default` | 画布资产目录（bundle 原生链路） |
-| `bridge:root` | 导演台根，token 前缀 `root:` |
-| `bridge:motion` | 数字人根，token 前缀 `mroot:` |
+| `bridge:root` | 导演台根，token 前缀 `root:`；记录 `{token,name,handle,subdir,createdAt}` |
+| `bridge:motion` | 数字人根，token 前缀 `mroot:`；记录字段同上，`subdir`＝塌陷快照 |
 | `bridge:mediaPaths` | 三源素材路径映射 |

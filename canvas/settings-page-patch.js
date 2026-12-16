@@ -496,8 +496,8 @@
 
   /* ===== 导演台/数字人根目录卡：与画布卡同款独立卡×2（仅设置整页，画布内弹窗不出现） ===== */
   const ROOT_DOMAINS = [
-    { id: "story", title: "剧情导演台存储目录", subdir: "导演台", hint: "项目落 根\\导演台\\<项目名>\\剧集\\…" },
-    { id: "motion", title: "数字人视频存储目录", subdir: "数字人", hint: "作品落 根\\数字人\\<作品名>\\…" },
+    { id: "story", title: "剧情导演台存储目录", subdir: "导演台", hint: "项目落 根\\导演台\\<项目名>\\剧集\\…", hintFlat: "所选目录名＝导演台，项目直接落 根\\<项目名>\\剧集\\…（不再套子层）" },
+    { id: "motion", title: "数字人视频存储目录", subdir: "数字人", hint: "作品落 根\\数字人\\<作品名>\\…", hintFlat: "所选目录名＝数字人，作品直接落 根\\<作品名>\\…（不再套子层）" },
   ];
   const rootCardId = (domain) => `ms-roots-card-${domain}`;
   const rootsState = { story: null, motion: null, canvas: undefined, busy: "", busyOpen: "" };
@@ -572,7 +572,9 @@
         } else if (rec?.handle) {
           granted = true;
         }
-        rootsState[d.id] = rec?.handle ? { name: rec.name || "已授权目录", granted, handle: rec.handle } : null;
+        // subdir 快照：空＝「容器即根」塌陷（授权目录名==层名），回显不带 \`\\导演台\` 尾巴
+        const subdir = rec?.handle ? await FS.effectiveSubdir(d.id) : d.subdir;
+        rootsState[d.id] = rec?.handle ? { name: rec.name || "已授权目录", granted, handle: rec.handle, subdir } : null;
       } catch (_) {
         rootsState[d.id] = null;
       }
@@ -585,7 +587,9 @@
   function rootCardHtml(d) {
     const st = rootsState[d.id];
     const badge = st ? (st.granted ? "已授权" : "需重新授权") : "未授权";
-    const path = st ? `${st.name}\\${d.subdir}` : `未选择（授权后自动建 ${d.subdir}\\）`;
+    // 塌陷态（根名==层名）：项目/作品直接落根下，回显只到根名，不再拼子层
+    const path = st ? (st.subdir ? `${st.name}\\${st.subdir}` : st.name) : `未选择（授权后自动建 ${d.subdir}\\）`;
+    const hint = st && !st.subdir ? d.hintFlat : d.hint;
     return `
       <div class="vendor-card__header">
         <div class="vendor-card__title">
@@ -605,11 +609,11 @@
             本地根目录
           </label>
           <div class="path-picker">
-            <input class="url-input" type="text" readonly value="${escAttr(path)}" title="${escAttr(d.hint)}">
+            <input class="url-input" type="text" readonly value="${escAttr(path)}" title="${escAttr(hint)}">
             <button type="button" class="path-picker__btn" data-ms-roots-action="pick" data-ms-roots-domain="${d.id}" ${rootsState.busy === d.id ? "disabled" : ""}>${rootsState.busy === d.id ? "等待选择…" : (st ? "更换根目录" : "选择根目录")}</button>
             <button type="button" class="path-picker__btn" data-ms-roots-action="inspect" data-ms-roots-domain="${d.id}" ${st && st.granted ? "" : "disabled"} title="${st && st.granted ? `查看已授权根目录「${escAttr(st.name)}」的内容（浏览器安全限制：网页不能打开资源管理器）` : "尚未授权根目录，无法查看"}">${rootsState.busyOpen === d.id ? "读取中…" : "查看目录"}</button>
           </div>
-          <p class="form-hint">${d.hint}。授权一次后新建免系统弹框，与画布/另一域互不影响。</p>
+          <p class="form-hint">${hint}。授权一次后新建免系统弹框，与画布/另一域互不影响。</p>
           <div class="ms-roots-status" role="status" aria-live="polite"></div>
         </div>
       </div>`;

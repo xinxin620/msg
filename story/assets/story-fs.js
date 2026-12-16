@@ -19,6 +19,22 @@
   const prefixOf = (domain) => ROOT_PREFIXES[domain] || ROOT_PREFIXES.story;
   const STORY_SUBDIR = "导演台"; // 导演台根内项目区（对账候选路径）
   const MOTION_SUBDIR = "数字人"; // 数字人根内作品区（motion-data 扫这层）
+  // 容器即根：授权文件夹名==本域层名时不再套娃（项目/作品直接落根下），结果快照进根记录 subdir。
+  // 不做实时比较——根改名或同名子文件夹会让布局在已有卡底下翻转。
+  function computeSubdir(domain, name) {
+    const want = domain === "motion" ? MOTION_SUBDIR : STORY_SUBDIR;
+    return String(name || "").trim() === want ? "" : want;
+  }
+  async function effectiveSubdir(domain = "story") {
+    const layer = domain === "motion" ? MOTION_SUBDIR : STORY_SUBDIR;
+    const rec = await idbGet(rootKeyOf(domain));
+    if (!rec?.handle) return layer;
+    return typeof rec.subdir === "string" ? rec.subdir : computeSubdir(domain, rec.name);
+  }
+  // motion 前缀唯一分叉点：mroot: 跟快照走，旧 webdir:/root: 项目卡恒保留 数字人/（双轨历史作品）。
+  async function motionPrefixFor(token) {
+    return domainOfToken(token) === "motion" ? await effectiveSubdir("motion") : MOTION_SUBDIR;
+  }
   function domainOfToken(token) {
     const t = String(token || "");
     if (t.startsWith(ROOT_PREFIXES.motion)) return "motion";
@@ -290,7 +306,8 @@
 
   async function saveRootHandle(domain = "story", handle) {
     const key = rootKeyOf(domain);
-    const record = { token: key, name: handle?.name || "根目录", handle, createdAt: Date.now() };
+    const name = handle?.name || "根目录";
+    const record = { token: key, name, handle, subdir: computeSubdir(domain, name), createdAt: Date.now() };
     await idbPut(key, record);
     rootStartHandles[domain] = handle;
     // 根变了通知工作台顶层刷新左下 chip（story 域）；frame 间靠 directory-changed 既有协议。
@@ -360,16 +377,6 @@
     return rootRelToken(rel, domain);
   }
 
-  // 根下某相对路径是否已存在（添加项目查重用；NotFound=false，其它错误也当不存在交上层重试）。
-  async function rootSubdirExists(rel, domain = "story") {
-    try {
-      await resolveRootTokenHandle(rootRelToken(rel, domain), "read");
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
   // 根 token 解析：按域取根句柄（readwrite，缺则弹权限——调用点都在用户手势链里）再下钻相对路径。
   async function resolveRootTokenHandle(token, mode) {
     const parsed = parseRootToken(token);
@@ -406,31 +413,53 @@
       try { st = await root.queryPermission({ mode: "read" }); } catch (_) { st = "denied"; }
       if (st !== "granted") return { added: [], reason: "not-granted" }; // 重启后待重新授权
     }
-    const subdir = domain === "motion" ? MOTION_SUBDIR : STORY_SUBDIR;
+    const subdir = await effectiveSubdir(domain);
     let dir;
-    try { dir = await root.getDirectoryHandle(subdir); }
+    try { dir = subdir ? await root.getDirectoryHandle(subdir) : root; }
     catch (_) { return { added: [], reason: "no-subdir" }; } // 根下没有 导演台\/数字人\ 这层
     const names = [];
     try {
       for await (const [name, h] of dir.entries()) {
-        if (h.kind === "directory" && !name.startsWith(".")) names.push(name);
+        if (h.kind !== "directory" || name.startsWith(".")) continue;
+        if (!subdir && name === (domain === "motion" ? MOTION_SUBDIR : STORY_SUBDIR)) continue; // 塌陷态扫根：同名层文件夹＝旧套娃残留，不当项目
+        names.push(name);
       }
     } catch (e) { return { added: [], reason: "scan-fail: " + (e?.message || e) }; }
     const list = await listProjects();
     const known = new Set(list.map((p) => p.token));
     const added = [];
     for (const name of names) {
-      const token = rootRelToken(`${subdir}/${name}`, domain);
-      if (!known.has(token)) { list.push({ token, name, createdAt: Date.now() }); added.push(name); }
+      const token = rootRelToken(subdir ? `${subdir}/${name}` : name, domain);
+      if (!known.has(token)) { list.push({ token, name, createdAt: Date.now() }); known.add(token); added.push(name); }
     }
-    if (added.length) await saveProjects(list);
-    return { added, reason: "ok", scanned: names.length };
+    // 卡迁移（幂等）：塌陷/复原后把旧形态 root 卡归位。物理不搬——两种 token 指向同一文件夹。
+    const L = domain === "motion" ? MOTION_SUBDIR : STORY_SUBDIR;
+    const prefix = L + "/";
+    let pruned = 0;
+    const drop = (p) => { list.splice(list.indexOf(p), 1); pruned++; };
+    for (const p of list.slice()) {
+      if (domainOfToken(p.token) !== domain) continue;
+      const rel = parseRootToken(p.token).rel;
+      if (!rel) continue;
+      const segs = rel.split("/");
+      if (segs.length > 2) continue; // 更深路径不动
+      if (!subdir) {
+        // 塌陷态：层名裸卡（root:导演台＝套娃残留）废；`导演台/<名>` 剥层——
+        // 文件夹还在则孪生 root:<名> 已由重扫补入，不在则本就是死卡。
+        if (segs[0] === L) drop(p);
+      } else if (segs.length === 1 && known.has(rootRelToken(prefix + rel, domain))) {
+        drop(p); // 复原带层：裸卡有层内孪生才废；无孪生不动（绝不误挂根外散落夹）
+      }
+    }
+    if (added.length || pruned) await saveProjects(list);
+    return { added, pruned, reason: "ok", scanned: names.length };
   }
 
   async function reconcileProjects() {
     const rootRecord = await idbGet(ROOT_KEYS.story);
     if (!rootRecord?.handle) return { merged: [], kept: [] };
     const root = rootRecord.handle;
+    const subdir = await effectiveSubdir("story"); // 塌陷态直接比对 根\<名>
     const list = await listProjects();
     const merged = [];
     const kept = [];
@@ -442,14 +471,15 @@
       let hit = false;
       try {
         // getDirectoryHandle 只收单段名，逐级下钻
-        const target = await (await root.getDirectoryHandle(STORY_SUBDIR)).getDirectoryHandle(item.name);
+        const base = subdir ? await root.getDirectoryHandle(subdir) : root;
+        const target = await base.getDirectoryHandle(item.name);
         try {
           await target.getDirectoryHandle("剧集"); // 非真项目位置不并轨
           if (await old.handle.isSameEntry(target)) hit = true;
         } catch (_) { /* 无 剧集/ ＝不是导演台项目目录 */ }
       } catch (_) { /* 根下无同名文件夹＝挂不上 */ }
       if (!hit) { kept.push(item.name); continue; }
-      item.token = rootRelToken(`${STORY_SUBDIR}/${item.name}`, "story");
+      item.token = rootRelToken(subdir ? `${subdir}/${item.name}` : item.name, "story");
       changed = true;
       merged.push(item.name);
       await idbDelete(old.token);
@@ -744,7 +774,8 @@
     requestRootPermission,
     rootRelToken,
     ensureRootSubdir,
-    rootSubdirExists,
+    effectiveSubdir,
+    motionPrefixFor,
     reconcileProjects,
     syncRootProjects,
   };

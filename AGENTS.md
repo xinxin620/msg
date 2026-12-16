@@ -42,7 +42,7 @@
 - 站点数据在 `data/{anime,schedule,websites,community}.json`（app.js 启动 fetch；改 `server.py` 须重启，改 JSON 刷新即生效）。**主站无「数据管理」tab**，直接编辑 JSON。三源素材细节见 `docs/site.md`。
 - **存储根模型**：三条独立记录，**唯一授权入口＝设置→常用三张卡**：
   画布 `bridge:default`、导演台根 `bridge:root`（token `root:`）、数字人根 `bridge:motion`（token `mroot:`）。
-  根内子层 `导演台/<项目>`、`数字人/<作品>` 不变；已授根时新建项目＝填名建文件夹免弹框（**picker 必须是 handler 首个 await**）；换根选「当前根外」目录先 confirm。
+  子层 `导演台/<项目>`、`数字人/<作品>` 默认保留，**授权目录名==层名时塌陷为容器（项目/作品直接落根下，决策快照进记录 `subdir`，motion 塌陷仅 `mroot:`，旧 `webdir:` 恒带层）**；已授根时新建项目＝填名建文件夹免弹框（**picker 必须是 handler 首个 await**）；换根选「当前根外」目录先 confirm。
 - 存储键位：`docs/keys.md`（唯一表）；实体字段见各 `docs/<域>.md`。
 - 编码：文案/文档简体中文，标识符英文；IIFE/`const`/命名函数/`data-*`；React 容器只追加 DOM+CSS `order` 排序且可重入；桥接拒绝 `throw new Error(中文)` 不静默成功；一次性脚本放 `_scratch/`。
 

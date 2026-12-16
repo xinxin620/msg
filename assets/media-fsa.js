@@ -88,8 +88,8 @@
   }
 
   async function scanMotion() {
-    // 数字人独立根（bridge:motion，token=mroot:）：作品平铺 根\数字人\<作品>\；
-    // 兼容旧模型：story 项目注册表里 数字人/ 子目录（webdir:/root: 卡）也扫。
+    // 数字人独立根（bridge:motion，token=mroot:）：作品平铺 根\数字人\<作品>\（根名＝数字人时塌陷为 根\<作品>\）；
+    // 兼容旧模型：story 项目注册表里 数字人/ 子目录（webdir:/root: 卡）也扫，恒带层。
     const out = [];
     const noAuth = [];
     const errors = [];
@@ -98,14 +98,17 @@
       if (await fs.hasRoot("motion")) {
         const token = fs.rootRelToken("", "motion");
         const rec = await fs.getRootRecord("motion");
-        const works = (await fs.listDir(token, "数字人")).dirs.map((d) => d.name);
+        const mdir = await fs.motionPrefixFor(token); // 塌陷（根名＝数字人）＝空，作品直接落根下
+        const wp = (rel) => (mdir ? mdir + "/" : "") + rel;
+        const works = (await fs.listDir(token, mdir || "")).dirs
+          .map((d) => d.name).filter((n) => !(mdir === "" && n === "数字人"));
         for (const w of works) {
           for (const [sub, label] of [
             ["videos", `${w} · 成片`],
             ["audio", `${w} · 音频`],
             ["drive", `${w} · 驱动`],
           ]) {
-            try { out.push(...(await detailItems(fs, { token, name: rec?.name || "数字人根" }, `数字人/${w}/${sub}`, label))); }
+            try { out.push(...(await detailItems(fs, { token, name: rec?.name || "数字人根" }, wp(`${w}/${sub}`), label))); }
             catch (_) { /* 无此类目录 */ }
           }
         }

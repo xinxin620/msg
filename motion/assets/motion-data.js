@@ -5,7 +5,8 @@
   // 段视频版本匹配、素材包文本组装。纯逻辑——fs/render/map 三个对象由调用方注入，
   // Node 里塞假对象即可测（见 _scratch/motion-data.test.js）。不碰 DOM、不读全局。
   //
-  // 落盘布局（story 授权根下，与 剧集/ 平级，不占 EP 号）：
+  // 落盘布局（mroot: 根＝「容器即根」塌陷时作品直接落根下，否则带 数字人/ 层；
+  // 旧 webdir: 卡恒 数字人/<作品>/，story 项目内与 剧集/ 平级，不占 EP 号）：
   //   数字人/<作品名>/作品.md   - 键：值 元数据（分支/总时长/音频/字幕/画幅/后端/工作流/时间线）
   //   数字人/<作品名>/段.md     标准 H3 单元块（parseH3 原样读回）+ 自有 meta 行「- 时间：起-止」「- 本段词：」
   //   数字人/<作品名>/采用.md   一行一条 `- SEG-001 | 文件:SEG-001-2.mp4`（人肉版本取舍）
@@ -14,7 +15,14 @@
   // 「生成中/失败/排队」自 20261212-2 起走共享任务登记层（tasks/assets/task-jobs.js，localStorage 台账）持久化，
   // 不再刷没；台账只做执行记录，段产物状态仍以文件系统为准，两边都不造假状态。
 
-  const MOTION_DIR = "数字人";
+  const MOTION_DIR = "数字人"; // 约定层名＝旧 webdir:/root: 项目卡内的固定前缀，也是塌陷判定的比较值
+  // 作品相对路径前缀：mroot: 根跟「容器即根」快照走（塌陷＝空），旧卡恒带 数字人/。
+  // 单一来源＝story-fs.motionPrefixFor；假 fs（node 测试无此方法）退回 MOTION_DIR 保持旧行为。
+  async function prefixOf(fs, token) {
+    return fs.motionPrefixFor ? await fs.motionPrefixFor(token) : MOTION_DIR;
+  }
+  const workRel = (prefix, workDir, ...rest) =>
+    [...(prefix ? [prefix, workDir] : [workDir]), ...rest].join("/");
   const WORK_FILE = "作品.md";
   const SEG_FILE = "段.md";
   const ADOPT_FILE = "采用.md";
@@ -157,7 +165,7 @@
 
   // 返回该段全部版本 [{name, lastModified}]，按 story 口径排序取「最新」。
   async function listSegVideos(fs, token, workDir, segId) {
-    const dir = `${MOTION_DIR}/${workDir}/${VIDEOS_DIR}`;
+    const dir = workRel(await prefixOf(fs, token), workDir, VIDEOS_DIR);
     let listing;
     try {
       listing = await fs.listDir(token, dir);
@@ -192,7 +200,7 @@
   // 补空位不递增（同 story nextVideoName）：SEG-001.mp4 被手删后重出落回 SEG-001.mp4，
   // 正因如此「哪个最新」必须 mtime 优先、不能只比 -N。
   async function nextSegVideoName(fs, token, workDir, segId, ext) {
-    const dir = `${MOTION_DIR}/${workDir}/${VIDEOS_DIR}`;
+    const dir = workRel(await prefixOf(fs, token), workDir, VIDEOS_DIR);
     let files = [];
     try { files = (await fs.listDir(token, dir)).files; } catch (e) { if (e && e.name === "NotFoundError") files = []; else throw e; }
     const e = (ext || "mp4").toLowerCase();
@@ -216,10 +224,13 @@
       const res = await Promise.race([
         (async () => {
           if (!(await fs.hasPermission(token))) return { noAuth: true, works: [], error: "" };
+          const prefix = await prefixOf(fs, token);
           let dirs;
-          try { dirs = (await fs.listDir(token, MOTION_DIR)).dirs; }
+          try { dirs = (await fs.listDir(token, prefix || "")).dirs; }
           catch (e) { if (e && e.name === "NotFoundError") return { noAuth: false, works: [], error: "" }; throw e; }
-          return { noAuth: false, works: dirs.map((d) => d.name).sort((a, b) => a.localeCompare(b, "zh-CN")), error: "" };
+          // 塌陷态扫根：同名层文件夹＝旧套娃残留，不当作品
+          const names = dirs.map((d) => d.name).filter((n) => !(prefix === "" && n === MOTION_DIR));
+          return { noAuth: false, works: names.sort((a, b) => a.localeCompare(b, "zh-CN")), error: "" };
         })(),
         guard,
       ]);
@@ -234,7 +245,7 @@
 
   // 单作品全量扫描 → { meta, segs, stats, adopted, videos:{segId:{file,versions}}, audioFiles }
   async function scanWork(fs, render, map, token, workDir) {
-    const base = `${MOTION_DIR}/${workDir}`;
+    const base = workRel(await prefixOf(fs, token), workDir);
     const out = { work: workDir, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], driveFiles: [], error: "" };
     try {
       if (!(await fs.hasPermission(token))) { out.error = "未授权"; return out; }

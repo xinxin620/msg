@@ -41,27 +41,27 @@
 ### 项目卡与统计
 未选项目时 `renderEmptyState()` 渲 `.desk-intro`。卡 `.project-card.pc-rich` **是 `div[role=button]`**（卡内放按钮，button 套 button 非法）。DOM 细节看 `story.js`。
 - **改磁盘目录名＝禁止**：浏览器无目录 rename、server 白名单覆盖不到任意目录；rename/duplicate 只动卡片。token 第三段＝授权时抓的文件夹名（`dirNameOf` 解出），显示名≠文件夹名时下拉补「显示名（指向 文件夹名）」。
-- `renameProject` **同时改注册表条目与 idb token 记录的 `name`**（缺一边下次读回旧名）；`removeProject` 只删注册表与 token 记录；`duplicateProject` **只复制目录授权、不复制剧情文件**（新 token + 克隆同一 `handle`，两卡指向同一物理目录，故意绕开 `addProject` 的 `isSameEntry` 判重）。
+- `renameProject` **同时改注册表条目与 idb token 记录的 `name`**（缺一边下次读回旧名）；`removeProject` 只删注册表与 token 记录；`duplicateProject` **只复制目录授权、不复制剧情文件**（新 token + 克隆同一 `handle`，两卡指向同一物理目录，故意绕开 `isSameEntry` 判重）。
 - 统计 `scanProjectStats()`：`hasPermission`（只 query）→ `listDir(剧集)` → 各集并行 `listDirDetail(...,EP_FILE_NAMES)`（第三参 `onlyNames`：大目录逐文件 `getFile()` 拖慢）→ 单集读失败只少计一集。结果存会话内 `projectStats` Map，异步回填。
-- **两个坑**：① 整体套 `withTimeout` 8 秒——IndexedDB 偶发被其他 frame 占锁时 `open` 不回调，try/catch 拦不住挂起的 Promise，否则卡片永停「统计中…」。② 回填时机：缓存命中时全程无 `await`，建卡循环里调用时 `card.isConnected` 仍 `false` 直接 return（＝「刷新有统计、切档全显统计中…」）。
+- **两个坑**：① 整体套 `withTimeout` 8 秒——IndexedDB 偶发被其他 frame 占锁时 `open` 不回调，try/catch 拦不住挂起的 Promise。② 回填时机：缓存命中时全程无 `await`，建卡循环里调用时 `card.isConnected` 仍 `false` 直接 return。
 
 ## 存储根模型（改这里前必读）
-三条独立记录，唯一授权入口＝设置→常用三张卡（画布默认目录、导演台根、数字人根）。
+三条独立记录，唯一授权入口＝设置→常用三张卡。
 
 | 概念 | 现状 |
 | --- | --- |
 | 项目注册表 | `[{token,name,createdAt,lastOpened}]`，一个授权目录＝一部剧 |
 | 目录 handle 记录 | `webdir:<uuid>:<encodeURIComponent(文件夹名)>`；**只写自己的 token 记录，绝不覆盖画布默认目录记录**（否则换项目连画布资产目录一起改掉） |
 | 双域独立根 | `ROOT_KEYS={story,motion}`，各自授权互不影响 |
-| 根相对 token | `root:<相对路径>` / `mroot:<相对路径>`（从根句柄逐级下钻）；`domainOfToken` 分流；根 API 全带 `domain` 参（默认 story） |
-| 根内子层 | `导演台/<项目>`、`数字人/<作品>`（motion-data 路径零改动） |
+| 根相对 token | `root:<相对路径>` / `mroot:<相对路径>`（从根句柄下钻）；`domainOfToken` 分流；根 API 带 `domain` 参 |
+| 根内子层 | `导演台/<项目>`、`数字人/<作品>`；**容器即根塌陷**：授权根名==层名→子层空，快照 `record.subdir`（读侧 `effectiveSubdir`） |
 | 咽喉函数 | `rootHandle`/`hasPermission` 已分支：`root:` 走 `resolveRootTokenHandle`；`hasPermission` 只查根句柄 read 权限不弹窗 |
 | 画布链 | web-bridge / 画布默认目录 / `server.py` **没动** |
 
 ### 根授权
-- `pickRootDirectory(domain)` **只走当前 frame 手势栈直调 `showDirectoryPicker`，且必须是该函数首个 await**：前置 idb 读取/confirm/prompt 会耗尽 transient activation（＝「点确认后不再弹框」）。story/motion/settings 三 iframe 与工作台**同源**，直接弹即可；**委托别的窗口在 `postMessage` 回调里弹必被拒**（`NotAllowedError`）。别把根授权路由到顶层。
+- `pickRootDirectory(domain)` **只走当前 frame 手势栈直调 `showDirectoryPicker`，且必须是该函数首个 await**：前置 idb 读取/confirm/prompt 会耗尽 transient activation（＝「点确认后不再弹框」）。story/motion/settings 三 iframe 与工作台**同源**，直接弹即可；**委托别的窗口在 `postMessage` 回调里弹必被拒**（`NotAllowedError`）。
 - 成功后向顶层发 `directory-changed`（studio 转发所有 frame 重读根/重扫）。
-- **FSA 不能限制 `showDirectoryPicker` 可选范围**（无 root 白名单参数）：能选到任意盘是安全模型、非 bug。守卫做在选完之后：当前根或其子目录放行，根外先 `confirm`，取消＝旧根不动。`isWithinRoot` 自根 BFS（限深 4/预算 600）用 `isSameEntry` 比对。
+- **FSA 不能限制 `showDirectoryPicker` 可选范围**（无 root 白名单参数）：能选到任意盘是安全模型、非 bug。守卫做在选完之后：当前根或其子目录放行，根外先 `confirm`，取消＝旧根不动。`isWithinRoot` 自根 BFS（限深 4/预算 600）`isSameEntry` 比对。
 - story-fs 拆 `pickRootHandle`（只弹不写库）+ `saveRootHandle`（写库 + 广播），`pickRootDirectory` 仍合成两步（老调用方零改动）。
 - 四卡弹框各自 `startIn`＝自己上次句柄（不传时 Chrome 全局共享「上次位置」会串门）；**picker 前零 await**（`startIn` 须同步可得）。
 
@@ -71,10 +71,10 @@
 - 按钮直调 `FS.pickRootDirectory(domain)`；各带授权徽标（灰/绿/琥珀）。
 
 ### 目录即项目：对账与免弹框新建
-- `reconcileProjects()`（`boot()` 里 `hasRoot()` 为真才跑）：逐张 `webdir:` 卡用 `isSameEntry` 比对 `根\导演台\<卡名>`，**且含 `剧集/`**（证明是真项目位置）才换成 `root:导演台/<名>`（不搬文件、删旧 token）；对不上/缺 `剧集/` 原样保留（双轨）。
-- `syncRootProjects(domain)`：已授根时扫 `根\导演台\`（motion 扫 `数字人\`）下文件夹，未注册自动补根卡；磁盘零改动、只写注册表、跳过隐藏目录。返回 `{added,reason}`——失败不静默，`reason` 供 `reportSync` 说人话（`no-record`/`bad-handle`/`not-granted`/`no-subdir`/`scan-fail`）。
-- `addProject()` 两段式：未授根第一次点＝直接授权；已授根＝`prompt` 填名（`safeProjectName` 滤非法字符）→ 同名卡复用 → `ensureRootSubdir("导演台/<名>")`（零系统框）→ 挂根 token 卡。
-- motion：已授根时作品平铺「根目录\数字人」（token 即根句柄，`listWorks` 扫其下 `数字人/`）；**页内无换根按钮，唯一入口＝设置→常用**，存储下拉仅当存在旧 `webdir:` 项目卡时出现（双轨读旧作品）；未授根保持旧流程（「授权根目录」按钮仍在页内）。
+- `reconcileProjects()`（`boot()` 里 `hasRoot()` 为真才跑）：逐张 `webdir:` 卡 `isSameEntry` 比对 `根\导演台\<卡名>`（塌陷态 `根\<卡名>`），**且含 `剧集/`** 才换成对应 `root:` token（不搬文件、删旧 token）；对不上/缺 `剧集/` 原样保留（双轨）。
+- `syncRootProjects(domain)`：已授根扫项目层补未注册根卡（塌陷态扫根自身、跳过同名层夹＝残留）；顺带 **prune** 旧形态卡（层前缀与 `subdir` 快照不符→剥/废，不搬文件），boot 幂等自愈。返回 `{added,pruned,reason}`，失败 `reportSync` 报人话。
+- `addProject()` 两段式：未授根第一次点＝直接授权；已授根＝`prompt` 填名（`safeProjectName` 滤非法字符）→ 同名卡复用 → `ensureRootSubdir(层名/<名>)`（塌陷态 `<名>`；零系统框）→ 挂根 token 卡。
+- motion：作品前缀唯一来源 `motionPrefixFor(token)`：`mroot:` 跟塌陷快照、旧 `webdir:`/`root:` 卡恒带 `数字人/`（历史作品与 `剧集/` 平级，绝不误塌）；路径全经 `workRel` 漏斗（`state.mdir` 缓存）。**页内无换根按钮**（入口＝设置→常用），下拉仅当有旧 `webdir:` 卡才显；未授根走旧流程。
 - **已授根后列表只认本域根卡**：`loadProjects` 在 hasRoot 时按 `domainOfToken` 过滤，旧 `webdir:` 卡与别域根卡隐藏；撤销根授权即回双轨视图。
 
 ## 剧集目录结构

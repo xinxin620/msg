@@ -32,7 +32,8 @@
     project: "manshiguang:motion:project",
   };
 
-  // 数字人一级根 token（空相对路径＝根句柄本身）；作品平铺在 根\数字人\ 下，listWorks 扫 MOTION_DIR。
+  // 数字人一级根 token（空相对路径＝根句柄本身）；作品前缀＝state.mdir（容器即根塌陷时＝空，
+  // 旧 webdir 卡恒 数字人/），listWorks/workRel 统一走它。
   const ROOT_TOKEN = "mroot:";
 
   // 工作台 chip 换了资产根目录：重读根状态并重刷作品列表（frame 只隐藏不销毁）。
@@ -48,6 +49,7 @@
     projects: [],           // story-fs 注册表 [{token, name}]
     token: "",              // 当前项目 token（空＝没选；ROOT_TOKEN＝根平铺新模型）
     hasRoot: false,         // 一级根是否已授权（loadProjects 缓存）
+    mdir: "数字人",          // 作品路径前缀（refreshWorks 缓存；塌陷＝""，webdir 恒 数字人）
     works: [],              // [{name, meta, segCount, counts, error}]
     listError: "",
     noAuth: false,          // listWorks 判定授权未批（不弹框，按钮点了才弹）
@@ -168,7 +170,9 @@
   function isTransfer() { return !!(state.cur && state.cur.meta["分支"] === "动作迁移"); }
   function segOpts() { return { needsDrive: isTransfer() }; }
 
-  const workRel = (name, rel) => `${DATA.MOTION_DIR}/${name}/${rel}`;
+  // 作品相对路径统一漏斗：前缀跟 token 域走（mroot: 看塌陷快照，旧卡恒 数字人/）
+  const workBase = (name) => (state.mdir ? state.mdir + "/" : "") + name;
+  const workRel = (name, rel) => `${workBase(name)}/${rel}`;
 
   /* ================= 项目（story-fs 注册表共用） ================= */
   async function loadProjects() {
@@ -214,14 +218,14 @@
   function renderProjectBar() {
     const wrap = el("div");
     wrap.appendChild(sec(null, "作品存储",
-      state.hasRoot ? "作品平铺在 根目录\\数字人\\ 下，与剧情导演台项目互不干扰" : "作品落在项目根的「数字人/」下，与剧情导演台同目录互不干扰"));
+      state.hasRoot ? (state.mdir ? `作品平铺在 根目录\\${state.mdir}\\ 下，与剧情导演台项目互不干扰` : "根目录即容器，作品直接平铺在根目录下") : "作品落在项目根的「数字人/」下，与剧情导演台同目录互不干扰"));
     const panel = el("div", "panel row");
     // 已授根＝唯一入口在设置→常用，页面不再提供换根按钮；下拉只在有旧项目卡（双轨读旧作品）时出现
     const showSel = !state.hasRoot || state.projects.length > 0;
     if (showSel) {
       const sel = document.createElement("select");
       if (state.hasRoot) {
-        const rootOpt = el("option", null, "根目录\\数字人（推荐）");
+        const rootOpt = el("option", null, state.mdir ? `根目录\\${state.mdir}（推荐）` : "根目录本身（推荐）");
         rootOpt.value = ROOT_TOKEN;
         if (state.token === ROOT_TOKEN) rootOpt.selected = true;
         sel.appendChild(rootOpt);
@@ -251,7 +255,7 @@
     }
     // 存储位置回显：卡片名可改，文件夹名才是磁盘真相（浏览器读不到绝对路径）
     if (state.token === ROOT_TOKEN) {
-      panel.appendChild(el("span", "hint", "作品落 根目录\\数字人\\<作品名>；换根目录请到设置→常用"));
+      panel.appendChild(el("span", "hint", state.mdir ? `作品落 根目录\\${state.mdir}\\<作品名>；换根目录请到设置→常用` : "根目录即容器，作品直接落 根目录\\<作品名>；换根目录请到设置→常用"));
     } else {
       const cur = state.projects.find((p) => p.token === state.token);
       const dir = cur && dirNameOf(cur.token);
@@ -274,6 +278,8 @@
 
   /* ================= 作品列表 ================= */
   async function refreshWorks() {
+    try { state.mdir = state.token ? await FS.motionPrefixFor(state.token) : DATA.MOTION_DIR; }
+    catch (_) { state.mdir = DATA.MOTION_DIR; }
     render();
     if (!state.token) { state.works = []; state.listError = ""; state.noAuth = false; render(); return; }
     state.loading = true;
@@ -324,7 +330,7 @@
       body.appendChild(el("p", "warn", `「${cur ? cur.name : "该项目录"}」的目录授权没批或已过期。`));
       body.appendChild(btn("btn-ghost btn-mini", "重新授权该目录", async () => {
         try {
-          await FS.listDir(state.token, DATA.MOTION_DIR); // rootHandle 内部会 requestPermission
+          await FS.listDir(state.token, state.mdir || ""); // rootHandle 内部会 requestPermission
           await refreshWorks();
         } catch (e) { toast(errText(e), true); }
       }));
@@ -377,7 +383,7 @@
       body.appendChild(p);
       return;
     }
-    if (!state.works.length) { body.appendChild(el("p", "hint", `「${DATA.MOTION_DIR}/」下还没有作品。上面建一个。`)); return; }
+    if (!state.works.length) { body.appendChild(el("p", "hint", state.mdir ? `「${state.mdir}/」下还没有作品。上面建一个。` : "根目录下还没有作品。上面建一个。")); return; }
 
     body.appendChild(sec(null, "作品", `${state.works.length} 个`));
     const grid = el("div", "work-grid");
@@ -553,7 +559,7 @@
     metaRow.appendChild(btn("btn-danger btn-mini", "删除作品", async () => {
       if (!window.confirm(`删除整个「${cur.name}」目录（含音频/字幕/成片）？不可恢复。`)) return;
       try {
-        await FS.removeTree(state.token, `${DATA.MOTION_DIR}/${cur.name}`);
+        await FS.removeTree(state.token, workBase(cur.name));
         state.view = "works";
         state.cur = null;
         tabWork.disabled = true;
@@ -561,7 +567,7 @@
         syncTabs();
         await refreshWorks();
       } catch (e) { toast("删除失败：" + errText(e), true); }
-    }, `删除 ${DATA.MOTION_DIR}/<作品名>/ 整个目录`));
+    }, `删除 ${state.mdir ? state.mdir + "/" : ""}<作品名>/ 整个目录`));
     head.appendChild(metaRow);
     body.appendChild(head);
 
