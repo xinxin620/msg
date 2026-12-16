@@ -74,11 +74,12 @@
 - `reconcileProjects()`（`boot()` 里 `hasRoot()` 为真才跑）：逐张 `webdir:` 卡 `isSameEntry` 比对 `根\导演台\<卡名>`（塌陷态 `根\<卡名>`），**且含 `剧集/`** 才换成对应 `root:` token（不搬文件、删旧 token）；对不上/缺 `剧集/` 原样保留（双轨）。
 - `syncRootProjects(domain)`：已授根扫项目层补未注册根卡（塌陷态扫根自身、跳过同名层夹＝残留）；顺带 **prune** 旧形态卡（层前缀与 `subdir` 快照不符→剥/废，不搬文件），boot 幂等自愈。返回 `{added,pruned,reason}`，失败 `reportSync` 报人话。
 - `addProject()` 两段式：未授根第一次点＝直接授权；已授根＝`prompt` 填名（`safeProjectName` 滤非法字符）→ 同名卡复用 → `ensureRootSubdir(层名/<名>)`（塌陷态 `<名>`；零系统框）→ 挂根 token 卡。
-- motion：作品前缀唯一来源 `motionPrefixFor(token)`：`mroot:` 跟塌陷快照、旧 `webdir:`/`root:` 卡恒带 `数字人/`（历史作品与 `剧集/` 平级，绝不误塌）；路径全经 `workRel` 漏斗（`state.mdir` 缓存）。**页内无换根按钮**（入口＝设置→常用），下拉仅当有旧 `webdir:` 卡才显；未授根走旧流程。
+- motion（数字人页）：`mroot:` 两层「项目→作品」：作品路径＝`projPath`＝"项目/作品" 进 `workRel` 漏斗；前缀层（`motionPrefixFor` 快照）直接子夹内含 `作品.md`＝散作品归虚拟「未归类」，否则＝项目夹（`项目.md` 占位落盘）。
+  旧 `webdir:`/`root:` 卡 `flat` 单层、恒带 `数字人/` 不误塌；扫描 `DATA.scanLayout`，收纳 `moveWork`＝复制后删源；视图 projects|works|work，**页内无换根按钮**（入口＝设置→常用）。
 - **已授根后列表只认本域根卡**：`loadProjects` 在 hasRoot 时按 `domainOfToken` 过滤，旧 `webdir:` 卡与别域根卡隐藏；撤销根授权即回双轨视图。
 
 ## 剧集目录结构
-`<root>/剧集/EPxxx/` 下文件名精确匹配（大小写敏感，清单见源码 `EP_FILE_NAMES`）：原文/剧本/视觉设定/资产生图提示词/H3分镜/手动分镜/手动资产/角色音色/禁用资产/禁用出片/出片参考图/视觉设定-启用 各 `.md` + 目录 `assets/` `voices/` `videos/` `videos/manual/`。缺失显「缺」，不放假数据。
+`<root>/剧集/EPxxx/` 下文件名精确匹配（大小写敏感，清单＝源码 `EP_FILE_NAMES`）各 `.md` + 目录 `assets/` `voices/` `videos/` `videos/manual/`。缺失显「缺」，不放假数据。
 - 移除项目＝删注册表行 + 删 token 记录，不碰本地文件、不碰画布授权；token 与画布资产目录记录同 store 混存，story 只认自己注册表里的 token。
 
 ## 消息契约

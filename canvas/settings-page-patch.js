@@ -497,7 +497,7 @@
   /* ===== 导演台/数字人根目录卡：与画布卡同款独立卡×2（仅设置整页，画布内弹窗不出现） ===== */
   const ROOT_DOMAINS = [
     { id: "story", title: "剧情导演台存储目录", subdir: "导演台", hint: "项目落 根\\导演台\\<项目名>\\剧集\\…", hintFlat: "所选目录名＝导演台，项目直接落 根\\<项目名>\\剧集\\…（不再套子层）" },
-    { id: "motion", title: "数字人视频存储目录", subdir: "数字人", hint: "作品落 根\\数字人\\<作品名>\\…", hintFlat: "所选目录名＝数字人，作品直接落 根\\<作品名>\\…（不再套子层）" },
+    { id: "motion", title: "数字人视频存储目录", subdir: "数字人", hint: "两层落 根\\数字人\\<项目>\\<作品>\\…", hintFlat: "所选目录名＝数字人，两层落 根\\<项目>\\<作品>\\…（不再套子层）" },
   ];
   const rootCardId = (domain) => `ms-roots-card-${domain}`;
   const rootsState = { story: null, motion: null, canvas: undefined, busy: "", busyOpen: "" };

@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>数字人视频 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261209-1" sizes="any" />
-    <link rel="stylesheet" href="assets/motion.css?v=20261212-2" />
+    <link rel="stylesheet" href="assets/motion.css?v=20261216-1" />
     <script>
       (() => {
-        const currentVersion = "20261216-1";
+        const currentVersion = "20261216-2";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -27,7 +27,8 @@
           <h1 class="top-title">数字人视频</h1>
         </div>
         <nav class="top-tabs" id="tabs" role="tablist">
-          <button type="button" class="is-active" data-view="works">作品</button>
+          <button type="button" class="is-active" data-view="projects">项目</button>
+          <button type="button" data-view="works">作品</button>
           <button type="button" data-view="work" id="tabWork" disabled>切段与出片</button>
         </nav>
         <div class="top-tools">
@@ -68,9 +69,9 @@
     <script src="../story/assets/story-video.js?v=20261212-2"></script>
     <script src="assets/motion-map.js?v=20261210-1"></script>
     <script src="assets/motion-audio.js?v=20261209-3"></script>
-    <script src="assets/motion-data.js?v=20261216-1"></script>
+    <script src="assets/motion-data.js?v=20261216-2"></script>
     <!-- 共享任务登记层（与 tasks 页同文件同 localStorage 键，纯逻辑无 DOM） -->
     <script src="../tasks/assets/task-jobs.js?v=20261212-2"></script>
-    <script src="assets/motion.js?v=20261216-2" defer></script>
+    <script src="assets/motion.js?v=20261216-3" defer></script>
   </body>
 </html>

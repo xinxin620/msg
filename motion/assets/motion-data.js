@@ -16,16 +16,23 @@
   // 不再刷没；台账只做执行记录，段产物状态仍以文件系统为准，两边都不造假状态。
 
   const MOTION_DIR = "数字人"; // 约定层名＝旧 webdir:/root: 项目卡内的固定前缀，也是塌陷判定的比较值
+  // 落盘层级（mroot: 新模型）：前缀层（数字人/ 或塌陷＝根本身）→ 项目夹 → 作品夹。
+  // 判别纯磁盘态：夹内直接有 作品.md ＝作品（＝旧散作品，归入「未归类」），否则＝项目夹。
+  // 建项目写 项目.md 占位保证空夹落盘；分类规则不依赖它（杂物夹视作空项目，页内可删）。
+  // 旧 webdir: 卡＝单层平铺（无项目层），维持现状只读。
   // 作品相对路径前缀：mroot: 根跟「容器即根」快照走（塌陷＝空），旧卡恒带 数字人/。
   // 单一来源＝story-fs.motionPrefixFor；假 fs（node 测试无此方法）退回 MOTION_DIR 保持旧行为。
   async function prefixOf(fs, token) {
     return fs.motionPrefixFor ? await fs.motionPrefixFor(token) : MOTION_DIR;
   }
-  const workRel = (prefix, workDir, ...rest) =>
-    [...(prefix ? [prefix, workDir] : [workDir]), ...rest].join("/");
+  // 路径拼装吃「段列表」：workRel(prefix, projRel, name, ...rest)——projRel 空串段自动过滤，
+  // 兼容未归类/单层 webdir（projRel=""）与旧两层调用。
+  const workRel = (...segs) => segs.filter((s) => s !== "" && s != null).join("/");
   const WORK_FILE = "作品.md";
   const SEG_FILE = "段.md";
   const ADOPT_FILE = "采用.md";
+  const PROJECT_FILE = "项目.md"; // 空项目占位（保证新夹落盘；分类不依赖它，见头注释）
+  const UNGROUPED = "未归类";      // 虚拟项目＝前缀层根下的散作品（旧两层模型遗留）
   const AUDIO_DIR = "audio";
   const REFS_DIR = "refs";
   const DRIVE_DIR = "drive";
@@ -215,8 +222,66 @@
     return { dir, name: n === 1 ? `${segId}.${e}` : `${segId}-${n}.${e}` };
   }
 
-  /* ===== 作品扫描（未授权先筛，绝不 listDir；NotFoundError 当空） ===== */
-  async function listWorks(fs, token, opts) {
+  /* ===== 布局扫描（未授权先筛，绝不 listDir；NotFoundError 当空） =====
+     前缀层直接子夹分类：夹内直接有 作品.md ＝散作品（归「未归类」），否则＝项目夹。
+     项目夹的直接子夹＝作品（不再下探，UI 逐层建保证形状）。 */
+  async function classifyDirs(fs, token, dirRel, skipNames) {
+    const { dirs } = await fs.listDir(token, dirRel);
+    const works = [];
+    const projects = [];
+    const skip = skipNames || new Set();
+    for (const d of dirs) {
+      if (!d.name || d.name.startsWith(".") || skip.has(d.name)) continue;
+      let inner;
+      try { inner = await fs.listDir(token, dirRel ? `${dirRel}/${d.name}` : d.name); }
+      catch (_) { continue; } // 读不动的夹当杂物忽略
+      if (inner.files.some((f) => f.name === WORK_FILE)) works.push(d.name);
+      else projects.push(d.name);
+    }
+    return { works, projects };
+  }
+  const projWorks = (fs, token, dirRel) =>
+    fs.listDir(token, dirRel).then(({ dirs }) =>
+      dirs.map((d) => d.name).filter((n) => n && !n.startsWith(".")));
+
+  // 项目视图一次拿全：根→项目（含各自作品名）＋根层散作品。塌陷态同名层夹＝旧残留跳过。
+  async function scanLayout(fs, token, opts) {
+    const timeoutMs = (opts && opts.timeoutMs) || 8000;
+    let timer = null;
+    const guard = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("扫描超时，点「刷新」重试")), timeoutMs); });
+    try {
+      const res = await Promise.race([
+        (async () => {
+          if (!(await fs.hasPermission(token))) return { noAuth: true, projects: [], loose: [], error: "" };
+          const prefix = await prefixOf(fs, token);
+          let top;
+          try {
+            top = await classifyDirs(fs, token, prefix || "", prefix === "" ? new Set([MOTION_DIR]) : null);
+          } catch (e) {
+            if (e && e.name === "NotFoundError") return { noAuth: false, projects: [], loose: [], error: "" };
+            throw e;
+          }
+          const projects = [];
+          for (const name of top.projects) {
+            let works = [];
+            try { works = await projWorks(fs, token, prefix ? `${prefix}/${name}` : name); } catch (_) { /* 空/读不动＝空项目 */ }
+            projects.push({ name, works });
+          }
+          return { noAuth: false, projects, loose: top.works, error: "" };
+        })(),
+        guard,
+      ]);
+      return res;
+    } catch (e) {
+      return { noAuth: false, projects: [], loose: [], error: (e && e.message) || String(e) };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  // 某项目下的作品名列表。projRel=""＝未归类（前缀层根下的散作品夹）；
+  // opts.flat＝旧 webdir 单层模型：前缀下所有文件夹都当作品（无项目层，旧行为逐字节不变）。
+  async function listWorks(fs, token, projRel, opts) {
     const timeoutMs = (opts && opts.timeoutMs) || 8000;
     let timer = null;
     const guard = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("扫描超时，点「刷新」重试")), timeoutMs); });
@@ -225,12 +290,24 @@
         (async () => {
           if (!(await fs.hasPermission(token))) return { noAuth: true, works: [], error: "" };
           const prefix = await prefixOf(fs, token);
-          let dirs;
-          try { dirs = (await fs.listDir(token, prefix || "")).dirs; }
-          catch (e) { if (e && e.name === "NotFoundError") return { noAuth: false, works: [], error: "" }; throw e; }
-          // 塌陷态扫根：同名层文件夹＝旧套娃残留，不当作品
-          const names = dirs.map((d) => d.name).filter((n) => !(prefix === "" && n === MOTION_DIR));
-          return { noAuth: false, works: names.sort((a, b) => a.localeCompare(b, "zh-CN")), error: "" };
+          const base = prefix || "";
+          try {
+            if (opts && opts.flat) {
+              const names = await projWorks(fs, token, base);
+              return { noAuth: false, works: base === "" ? names.filter((n) => n !== MOTION_DIR) : names, error: "" };
+            }
+            if (projRel) {
+              let names = [];
+              try { names = await projWorks(fs, token, `${base ? base + "/" : ""}${projRel}`); }
+              catch (e) { if (!(e && e.name === "NotFoundError")) throw e; }
+              return { noAuth: false, works: names, error: "" };
+            }
+            const { works } = await classifyDirs(fs, token, base, base === "" ? new Set([MOTION_DIR]) : null);
+            return { noAuth: false, works, error: "" };
+          } catch (e) {
+            if (e && e.name === "NotFoundError") return { noAuth: false, works: [], error: "" };
+            throw e;
+          }
         })(),
         guard,
       ]);
@@ -241,6 +318,37 @@
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  // 建项目：写占位 项目.md（writeText 自动逐级建夹），同名夹已存在则复用不报错。
+  async function ensureProject(fs, token, name) {
+    const prefix = await prefixOf(fs, token);
+    const rel = workRel(prefix, name, PROJECT_FILE);
+    try { await fs.readText(token, rel); return { created: false }; } catch (_) { /* 新项目 */ }
+    await fs.writeText(token, rel, `# 数字人项目 · ${name}\n\n> 占位文件，保证空项目也落盘。夹内「作品.md」直接子夹＝散作品，其余子夹＝项目。\n`);
+    return { created: true };
+  }
+
+  // 散作品搬进项目：全量复制后删源（复制失败＝源原样，可重跑；同名覆盖）。
+  async function copyTree(fs, token, fromRel, toRel) {
+    const { dirs, files } = await fs.listDir(token, fromRel);
+    for (const f of files) {
+      const blob = await fs.readBlob(token, `${fromRel}/${f.name}`);
+      await fs.writeBinary(token, `${toRel}/${f.name}`, blob);
+    }
+    for (const d of dirs) await copyTree(fs, token, `${fromRel}/${d.name}`, `${toRel}/${d.name}`);
+  }
+  async function moveWork(fs, token, workPath, destProj) {
+    const prefix = await prefixOf(fs, token);
+    const segs = String(workPath || "").split("/");
+    const name = segs[segs.length - 1];
+    if (!name) throw new Error("作品名为空");
+    const src = workRel(prefix, workPath);
+    const dst = workRel(prefix, destProj, name);
+    if (src === dst) return { moved: false };
+    await copyTree(fs, token, src, dst);
+    await fs.removeTree(token, src);
+    return { moved: true, to: dst };
   }
 
   // 单作品全量扫描 → { meta, segs, stats, adopted, videos:{segId:{file,versions}}, audioFiles }
@@ -370,6 +478,7 @@
     serializeSegBlock, serializeSegFile, parseSegFile, removeSegBlock,
     parseAdopted, serializeAdopted,
     segVidRe, versionNum, listSegVideos, adoptedVideo, nextSegVideoName,
+    PROJECT_FILE, UNGROUPED, classifyDirs, projWorks, scanLayout, ensureProject, copyTree, moveWork,
     listWorks, scanWork, deriveSegState, buildSegmentPack, driveFileName,
   };
   if (typeof window !== "undefined") window.__MS_MOTION_DATA__ = api;

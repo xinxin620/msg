@@ -20,6 +20,11 @@
     if (!fs) throw new Error("目录授权模块未加载，请刷新页面");
     return fs;
   };
+  const DATA = () => {
+    const d = window.__MS_MOTION_DATA__;
+    if (!d) throw new Error("数字人数据层未加载，请刷新页面");
+    return d;
+  };
 
   // 已授权项目并行扫；未授权（hasPermission 只 query 不弹窗）收进 noAuth，绝不调 listDir。
   async function eachProject(scanOne) {
@@ -88,27 +93,29 @@
   }
 
   async function scanMotion() {
-    // 数字人独立根（bridge:motion，token=mroot:）：作品平铺 根\数字人\<作品>\（根名＝数字人时塌陷为 根\<作品>\）；
-    // 兼容旧模型：story 项目注册表里 数字人/ 子目录（webdir:/root: 卡）也扫，恒带层。
+    // 数字人独立根（bridge:motion，token=mroot:）：两层「项目 → 作品」，作品落
+    // 前缀层\<项目>\<作品>\（前缀层＝数字人/ 或塌陷＝根本身）；根层直挂的散作品归「未归类」。
+    // 兼容旧模型：story 项目注册表里 数字人/ 子目录（webdir:/root: 卡）单层，恒带层。
     const out = [];
     const noAuth = [];
     const errors = [];
     const fs = FS();
+    const SUBS = [["videos", "成片"], ["audio", "音频"], ["drive", "驱动"]];
     try {
       if (await fs.hasRoot("motion")) {
         const token = fs.rootRelToken("", "motion");
         const rec = await fs.getRootRecord("motion");
-        const mdir = await fs.motionPrefixFor(token); // 塌陷（根名＝数字人）＝空，作品直接落根下
+        const mdir = await fs.motionPrefixFor(token); // 塌陷（根名＝数字人）＝空
         const wp = (rel) => (mdir ? mdir + "/" : "") + rel;
-        const works = (await fs.listDir(token, mdir || "")).dirs
-          .map((d) => d.name).filter((n) => !(mdir === "" && n === "数字人"));
-        for (const w of works) {
-          for (const [sub, label] of [
-            ["videos", `${w} · 成片`],
-            ["audio", `${w} · 音频`],
-            ["drive", `${w} · 驱动`],
-          ]) {
-            try { out.push(...(await detailItems(fs, { token, name: rec?.name || "数字人根" }, wp(`${w}/${sub}`), label))); }
+        const { projects, loose } = await DATA().scanLayout(fs, token);
+        // 每个作品的「相对路径 + 显示名」：项目内＝proj/work，散作品＝work（归未归类）
+        const entries = [];
+        for (const p of projects) for (const w of (p.works || [])) entries.push({ rel: `${p.name}/${w}`, label: w, proj: p.name });
+        for (const w of loose) entries.push({ rel: w, label: w, proj: "" });
+        for (const e of entries) {
+          const head = e.proj ? `${e.proj} · ${e.label}` : e.label;
+          for (const [sub, kind] of SUBS) {
+            try { out.push(...(await detailItems(fs, { token, name: rec?.name || "数字人根" }, wp(`${e.rel}/${sub}`), `${head} · ${kind}`))); }
             catch (_) { /* 无此类目录 */ }
           }
         }
@@ -120,12 +127,8 @@
       const works = (await fsp.listDir(p.token, "数字人")).dirs.map((d) => d.name);
       const items = [];
       for (const w of works) {
-        for (const [sub, label] of [
-          ["videos", `${w} · 成片`],
-          ["audio", `${w} · 音频`],
-          ["drive", `${w} · 驱动`],
-        ]) {
-          try { items.push(...(await detailItems(fsp, p, `数字人/${w}/${sub}`, label))); }
+        for (const [sub, kind] of SUBS) {
+          try { items.push(...(await detailItems(fsp, p, `数字人/${w}/${sub}`, `${w} · ${kind}`))); }
           catch (_) { /* 无此类目录 */ }
         }
       }

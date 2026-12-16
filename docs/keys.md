@@ -49,7 +49,7 @@
 | `story:video-*` | `story.js` | 视频链路参数：`backend`/`api`/`resolution`/`params`/`unit-duration`/`comfy-workflow`/`comfy-params`/`comfy-offgroups`/`comfy-authoritative`/`comfy-takeover` |
 | `story:image-wf-elapsed` / `story:video-wf-elapsed` | `story.js` | 工作流耗时缓存 |
 | `story:manual-assets` | `story.js` | 手加资产（带前缀，按项目扩展） |
-| `motion:wf` · `offgroups` · `wfparams` · `skeleton` · `project` | `motion.js` | 数字人工作流参数与当前作品 |
+| `motion:wf` · `offgroups` · `wfparams` · `skeleton` · `project` · `proj` | `motion.js` | 工作流参数；`project`＝当前存储 token，`proj`＝根内项目层名（`""`＝未归类） |
 
 ## 工作台 / 任务 / 素材库 / 小游戏
 | 键 | 属主源文件 | 用途 |

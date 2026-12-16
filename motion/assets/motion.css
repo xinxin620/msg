@@ -115,8 +115,20 @@ p.hint { margin: 0 0 12px; }
 .work-title { margin: 6px 0 8px; font-size: 22px; font-weight: 600; letter-spacing: 0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-meta { gap: 8px; }
 
+/* ===== 项目层（数字人 项目 → 作品 两层管理） ===== */
+.proj-top { display: flex; align-items: center; gap: 8px; }
+.proj-top .icon { width: 17px; height: 17px; flex: 0 0 auto; color: var(--primary); }
+.proj-crumb { align-items: center; gap: 12px; margin-bottom: 4px; }
+.proj-title { margin: 0; font-size: 18px; font-weight: 600; }
+.adopt-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.adopt-panel > .hint { flex: 1 1 100%; margin: 0; }
+.adopt-list { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.adopt-item { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.adopt-item input { accent-color: var(--primary); }
+
 /* ===== 项目 / 作品列表 ===== */
 .work-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 12px; }
+.work-card.proj-card { user-select: none; }
 .work-card {
   display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; cursor: pointer;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);
