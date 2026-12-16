@@ -468,7 +468,7 @@
       }, "删除该文件夹（递归）"));
     }
     card.appendChild(bar);
-    const enter = () => openProj(name);
+    const enter = () => openProj(virtual ? "" : name); // 未归类卡＝proj ""（散作品层）
     card.addEventListener("click", enter);
     card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); enter(); } });
     return card;
