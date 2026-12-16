@@ -216,55 +216,49 @@
     wrap.appendChild(sec(null, "作品存储",
       state.hasRoot ? "作品平铺在 根目录\\数字人\\ 下，与剧情导演台项目互不干扰" : "作品落在项目根的「数字人/」下，与剧情导演台同目录互不干扰"));
     const panel = el("div", "panel row");
-    const sel = document.createElement("select");
-    // 新模型（已授根）：默认「根目录\数字人」平铺；旧项目卡保留可选（双轨读旧作品）
-    if (state.hasRoot) {
-      const rootOpt = el("option", null, "根目录\\数字人（推荐）");
-      rootOpt.value = ROOT_TOKEN;
-      if (state.token === ROOT_TOKEN) rootOpt.selected = true;
-      sel.appendChild(rootOpt);
-    } else {
-      const ph = el("option", null, "（选项目）");
-      ph.value = "";
-      sel.appendChild(ph);
+    // 已授根＝唯一入口在设置→常用，页面不再提供换根按钮；下拉只在有旧项目卡（双轨读旧作品）时出现
+    const showSel = !state.hasRoot || state.projects.length > 0;
+    if (showSel) {
+      const sel = document.createElement("select");
+      if (state.hasRoot) {
+        const rootOpt = el("option", null, "根目录\\数字人（推荐）");
+        rootOpt.value = ROOT_TOKEN;
+        if (state.token === ROOT_TOKEN) rootOpt.selected = true;
+        sel.appendChild(rootOpt);
+      } else {
+        const ph = el("option", null, "（选项目）");
+        ph.value = "";
+        sel.appendChild(ph);
+      }
+      for (const p of state.projects) {
+        const o = el("option", null, state.hasRoot ? `旧项目：${p.name}` : p.name);
+        o.value = p.token;
+        if (p.token === state.token) o.selected = true;
+        sel.appendChild(o);
+      }
+      sel.addEventListener("change", async () => {
+        state.token = sel.value;
+        try { localStorage.setItem(LS.project, state.token); } catch (_) {}
+        state.view = "works";
+        state.cur = null;
+        tabWork.disabled = true;
+        tabWork.textContent = "切段与出片";
+        syncTabs();
+        await refreshWorks();
+      });
+      panel.appendChild(el("span", null, "存储："));
+      panel.appendChild(sel);
     }
-    for (const p of state.projects) {
-      const o = el("option", null, state.hasRoot ? `旧项目：${p.name}` : p.name);
-      o.value = p.token;
-      if (p.token === state.token) o.selected = true;
-      sel.appendChild(o);
-    }
-    sel.addEventListener("change", async () => {
-      state.token = sel.value;
-      try { localStorage.setItem(LS.project, state.token); } catch (_) {}
-      state.view = "works";
-      state.cur = null;
-      tabWork.disabled = true;
-      tabWork.textContent = "切段与出片";
-      syncTabs();
-      await refreshWorks();
-    });
-    panel.appendChild(el("span", null, "存储："));
-    panel.appendChild(sel);
     // 存储位置回显：卡片名可改，文件夹名才是磁盘真相（浏览器读不到绝对路径）
     if (state.token === ROOT_TOKEN) {
-      panel.appendChild(el("span", "hint", "作品落 根目录\\数字人\\<作品名>"));
+      panel.appendChild(el("span", "hint", "作品落 根目录\\数字人\\<作品名>；换根目录请到设置→常用"));
     } else {
       const cur = state.projects.find((p) => p.token === state.token);
       const dir = cur && dirNameOf(cur.token);
       panel.appendChild(el("span", "hint",
         cur ? `存储于文件夹「${dir || "未知"}」，作品落其「数字人/」下` : "先选或添加项目目录"));
     }
-    if (state.hasRoot) {
-      panel.appendChild(btn("btn-ghost btn-mini", "更换根目录", async () => {
-        try {
-          const rec = await FS.pickRootDirectory("motion");
-          toast("数字人根目录已换成「" + (rec?.name || "") + "」");
-          await loadProjects();
-          await refreshWorks();
-        } catch (e) { toast(errText(e), true); }
-      }));
-    } else {
+    if (!state.hasRoot) {
       panel.appendChild(btn("btn-ghost btn-mini", "授权根目录", async () => {
         try {
           const rec = await FS.pickRootDirectory("motion");

@@ -74,7 +74,7 @@
 - `reconcileProjects()`（`boot()` 里 `hasRoot()` 为真才跑）：逐张 `webdir:` 卡用 `isSameEntry` 比对 `根\导演台\<卡名>`，**且含 `剧集/`**（证明是真项目位置）才换成 `root:导演台/<名>`（不搬文件、删旧 token）；对不上/缺 `剧集/` 原样保留（双轨）。
 - `syncRootProjects(domain)`：已授根时扫 `根\导演台\`（motion 扫 `数字人\`）下文件夹，未注册自动补根卡；磁盘零改动、只写注册表、跳过隐藏目录。返回 `{added,reason}`——失败不静默，`reason` 供 `reportSync` 说人话（`no-record`/`bad-handle`/`not-granted`/`no-subdir`/`scan-fail`）。
 - `addProject()` 两段式：未授根第一次点＝直接授权；已授根＝`prompt` 填名（`safeProjectName` 滤非法字符）→ 同名卡复用 → `ensureRootSubdir("导演台/<名>")`（零系统框）→ 挂根 token 卡。
-- motion：已授根时下拉默认「根目录\数字人（推荐）」（token 即根句柄，`listWorks` 扫其下 `数字人/`，作品平铺）+「更换根目录」；未授根保持旧流程。
+- motion：已授根时作品平铺「根目录\数字人」（token 即根句柄，`listWorks` 扫其下 `数字人/`）；**页内无换根按钮，唯一入口＝设置→常用**，存储下拉仅当存在旧 `webdir:` 项目卡时出现（双轨读旧作品）；未授根保持旧流程（「授权根目录」按钮仍在页内）。
 - **已授根后列表只认本域根卡**：`loadProjects` 在 hasRoot 时按 `domainOfToken` 过滤，旧 `webdir:` 卡与别域根卡隐藏；撤销根授权即回双轨视图。
 
 ## 剧集目录结构
