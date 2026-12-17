@@ -724,41 +724,67 @@
   }
 
   // 真重命名磁盘条目：token＝裸根（root:/mroot:），relPath＝项目相对路径，newName＝新夹名。
-  // Chrome/Edge 135+ 提供 parentDir.move(旧名, 新名)；旧草案把 move(新名) 挂在子句柄上，
-  // 两种形态都探测。缺能力直接中文报错——绝不做整树复制回退（成片可能几 GB）。
-  async function moveEntry(token, relPath, newName) {
+  // 先探测原生 move()（草案 API，Chrome 156 本地盘实测未挂出）；缺能力回退
+  // 「复制到新名→删源」：同根内句柄读写互通，大夹（成片几 GB）会慢但可用，
+  // 复制失败源目录原样、可重跑。onFallback 回调供调用方先提示耗时。
+  async function moveEntry(token, relPath, newName, onFallback) {
     const clean = String(newName || "").trim();
     if (!clean) throw new Error("新名称不能为空");
     if (/[\\/:*?"<>|]/.test(clean)) throw new Error("新名称含路径非法字符");
     const segments = splitRel(relPath);
     if (!segments.length) throw new Error("路径为空，拒绝重命名根目录");
     const name = segments[segments.length - 1];
-    if (clean === name) return;
+    if (clean === name) return { renamed: true, native: false };
     const root = await rootHandle(token, "readwrite");
     const parent = segments.length > 1 ? await dirHandle(root, segments.slice(0, -1)) : root;
     try { await parent.getDirectoryHandle(clean); throw new Error(`已存在同名文件夹「${clean}」`); }
     catch (e) { if (String(e?.message).startsWith("已存在同名")) throw e; }
     try {
-      if (typeof parent.move === "function") { await parent.move(name, clean); return; }
+      if (typeof parent.move === "function") { await parent.move(name, clean); return { renamed: true, native: true }; }
       const child = await parent.getDirectoryHandle(name);
-      if (typeof child.move !== "function") {
-        throw new Error("当前浏览器不支持目录改名，请升级 Chrome/Edge（135+）");
-      }
-      await child.move(clean);
+      if (typeof child.move === "function") { await child.move(clean); return { renamed: true, native: true }; }
     } catch (e) {
-      if (e.message.startsWith("当前浏览器不支持")) throw e;
-      throw friendlyError(e, `${name} → ${clean}`);
+      if (String(e?.message).startsWith("已存在同名")) throw e;
+      // 原生 move 存在但失败（跨卷/权限等）→ 同样落回复制轨，错误只作兜底参考。
     }
+    // 回退轨：复制→删源。任何一步失败都不删源，旧目录保持完整。
+    if (typeof onFallback === "function") await onFallback();
+    const src = segments.join("/");
+    const dst = segments.slice(0, -1).concat(clean).join("/");
+    try { await copyTreeHandle(root, root, src, dst); }
+    catch (e) { throw friendlyError(e, `${name} → ${clean}（复制）`); }
+    await removeTree(token, src);
+    return { renamed: true, native: false };
+  }
+
+  // 同一根句柄内的树复制：src 不存在则拒绝；同名文件覆盖。
+  async function copyTreeHandle(root, srcDir, srcRel, dstRel) {
+    const src = await dirHandle(root, splitRel(srcRel));
+    const dst = await ensureSubdirs(root, splitRel(dstRel));
+    async function walk(from, to) {
+      for await (const entry of from.values()) {
+        if (entry.kind === "directory") {
+          await walk(entry, await to.getDirectoryHandle(entry.name, { create: true }));
+        } else {
+          const file = await entry.getFile();
+          const fh = await to.getFileHandle(entry.name, { create: true });
+          const w = await fh.createWritable();
+          await w.write(file);
+          await w.close();
+        }
+      }
+    }
+    await walk(src, dst);
   }
 
   // root: 卡改名＝磁盘夹改名 + 注册表 token/显示名同步（旧 token 编码的是路径，必须换）。
   // webdir 卡句柄没有可寻父目录，只改显示名（调用方按域分支）。
-  async function renameRootProject(oldToken, newName) {
+  async function renameRootProject(oldToken, newName, onFallback) {
     const parsed = parseRootToken(oldToken);
     if (!parsed) throw new Error("仅根目录项目支持磁盘改名");
     const segments = splitRel(parsed.rel);
     if (!segments.length) throw new Error("根目录本身不是项目，拒绝改名");
-    await moveEntry(prefixOf(parsed.domain), segments.join("/"), newName);
+    await moveEntry(prefixOf(parsed.domain), segments.join("/"), newName, onFallback);
     const newToken = rootRelToken(segments.slice(0, -1).concat(String(newName).trim()).join("/"), parsed.domain);
     const list = await listProjects();
     const found = list.find((item) => item.token === oldToken);

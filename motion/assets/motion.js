@@ -497,7 +497,9 @@
         if (!to) { toast("新名称不能为空", true); return; }
         if (to === DATA.UNGROUPED) { toast("「未归类」是保留名", true); return; }
         try {
-          await FS.moveEntry(state.token, (state.mdir ? state.mdir + "/" : "") + name, to);
+          await FS.moveEntry(state.token, (state.mdir ? state.mdir + "/" : "") + name, to, () => {
+            toast("浏览器不支持目录改名，正在复制迁移文件夹（大项目会慢，勿关闭页面）…");
+          });
           if (state.proj === name) {
             state.proj = to;
             try { localStorage.setItem(LS.proj, to); } catch (_) {}

@@ -734,7 +734,9 @@
         try {
           const isRoot = FS.domainOfToken(project.token) === "story";
           if (isRoot) {
-            const moved = await FS.renameRootProject(project.token, name);
+            const moved = await FS.renameRootProject(project.token, name, () => {
+              toast("浏览器不支持目录改名，正在复制迁移文件夹（大项目会慢，勿关闭页面）…");
+            });
             if (state.token === project.token) {
               try { // 当前剧集记忆跟着新 token 走，改名后不丢进度
                 const oldKey = ACTIVE_EP_KEY(project.token), newKey = ACTIVE_EP_KEY(moved.token);
