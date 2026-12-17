@@ -52,7 +52,7 @@
 | --- | --- |
 | 项目注册表 | `[{token,name,createdAt,lastOpened}]`，一个授权目录＝一部剧 |
 | 目录 handle 记录 | `webdir:<uuid>:<encodeURIComponent(文件夹名)>`；**只写自己的 token 记录，绝不覆盖画布默认目录记录**（否则换项目连画布资产目录一起改掉） |
-| 多域独立根 | `ROOT_KEYS={story,motion,workshop,voices}`；workshop/voices 暂无消费页＝占位授权 |
+| 多域独立根 | `ROOT_KEYS={story,motion,workshop,voices}`；voices 暂无消费页＝占位授权 |
 | 根相对 token | `root:`/`mroot:`/`wroot:`/`vroot:`＋相对路径；`domainOfToken` 遍历前缀分流；根 API 带 `domain` 参 |
 | 根内子层 | 层名表 `SUBDIR_LAYERS`；**容器即根塌陷**：授权根名==层名→子层空，快照 `record.subdir`（读侧 `effectiveSubdir`） |
 | 咽喉函数 | `rootHandle`/`hasPermission` 已分支：`root:` 走 `resolveRootTokenHandle`；`hasPermission` 只查根句柄 read 权限不弹窗 |

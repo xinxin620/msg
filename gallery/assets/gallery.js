@@ -43,7 +43,8 @@
     }
 
     var bootHost = bootParams.get("host");
-    if (bootHost === "studio" || bootHost === "canvas") {
+    // workshop＝图片工坊参考图选择层：卡片「发送」图标即取为参考图（host=studio 才会隐藏它）
+    if (bootHost === "studio" || bootHost === "canvas" || bootHost === "workshop") {
       HOST = bootHost;
     } else if (EMBED) {
       HOST = "embed";

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <meta name="description" content="漫时光图片工坊：提示词卡片一次多张出图，ComfyUI 支持多图参考，结果落自己的存储根。" />
+    <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
+    <title>图片工坊 · 漫时光</title>
+    <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
+    <link rel="stylesheet" href="assets/workshop.css?v=20261217-1" />
+    <script>
+      (() => {
+        const currentVersion = "20261217-1";
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("v") === currentVersion) return;
+        url.searchParams.set("v", currentVersion);
+        window.location.replace(url.href);
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="workshop" id="workshop">
+      <header class="ws-top">
+        <div class="top-copy">
+          <p class="top-kicker">IMAGE WORKSHOP</p>
+          <h1 class="top-title">图片工坊</h1>
+        </div>
+        <div class="root-chip" id="rootChip" title="图片工坊结果图的存储目录">
+          <svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg>
+          <span id="rootChipText">正在读取存储根…</span>
+        </div>
+        <div class="top-tools">
+          <div class="grid-size-bar" role="group" aria-label="卡片尺寸">
+            <button type="button" class="grid-size-btn" data-size="compact">紧凑</button>
+            <button type="button" class="grid-size-btn is-active" data-size="standard">标准</button>
+            <button type="button" class="grid-size-btn" data-size="large">放大</button>
+          </div>
+          <button type="button" class="top-btn" id="newBtn" title="新建任务卡">
+            <svg class="icon" aria-hidden="true"><use href="#s-icon-plus"></use></svg>
+          </button>
+          <button type="button" class="top-btn" id="refreshBtn" title="刷新后端与工作流">
+            <svg class="icon" aria-hidden="true"><use href="#s-icon-refresh"></use></svg>
+          </button>
+          <a class="top-btn" href="../index.html?v=20261212-2" title="返回首页">
+            <svg class="icon" aria-hidden="true"><use href="#s-icon-home"></use></svg>
+          </a>
+        </div>
+      </header>
+
+      <div class="topic-bar" id="topicBar" role="tablist" aria-label="主题筛选"></div>
+
+      <main class="ws-body" id="wsBody" aria-live="polite"></main>
+      <div class="ws-toast" id="wsToast" hidden></div>
+    </div>
+
+    <!-- 参考图选择层：本地多选 / 内嵌姿势库（gallery 嵌入契约原样复用，点卡即取图） -->
+    <div class="ws-modal" id="refModal" hidden>
+      <div class="modal-panel ref-panel">
+        <div class="modal-head">
+          <strong>添加参考图</strong>
+          <p class="modal-note">姿势库：点卡片右上角 ➤ 图标即取为参考图。本地：可一次多选。</p>
+          <div class="modal-actions">
+            <div class="seg" id="refSource" role="group">
+              <button type="button" class="is-active" data-src="gallery">姿势库</button>
+              <button type="button" data-src="local">本地文件</button>
+            </div>
+            <button type="button" class="ghost-btn" id="refClose">关闭</button>
+          </div>
+        </div>
+        <div class="ref-lib-tabs" id="refLibTabs">
+          <button type="button" class="is-active" data-tab="poses">姿势</button>
+          <button type="button" data-tab="costumes">服装</button>
+          <button type="button" data-tab="portraits">人像</button>
+        </div>
+        <iframe class="ref-frame" id="refFrame" title="姿势库参考图" allow="clipboard-write"></iframe>
+        <input type="file" id="refFileInput" accept="image/*" multiple hidden />
+        <div class="ref-local" id="refLocal" hidden>
+          <p>选一张或多张图片（PNG / JPG / WebP，单张 ≤ 10MB）。</p>
+          <button type="button" class="ghost-btn" id="refPickLocal">选择本地图片</button>
+          <ul id="refLocalList"></ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 结果详情：大图对比 + 下载 + 参数回显 -->
+    <div class="ws-modal" id="detailModal" hidden>
+      <div class="modal-panel detail-panel">
+        <div class="modal-head">
+          <strong id="detailTitle">出图结果</strong>
+          <div class="modal-actions">
+            <button type="button" class="ghost-btn" id="detailSaveAll" hidden>全部存盘</button>
+            <button type="button" class="ghost-btn" id="detailClose">关闭</button>
+          </div>
+        </div>
+        <div class="detail-grid" id="detailGrid"></div>
+        <p class="detail-meta" id="detailMeta"></p>
+      </div>
+    </div>
+
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="s-icon-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" /></symbol>
+      <symbol id="s-icon-home" viewBox="0 0 24 24"><path d="M3 12l9-8 9 8" /><path d="M5 12v7h14v-7" /></symbol>
+      <symbol id="s-icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="s-icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></symbol>
+      <symbol id="s-icon-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></symbol>
+      <symbol id="s-icon-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14" /></symbol>
+      <symbol id="s-icon-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8Z" /></symbol>
+      <symbol id="s-icon-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" /></symbol>
+      <symbol id="s-icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
+      <symbol id="s-icon-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m20 16-5-5L5 20" /></symbol>
+      <symbol id="s-icon-warn" viewBox="0 0 24 24"><path d="M12 9v5M12 17h.01M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></symbol>
+    </svg>
+
+    <!-- 出图链路：复用 story 页同一批纯逻辑层（位序硬约束：comfy-workflow/comfy-pool 早于 story-img；
+         yunwu-pricing 早于 story-img 的价目后缀）。usage-meter 不载——story/motion 出图页同口径。 -->
+    <script defer src="../canvas/comfy-workflow.js?v=20261207-1"></script>
+    <script defer src="../canvas/comfy-pool.js?v=20261210-2"></script>
+    <script src="../canvas/yunwu-pricing.js?v=20261211-18"></script>
+    <script src="../story/assets/story-fs.js?v=20261217-3"></script>
+    <script src="../story/assets/story-img.js?v=20261217-1"></script>
+    <script src="../tasks/assets/task-jobs.js?v=20261217-1"></script>
+    <script src="assets/workshop-data.js?v=20261217-1"></script>
+    <script src="assets/workshop.js?v=20261217-1" defer></script>
+  </body>
+</html>

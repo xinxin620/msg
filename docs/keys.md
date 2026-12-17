@@ -60,7 +60,8 @@
 | `ms_video_model` | bundle 内部 | 只读键，勿动 |
 | `manshiguang:task-jobs` | `task-jobs.js` | 任务冷数据 |
 | `manshiguang:task-jobs:beat` / `:stop` / `:retry` / `:comfy` | `task-jobs.js` | 心跳 / 停止 / 重试 / ComfyUI 会话 |
-| `manshiguang:gallery:size` / `gallery:size:<HOST>` | `gallery.js` | 嵌入尺寸（旧全站键保留兼容） |
+| `manshiguang:gallery:size` / `gallery:size:<HOST>` | `gallery.js` | 嵌入尺寸（旧全站键保留兼容；HOST 含 workshop） |
+| `manshiguang:workshop:cards` / `:size` / `:topic` | `workshop-data.js` | 图片工坊卡片索引（≤80，淘汰最老 ended）/ 档位 / 上次主题 |
 | `manshiguang:game-backview-leaderboard` / `-best` / `-self` | `game.js` | 战绩榜 / 最佳 / 本人 |
 | IDB 同 store → `backview:dir` | `game.js` | 背影外部素材目录 handle |
 
@@ -72,6 +73,6 @@ IndexedDB 库 `manshiguang-canvas-bridge` / store `directoryHandles`（`story-fs
 | `bridge:default` | 画布资产目录（bundle 原生链路） |
 | `bridge:root` | 导演台根，token 前缀 `root:`；记录 `{token,name,handle,subdir,createdAt}` |
 | `bridge:motion` | 数字人根，token 前缀 `mroot:`；记录字段同上，`subdir`＝塌陷快照 |
-| `bridge:workshop` | 图片工坊根，token 前缀 `wroot:`；记录字段同上（占位授权，暂无消费页） |
+| `bridge:workshop` | 图片工坊根，token 前缀 `wroot:`；记录字段同上；消费页 `workshop/`，结果落 `图片工坊/出图/<主题>/<卡id>/` |
 | `bridge:voices` | 音色库根，token 前缀 `vroot:`；记录字段同上（占位授权，暂无消费页） |
 | `bridge:mediaPaths` | 三源素材路径映射 |

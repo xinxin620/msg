@@ -1,0 +1,811 @@
+// 图片工坊视图层：任务卡网格 + 双后端出图编排 + workshop 根落盘 + 任务台账接线。
+// 链路复用：出图 __MS_STORY_IMG__（ComfyUI refs 已加）、落盘 __MS_STORY_FS__（wroot: 域）、
+// 台账 __MS_TASK_JOBS__（module:"workshop"）、卡片模型与命名 __MS_WORKSHOP_DATA__。
+// 硬边界：单机队列串行属预期；一次生成钉同一台（story-img 内部）；拒绝一律 throw Error(中文) 上卡。
+(() => {
+  "use strict";
+
+  const D = () => window.__MS_WORKSHOP_DATA__;
+  const FS = () => window.__MS_STORY_FS__;
+  const IMG = () => window.__MS_STORY_IMG__;
+  const JOBS = () => window.__MS_TASK_JOBS__;
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const body = $("#wsBody");
+  const toastEl = $("#wsToast");
+  const topicBar = $("#topicBar");
+
+  const RATIO_OPTIONS = ["auto", "1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"];
+  const RES_OPTIONS = ["1K", "2K", "4K"];
+  const MAX_REF_MB = 10;
+
+  const state = {
+    cards: [],
+    topic: "__all__",
+    size: "standard",
+    sub: "",            // workshop 根塌陷快照（effectiveSubdir），拼路径用
+    root: { granted: false, name: "" },
+    comfy: { ready: false, missing: [], workflows: [], loading: false },
+    api: { transits: [], profileId: "" },
+    slotProbe: new Map(), // workflowPath -> 有无参考图槽（null=未探/探败）
+  };
+  const running = new Map(); // cardId -> { ctrl, jobIds:Set }
+  let beatTimer = null;
+  let toastTimer = null;
+  let refTargetCard = null;  // 参考图弹层当前卡
+  let detailCard = null;
+  let localPickFiles = [];   // 参考图弹层「本地文件」暂存
+
+  function toast(text, bad) {
+    toastEl.textContent = text;
+    toastEl.hidden = false;
+    toastEl.classList.toggle("is-bad", !!bad);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3200);
+  }
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = String(text);
+    return node;
+  }
+  function svgIcon(id) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "icon");
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "#" + id);
+    svg.appendChild(use);
+    return svg;
+  }
+  const stop = (fn) => (event) => { event.stopPropagation(); fn(event); };
+  const findCard = (id) => state.cards.find((c) => c.id === id) || null;
+  function saveIndex() {
+    state.cards.forEach((c) => { c.updatedAt = c.updatedAt || Date.now(); });
+    D().persistCards(state.cards);
+  }
+  function touch(card) { card.updatedAt = Date.now(); saveIndex(); }
+
+  /* ===== 顶栏：存储根 + 后端就绪 ===== */
+  async function refreshRoot() {
+    const F = FS();
+    try {
+      const rec = await F.getRootRecord("workshop");
+      const granted = rec?.handle ? await F.hasRoot("workshop") : false;
+      state.root = { granted, name: rec?.name || "" };
+      state.sub = rec?.handle ? await F.effectiveSubdir("workshop") : "图片工坊";
+    } catch (_) { state.root = { granted: false, name: "" }; }
+    const chip = $("#rootChip");
+    const txt = $("#rootChipText");
+    if (state.root.granted) {
+      chip.className = "root-chip is-ok";
+      const tail = state.sub ? `\\${state.sub}\\出图\\…` : "\\出图\\…";
+      txt.textContent = `存储根「${state.root.name || "已授权"}」${tail}`;
+      chip.title = "结果图与记录落本目录；换根请到 设置→常用";
+    } else {
+      chip.className = "root-chip is-warn";
+      txt.textContent = "存储根未授权 · 结果仅页内预览/下载（去 设置→常用 授权「图片工坊」）";
+      chip.title = "在 设置 → 常用 → 图片工坊存储目录 完成一次授权";
+    }
+  }
+
+  async function refreshBackends() {
+    const I = IMG();
+    const cfg = I.comfyConfig();
+    state.comfy.ready = !!cfg.ready;
+    state.comfy.missing = cfg.missing || [];
+    if (!cfg.ready) { state.comfy.workflows = []; }
+    else {
+      state.comfy.loading = true;
+      render();
+      try { state.comfy.workflows = await I.comfyImageWorkflows(cfg.profile); }
+      catch (error) { state.comfy.workflows = []; toast(`读取工作流失败：${error?.message || error}`, true); }
+      state.comfy.loading = false;
+    }
+    try {
+      state.api.transits = I.imageTransits();
+      const active = state.api.transits.find((t) => t.active) || state.api.transits[0] || null;
+      state.api.profileId = active ? active.id : "";
+    } catch (_) { state.api.transits = []; }
+    // 卡上的失效选择回落：工作流被取消勾选→清空；中转被删→回落 active
+    for (const c of state.cards) {
+      if (c.backend === "comfy" && c.workflowPath && state.comfy.ready &&
+          !state.comfy.workflows.some((w) => w.path === c.workflowPath)) c.workflowPath = "";
+      if (!c.workflowPath && c.backend === "comfy" && state.comfy.workflows.length) c.workflowPath = state.comfy.workflows[0].path;
+      if (c.backend === "api" && c.profileId && !state.api.transits.some((t) => t.id === c.profileId)) c.profileId = "";
+      if (!c.profileId && c.backend === "api") c.profileId = state.api.profileId;
+    }
+    saveIndex();
+    render();
+  }
+
+  /* ===== 主题行 ===== */
+  function renderTopics() {
+    const topics = D().topicsOf(state.cards);
+    topicBar.replaceChildren();
+    const mk = (key, label) => {
+      const n = key === "__all__" ? state.cards.length
+        : key === "__none__" ? state.cards.filter((c) => !c.topic).length
+        : state.cards.filter((c) => c.topic === label).length;
+      const btn = el("button", "topic-pill" + (state.topic === key ? " is-active" : ""));
+      btn.type = "button";
+      btn.append(label);
+      btn.appendChild(el("span", "pill-n", String(n)));
+      btn.addEventListener("click", () => { state.topic = key; render(); });
+      return btn;
+    };
+    topicBar.appendChild(mk("__all__", "全部"));
+    topics.forEach((t) => topicBar.appendChild(mk(t, t)));
+    if (state.cards.some((c) => !c.topic)) topicBar.appendChild(mk("__none__", D().UNCLASSIFIED));
+    topicBar.hidden = topics.length === 0 && state.cards.length === 0;
+  }
+
+  /* ===== 网格渲染（整块重建＋存/回填 scrollTop，同 story 口径；单卡局部刷新走 patchCard） ===== */
+  function render() {
+    const keep = document.scrollingElement.scrollTop;
+    renderTopics();
+    const list = D().sortCards(D().filterCards(state.cards, state.topic));
+    body.replaceChildren();
+    const grid = el("div", "ws-grid grid-" + state.size);
+    if (!list.length) {
+      const empty = el("div", "ws-empty");
+      empty.appendChild(svgIcon("s-icon-image"));
+      empty.appendChild(el("strong", null, state.cards.length ? "该主题下还没有卡片" : "还没有任务卡"));
+      empty.appendChild(el("p", null, state.cards.length ? "换个主题看看，或点右上 ＋ 新建。" : "点右上 ＋ 新建第一张：写提示词、传参考图、选后端，一次最多出 4 张。"));
+      grid.appendChild(empty);
+    }
+    list.forEach((card) => grid.appendChild(makeCard(card)));
+    body.appendChild(grid);
+    document.scrollingElement.scrollTop = keep;
+  }
+  function patchCard(card) {
+    const node = body.querySelector(`[data-card="${CSS.escape(card.id)}"]`);
+    if (!node) { render(); return; }
+    const keep = document.scrollingElement.scrollTop;
+    node.replaceWith(makeCard(card));
+    document.scrollingElement.scrollTop = keep;
+  }
+
+  /* ===== 单卡 DOM ===== */
+  const STATUS_TEXT = () => D().STATUS_TEXT;
+  function makeCard(card) {
+    const root = el("div", `ws-card is-${card.status}` + (card.backend === "comfy" && (card.status === "running" || card.status === "queued") ? " is-running" : ""));
+    root.dataset.card = card.id;
+
+    // 头：状态点 + 标题 + 徽标 + 删除
+    const top = el("div", "pc-top");
+    top.appendChild(el("span", "status-dot"));
+    const title = el("input", "pc-title");
+    title.type = "text";
+    title.value = card.title || "";
+    title.placeholder = "卡片标题（留空自动取提示词首行）";
+    title.addEventListener("change", () => { card.title = title.value.trim(); touch(card); });
+    top.appendChild(title);
+    const done = D().countDone(card);
+    const total = D().countTotal(card);
+    const badge = el("span", "pc-badge" + (card.status === "failed" || card.status === "stopped" ? " is-warn" : (card.status === "running" || card.status === "queued" ? " is-live" : "")),
+      STATUS_TEXT()[card.status] + (total ? ` ${done}/${total}` : ""));
+    top.appendChild(badge);
+    const del = el("button", "pc-del");
+    del.type = "button";
+    del.title = "删除卡片";
+    del.appendChild(svgIcon("s-icon-trash"));
+    del.addEventListener("click", stop(() => removeCard(card)));
+    top.appendChild(del);
+    root.appendChild(top);
+
+    // 提示词
+    const prompt = el("textarea", "pc-prompt");
+    prompt.value = card.prompt || "";
+    prompt.placeholder = "提示词：想画什么写什么（多行可）…";
+    prompt.addEventListener("change", () => { card.prompt = prompt.value; touch(card); });
+    root.appendChild(prompt);
+
+    // 参考图
+    const refs = el("div", "pc-refs");
+    (card.refs || []).forEach((ref, i) => {
+      const thumb = el("div", "ref-thumb" + (ref.blob ? "" : " is-missing"));
+      if (ref.blob && !ref.url) ref.url = URL.createObjectURL(ref.blob);
+      if (ref.url) { const im = el("img"); im.src = ref.url; im.alt = ref.name || ""; thumb.appendChild(im); }
+      else thumb.appendChild(el("span", null, "重传"));
+      thumb.title = ref.name || "参考图";
+      const x = el("button", "ref-x");
+      x.type = "button";
+      x.appendChild(svgIcon("s-icon-close"));
+      x.addEventListener("click", stop(() => { card.refs.splice(i, 1); touch(card); patchCard(card); }));
+      thumb.appendChild(x);
+      refs.appendChild(thumb);
+    });
+    const addBtn = el("button", "ref-add");
+    addBtn.type = "button";
+    addBtn.title = card.backend === "api" ? "图片 API 后端不支持参考图，切 ComfyUI 可用" : "添加参考图（本地 / 姿势库）";
+    addBtn.appendChild(svgIcon("s-icon-plus"));
+    addBtn.disabled = (card.refs || []).length >= D().MAX_REFS;
+    addBtn.addEventListener("click", stop(() => openRefModal(card)));
+    refs.appendChild(addBtn);
+    if (card.backend === "api" && (card.refs || []).length) refs.appendChild(el("span", "refs-off", "API 后端用不了参考图"));
+    root.appendChild(refs);
+
+    // 选项行
+    const opts = el("div", "pc-opts");
+    const topic = el("input", "pc-topic-input");
+    topic.type = "text"; topic.value = card.topic || ""; topic.placeholder = "主题（可空）";
+    topic.setAttribute("list", "ws-topic-datalist");
+    topic.style.cssText = "font:inherit;font-size:12.5px;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:5px 8px;width:110px";
+    topic.addEventListener("change", () => { card.topic = D().safeTopic(topic.value); touch(card); renderTopics(); });
+    opts.appendChild(topic);
+
+    const backendSel = el("select");
+    [["comfy", "ComfyUI"], ["api", "图片 API"]].forEach(([v, t]) => {
+      const op = el("option", null, t); op.value = v; if (card.backend === v) op.selected = true; backendSel.appendChild(op);
+    });
+    backendSel.addEventListener("change", () => {
+      card.backend = backendSel.value;
+      if (card.backend === "comfy" && !card.workflowPath && state.comfy.workflows.length) card.workflowPath = state.comfy.workflows[0].path;
+      if (card.backend === "api" && !card.profileId) card.profileId = state.api.profileId;
+      touch(card); patchCard(card);
+    });
+    opts.appendChild(backendSel);
+
+    if (card.backend === "comfy") {
+      const wfSel = el("select");
+      const ph = el("option", null, state.comfy.loading ? "工作流读取中…" : (state.comfy.ready ? (state.comfy.workflows.length ? "选择工作流…" : "没有已勾选的出图工作流") : "ComfyUI 未就绪"));
+      ph.value = ""; wfSel.appendChild(ph);
+      state.comfy.workflows.forEach((w) => {
+        const op = el("option", null, w.name); op.value = w.path;
+        if (card.workflowPath === w.path) op.selected = true;
+        wfSel.appendChild(op);
+      });
+      wfSel.disabled = !state.comfy.ready;
+      wfSel.addEventListener("change", () => { card.workflowPath = wfSel.value; card.edits = {}; touch(card); patchCard(card); });
+      opts.appendChild(wfSel);
+      if (!state.comfy.ready) opts.appendChild(el("span", "opt-label", state.comfy.missing[0] || "ComfyUI 未就绪"));
+    } else {
+      const tSel = el("select");
+      const tph = el("option", null, state.api.transits.length ? "选择中转…" : "未配置图片 API"); tph.value = ""; tSel.appendChild(tph);
+      state.api.transits.forEach((t) => {
+        const op = el("option", null, t.name || t.host); op.value = t.id;
+        if ((card.profileId || state.api.profileId) === t.id) op.selected = true;
+        tSel.appendChild(op);
+      });
+      tSel.addEventListener("change", () => { card.profileId = tSel.value; card.model = ""; touch(card); patchCard(card); });
+      opts.appendChild(tSel);
+      const transit = state.api.transits.find((t) => t.id === (card.profileId || state.api.profileId)) || null;
+      const mSel = el("select");
+      const mph = el("option", null, "默认模型"); mph.value = ""; mSel.appendChild(mph);
+      ((transit && transit.models) || []).forEach((m) => {
+        const op = el("option", null, m); op.value = m; if (card.model === m) op.selected = true; mSel.appendChild(op);
+      });
+      mSel.addEventListener("change", () => { card.model = mSel.value; touch(card); });
+      opts.appendChild(mSel);
+      const rSel = el("select");
+      RATIO_OPTIONS.forEach((r) => { const op = el("option", null, r); op.value = r; if ((card.ratio || "auto") === r) op.selected = true; rSel.appendChild(op); });
+      rSel.addEventListener("change", () => { card.ratio = rSel.value; touch(card); });
+      opts.appendChild(rSel);
+      const sSel = el("select");
+      RES_OPTIONS.forEach((r) => { const op = el("option", null, r); op.value = r; if ((card.imageSize || "1K") === r) op.selected = true; sSel.appendChild(op); });
+      sSel.addEventListener("change", () => { card.imageSize = sSel.value; touch(card); });
+      opts.appendChild(sSel);
+    }
+
+    const cnt = el("div", "count-seg");
+    [1, 2, 3, 4].forEach((n) => {
+      const b = el("button", (card.count || 1) === n ? "is-active" : "", String(n));
+      b.type = "button"; b.title = `一次出 ${n} 张`;
+      b.addEventListener("click", stop(() => { if (card.status === "running" || card.status === "queued") return; card.count = n; touch(card); patchCard(card); }));
+      cnt.appendChild(b);
+    });
+    opts.appendChild(cnt);
+    root.appendChild(opts);
+
+    // ComfyUI 参数抽屉（含分组开关）
+    if (card.backend === "comfy" && card.workflowPath) root.appendChild(makeParamsArea(card));
+
+    // 动作行
+    const acts = el("div", "pc-actions");
+    const isLive = card.status === "running" || card.status === "queued";
+    const gen = el("button", "btn-gen");
+    gen.type = "button";
+    gen.textContent = card.status === "draft" ? "生成" : "重试未成张";
+    if (isLive) { gen.disabled = true; gen.textContent = "生成中…"; }
+    else if (card.backend === "comfy" && !state.comfy.ready) { gen.disabled = true; gen.title = (state.comfy.missing[0] || "ComfyUI 未就绪"); }
+    else if (card.backend === "comfy" && !card.workflowPath) { gen.disabled = true; gen.title = "先选一个出图工作流"; }
+    else if (card.backend === "api" && !state.api.transits.length) { gen.disabled = true; gen.title = "先到 设置→API设置 添加图片中转"; }
+    gen.addEventListener("click", stop(() => runCard(card)));
+    acts.appendChild(gen);
+    if (isLive) {
+      const stopBtn = el("button", "btn-ghost", "停止");
+      stopBtn.type = "button";
+      stopBtn.addEventListener("click", stop(() => requestStopCard(card)));
+      acts.appendChild(stopBtn);
+      const stage = el("span", "pc-stage", card.stageNote || "排队中…");
+      acts.appendChild(stage);
+    }
+    root.appendChild(acts);
+    if (card.error && !isLive) root.appendChild(el("p", "pc-err", card.error));
+
+    // 结果缩略
+    if (total) {
+      const res = el("div", "pc-results");
+      card.images.forEach((im, i) => {
+        const cell = el("div", "res-thumb " + (im.status === "done" ? "" : im.status === "failed" ? "is-failed" : "is-pending"));
+        cell.title = [im.file, im.error].filter(Boolean).join(" — ") || STATUS_TEXT()[card.status];
+        if (im.status === "done") {
+          if (!im.url) loadDiskUrl(card, i).then((url) => { if (url) { const x = el("img"); x.src = url; cell.replaceChildren(x); } });
+          else { const x = el("img"); x.src = im.url; cell.appendChild(x); }
+        } else if (im.status === "failed") cell.appendChild(svgIcon("s-icon-warn"));
+        else cell.appendChild(el("span", null, "…"));
+        cell.addEventListener("click", () => openDetail(card));
+        res.appendChild(cell);
+      });
+      root.appendChild(res);
+    }
+    return root;
+  }
+
+  /* ===== ComfyUI 工作流参数抽屉 ===== */
+  function makeParamsArea(card) {
+    const area = el("div", "pc-params");
+    area.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center";
+    const toggle = el("button", "btn-ghost");
+    toggle.type = "button"; toggle.textContent = "参数";
+    toggle.style.cssText = "padding:5px 12px;font-size:12.5px";
+    const fields = el("div");
+    fields.style.cssText = "display:none;gap:8px;flex-wrap:wrap;width:100%";
+    toggle.addEventListener("click", stop(() => {
+      if (fields.childElementCount) { fields.style.display = fields.style.display === "none" ? "flex" : "none"; return; }
+      toggle.disabled = true; toggle.textContent = "参数读取中…";
+      loadParamsInto(card, fields).finally(() => { toggle.disabled = false; toggle.textContent = "参数"; fields.style.display = "flex"; });
+    }));
+    area.appendChild(toggle);
+    area.appendChild(fields);
+    return area;
+  }
+  async function loadParamsInto(card, host) {
+    const I = IMG();
+    try {
+      const [{ groups, seed }, fieldsList] = await Promise.all([
+        I.comfyWorkflowGroups(card.workflowPath).catch(() => ({ groups: [], seed: [] })),
+        I.comfyWorkflowFields(card.workflowPath, card.offGroups || []),
+      ]);
+      groups.forEach((g) => {
+        const lab = el("label", "adopt-item");
+        lab.style.cssText = "display:inline-flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = !((card.offGroups && card.offGroups.length ? card.offGroups : seed || []).includes(g));
+        cb.addEventListener("change", () => {
+          const base = (card.offGroups && card.offGroups.length ? card.offGroups : (seed || []));
+          card.offGroups = cb.checked ? base.filter((x) => x !== g) : Array.from(new Set(base.concat([g])));
+          touch(card);
+          host.replaceChildren();
+          void loadParamsInto(card, host);
+        });
+        lab.append(cb, g);
+        host.appendChild(lab);
+      });
+      fieldsList.slice(0, 12).forEach((f) => {
+        const wrap = el("label");
+        wrap.style.cssText = "display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)";
+        wrap.appendChild(el("span", null, f.label));
+        let input;
+        const cur = (card.edits[f.nodeId] && card.edits[f.nodeId][f.key] !== undefined) ? card.edits[f.nodeId][f.key] : f.value;
+        const commit = (val) => {
+          card.edits[f.nodeId] = Object.assign({}, card.edits[f.nodeId], { [f.key]: val });
+          touch(card);
+        };
+        if (f.kind === "combo") {
+          input = el("select");
+          (f.options || []).forEach((opv) => { const op = el("option", null, opv); op.value = opv; if (String(cur) === String(opv)) op.selected = true; input.appendChild(op); });
+          input.addEventListener("change", () => commit(input.value));
+        } else if (f.kind === "bool") {
+          input = document.createElement("input"); input.type = "checkbox"; input.checked = !!cur;
+          input.addEventListener("change", () => commit(input.checked));
+        } else {
+          input = el("input"); input.type = "text"; input.value = cur == null ? "" : String(cur); input.style.cssText = "width:72px;font:inherit;font-size:12px;border:1px solid var(--border);border-radius:7px;padding:3px 6px";
+          input.addEventListener("change", () => commit(f.type === "number" ? Number(input.value) : input.value));
+        }
+        wrap.appendChild(input);
+        host.appendChild(wrap);
+      });
+      if (!groups.length && !fieldsList.length) host.appendChild(el("span", "opt-label", "该工作流没有可覆写的参数"));
+    } catch (error) {
+      host.appendChild(el("span", "pc-err", `参数读取失败：${error?.message || error}`));
+    }
+  }
+
+  /* ===== 参考图弹层：姿势库（内嵌 gallery 嵌入契约）/ 本地文件 ===== */
+  const refModal = $("#refModal");
+  const refFrame = $("#refFrame");
+  const refLocal = $("#refLocal");
+  function openRefModal(card) {
+    refTargetCard = card;
+    localPickFiles = [];
+    renderLocalList();
+    setRefSource("gallery");
+    setRefTab("poses");
+    refModal.hidden = false;
+  }
+  function setRefSource(src) {
+    $("#refSource").querySelectorAll("button").forEach((b) => b.classList.toggle("is-active", b.dataset.src === src));
+    refFrame.hidden = src !== "gallery";
+    $("#refLibTabs").hidden = src !== "gallery";
+    refLocal.hidden = src !== "local";
+  }
+  function setRefTab(tab) {
+    $("#refLibTabs").querySelectorAll("button").forEach((b) => b.classList.toggle("is-active", b.dataset.tab === tab));
+    refFrame.src = `../gallery/index.html?embed=1&host=workshop&tab=${encodeURIComponent(tab)}`;
+  }
+  $("#refSource").addEventListener("click", (e) => { const b = e.target.closest("[data-src]"); if (b) setRefSource(b.dataset.src); });
+  $("#refLibTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) setRefTab(b.dataset.tab); });
+  $("#refClose").addEventListener("click", () => { refModal.hidden = true; refTargetCard = null; });
+  $("#refPickLocal").addEventListener("click", () => $("#refFileInput").click());
+  $("#refFileInput").addEventListener("change", async () => {
+    const files = Array.from($("#refFileInput").files || []);
+    $("#refFileInput").value = "";
+    for (const f of files) {
+      if (!refTargetCard) return;
+      if (!/^image\//.test(f.type)) { toast(`「${f.name}」不是图片`, true); continue; }
+      if (f.size > MAX_REF_MB * 1024 * 1024) { toast(`「${f.name}」超过 ${MAX_REF_MB}MB`, true); continue; }
+      if (!addRefToCard(refTargetCard, f, f.name)) continue;
+      localPickFiles.push(f.name);
+    }
+    renderLocalList();
+  });
+  function renderLocalList() {
+    const ul = $("#refLocalList");
+    ul.replaceChildren();
+    localPickFiles.forEach((n) => ul.appendChild(el("li", null, n)));
+  }
+  function addRefToCard(card, blob, name) {
+    card.refs = card.refs || [];
+    if (card.refs.length >= D().MAX_REFS) { toast(`参考图最多 ${D().MAX_REFS} 张`, true); return false; }
+    card.refs.push({ name, blob, url: URL.createObjectURL(blob) });
+    touch(card); patchCard(card);
+    return true;
+  }
+  // gallery iframe（本帧的子帧）点卡 → asset-select；图 URL 同源可直读（local-assets 静态）
+  window.addEventListener("message", async (event) => {
+    if (event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || data.source !== "manshiguang-asset-embed" || data.type !== "asset-select") return;
+    const card = refTargetCard;
+    if (!card || refModal.hidden) return;
+    const asset = data.asset || {};
+    const url = asset.originalUrl || asset.imageUrl || asset.thumbUrl;
+    if (!url) { toast("这张素材没有可读取的图片地址", true); return; }
+    try {
+      const resp = await fetch(url, { mode: "same-origin" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      if (blob.size > MAX_REF_MB * 1024 * 1024) throw new Error("原图超过 10MB");
+      const name = `${(asset.name || asset.id || "pose").replace(/[^\w一-龥.-]+/g, "_")}.png`;
+      addRefToCard(card, new Blob([blob], { type: blob.type || "image/png" }), name);
+      toast(`已加入参考图：${asset.name || name}`);
+    } catch (error) {
+      toast(`读取素材失败：${error?.message || error}`, true);
+    }
+  });
+
+  /* ===== 生成编排 ===== */
+  async function runCard(card) {
+    const I = IMG();
+    if (running.has(card.id)) return;
+    const promptText = String(card.prompt || "").trim();
+    if (!promptText) { toast("先写提示词", true); return; }
+    if (card.backend === "comfy") {
+      if (!state.comfy.ready) { toast(state.comfy.missing[0] || "ComfyUI 未就绪", true); return; }
+      if (!card.workflowPath) { toast("先选择一个出图工作流", true); return; }
+    } else if (!state.api.transits.length) { toast("还没有可用的图片 API 中转", true); return; }
+    const refsReady = (card.refs || []).filter((r) => r.blob);
+    if (card.backend === "comfy" && (card.refs || []).length && !refsReady.length) {
+      toast("参考图只剩名字（页面重开过），请重传或先删掉失效槽", true); return;
+    }
+    const count = Math.min(4, Math.max(1, Number(card.count) || 1));
+    card.images = Array.from({ length: count }, (_, i) => {
+      const old = card.images && card.images[i];
+      return old && old.status === "done" ? old : { status: "pending", file: "" };
+    });
+    card.error = "";
+    card.status = "queued";
+    card.jobIds = [];
+    touch(card); patchCard(card);
+    const ctrl = new AbortController();
+    running.set(card.id, { ctrl, jobIds: new Set() });
+    startBeat();
+    try {
+      for (let i = 0; i < count; i += 1) {
+        if (ctrl.signal.aborted) break;
+        if (card.images[i].status === "done") continue;
+        const segNo = String(i + 1);
+        const jobId = await beginJob(card, segNo);
+        running.get(card.id).jobIds.add(jobId);
+        card.jobIds.push(jobId);
+        card.stageNote = `第 ${i + 1}/${count} 张`;
+        patchCard(card);
+        try {
+          const blob = card.backend === "comfy"
+            ? await genOneComfy(I, card, jobId, ctrl.signal)
+            : await genOneApi(I, card, jobId, ctrl.signal);
+          const mime = blob.type || "image/png";
+          const ext = D().extFromMime(mime);
+          const taken = card.images.map((x) => x.file).filter(Boolean);
+          const name = D().nextImageName(taken, `img-${i + 1}`, ext);
+          card.images[i] = { status: "done", file: name, blob, url: URL.createObjectURL(blob), mime };
+          if (state.root.granted) { try { await writeResult(card, name, blob, mime); } catch (error) { card.images[i].saved = false; card.error = `落盘失败：${error?.message || error}`; } }
+          else card.images[i].saved = false;
+          const J = JOBS();
+          J.finish(jobId, { file: name, backend: card.backend === "comfy" ? "ComfyUI" : "图片API", wf: card.workflowPath || card.model || "" });
+          patchCard(card); // 徽标 done 数随每张实时走
+        } catch (error) {
+          const J = JOBS();
+          if (error && error.name === "AbortError") { card.images[i] = { status: "stopped", file: "" }; J.stopped(jobId, "已停止"); card.status = "stopped"; break; }
+          card.images[i] = { status: "failed", file: "", error: error?.message || String(error) };
+          J.fail(jobId, error);
+          card.error = error?.message || String(error);
+          card.status = "failed";
+          break;
+        }
+      }
+      if (card.status !== "failed" && card.status !== "stopped") {
+        const anyDone = card.images.some((im) => im.status === "done");
+        card.status = anyDone ? "done" : "failed";
+        if (!card.error) card.error = "";
+      }
+      if (card.images.some((im) => im.status === "done")) await writeRecord(card).catch(() => {});
+    } finally {
+      running.delete(card.id);
+      card.stageNote = "";
+      touch(card); patchCard(card);
+      if (!running.size) stopBeat();
+    }
+  }
+
+  async function genOneComfy(I, card, jobId, signal) {
+    const J = JOBS();
+    if (card.refs && card.refs.some((r) => r.blob)) J.stage(jobId, "upload", `参考图 ×${card.refs.filter((r) => r.blob).length}`);
+    J.stage(jobId, "submit");
+    const res = await I.generateImageComfy({
+      prompt: card.prompt,
+      workflowPath: card.workflowPath,
+      paramEdits: card.edits && Object.keys(card.edits).length ? card.edits : null,
+      offGroups: card.offGroups || [],
+      refs: (card.refs || []).filter((r) => r.blob).map((r) => ({ blob: r.blob, name: r.name })),
+      backend: "auto",
+      signal,
+    });
+    J.stage(jobId, "fetch");
+    return res.blob;
+  }
+  async function genOneApi(I, card, jobId, signal) {
+    const J = JOBS();
+    J.stage(jobId, "run", card.model || "默认模型");
+    const res = await I.generateImage({
+      prompt: card.prompt,
+      aspectRatio: card.ratio || "auto",
+      imageSize: card.imageSize || "1K",
+      model: card.model || "",
+      profileId: card.profileId || state.api.profileId,
+      signal,
+    });
+    return I.resultToBlob(res, signal);
+  }
+
+  async function beginJob(card, segNo) {
+    const J = JOBS();
+    const title = card.title || D().autoTitle(card.prompt);
+    const open = J.findOpen("workshop", card.id, segNo);
+    if (open && (open.status === "queued" || open.status === "running")) { J.reopen(open.id); return open.id; }
+    return J.start({
+      module: "workshop", work: card.id, segNo,
+      label: `${title} #${segNo}`, status: "queued",
+      meta: { backend: card.backend === "comfy" ? "ComfyUI" : "图片API", wf: card.workflowPath || "", file: "" },
+    });
+  }
+  function requestStopCard(card) {
+    const entry = running.get(card.id);
+    if (!entry) return;
+    entry.jobIds.forEach((id) => JOBS().requestStop(id));
+    entry.ctrl.abort();
+  }
+  function startBeat() {
+    if (beatTimer) return;
+    beatTimer = setInterval(() => {
+      running.forEach((entry) => entry.jobIds.forEach((id) => JOBS().beat(id)));
+    }, 2000);
+  }
+  function stopBeat() { if (beatTimer) { clearInterval(beatTimer); beatTimer = null; } }
+
+  /* ===== 落盘 ===== */
+  function diskRel(card, name) { const dir = D().cardDirRel(state.sub, card); return dir + "/" + name; }
+  async function writeResult(card, name, blob, mime) {
+    const F = FS();
+    await F.writeBinary(F.rootRelToken("", "workshop"), diskRel(card, name), blob, mime);
+    card.images.forEach((im) => { if (im.file === name) im.saved = true; });
+  }
+  async function writeRecord(card) {
+    if (!state.root.granted) return;
+    const F = FS();
+    const lines = [
+      `# ${card.title || D().autoTitle(card.prompt)}`,
+      `- 主题：${card.topic || D().UNCLASSIFIED}`,
+      `- 时间：${new Date(card.updatedAt).toLocaleString("zh-CN")}`,
+      `- 后端：${card.backend === "comfy" ? "ComfyUI（" + (card.workflowPath || "") + "）" : "图片 API（" + (card.model || "默认模型") + "）"}`,
+      `- 张数：${D().countDone(card)}/${(card.images || []).length}`,
+      `- 参考图：${(card.refs || []).map((r) => r.name).join("、") || "无"}`,
+      "", "## 提示词", "", String(card.prompt || "").trim(), "",
+      "## 参数", "", "```json", JSON.stringify({ edits: card.edits, offGroups: card.offGroups, ratio: card.ratio, imageSize: card.imageSize, count: card.count }, null, 2), "```", "",
+      "## 文件", "",
+      ...(card.images || []).map((im) => `- ${im.file || "（未落盘）"} · ${im.status}${im.error ? " · " + im.error : ""}`),
+    ];
+    await F.writeText(F.rootRelToken("", "workshop"), diskRel(card, "记录.md"), lines.join("\n"));
+  }
+  async function loadDiskUrl(card, i) {
+    const im = card.images[i];
+    if (!im || im.url || !im.file || !state.root.granted) return im?.url || "";
+    try {
+      const F = FS();
+      const file = await F.readBlob(F.rootRelToken("", "workshop"), diskRel(card, im.file));
+      im.url = URL.createObjectURL(file);
+      return im.url;
+    } catch (_) { return ""; }
+  }
+  async function downloadImage(im) {
+    let blob = im.blob;
+    if (!blob && im.url) { try { blob = await (await fetch(im.url)).blob(); } catch (_) {} }
+    if (!blob && im.file && state.root.granted) {
+      try { blob = await FS().readBlob(FS().rootRelToken("", "workshop"), diskRel(detailCard, im.file)); } catch (_) {}
+    }
+    if (!blob) { toast("这张图不在本机（未落盘且页面已重开），请重新生成", true); return; }
+    const a = el("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = im.file || "image.png";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  /* ===== 详情弹层 ===== */
+  const detailModal = $("#detailModal");
+  async function openDetail(card) {
+    detailCard = card;
+    $("#detailTitle").textContent = (card.title || D().autoTitle(card.prompt)) + " · 结果";
+    const grid = $("#detailGrid");
+    grid.replaceChildren();
+    const meta = $("#detailMeta");
+    meta.textContent = `${card.backend === "comfy" ? "ComfyUI · " + (card.workflowPath || "") : "图片 API · " + (card.model || "默认模型")}｜比例 ${card.ratio || "-"}｜参考 ${(card.refs || []).map((r) => r.name).join("、") || "无"}`;
+    for (const im of card.images) {
+      const cell = el("div", "detail-cell");
+      const url = im.url || await loadDiskUrl(card, card.images.indexOf(im));
+      if (url) { const x = el("img"); x.src = url; x.alt = im.file || ""; cell.appendChild(x); }
+      else cell.appendChild(el("div", "res-thumb is-pending", im.status === "failed" ? "失败" : "无图"));
+      const foot = el("div", "cell-foot");
+      foot.appendChild(el("span", "grow", im.file || im.error || im.status));
+      if (im.status === "done") {
+        const dl = el("button", "ghost-btn", "下载");
+        dl.type = "button"; dl.addEventListener("click", () => downloadImage(im));
+        foot.appendChild(dl);
+        if (!im.saved && state.root.granted && im.blob) {
+          const sv = el("button", "ghost-btn", "存盘");
+          sv.type = "button";
+          sv.addEventListener("click", async () => {
+            try { await writeResult(card, im.file, im.blob, im.mime); touch(card); patchCard(card); sv.textContent = "已存"; sv.disabled = true; }
+            catch (error) { toast(`落盘失败：${error?.message || error}`, true); }
+          });
+          foot.appendChild(sv);
+        }
+      }
+      cell.appendChild(foot);
+      grid.appendChild(cell);
+    }
+    const pendingSaved = card.images.some((im) => im.status === "done" && !im.saved);
+    $("#detailSaveAll").hidden = !(pendingSaved && state.root.granted);
+    detailModal.hidden = false;
+  }
+  $("#detailClose").addEventListener("click", () => { detailModal.hidden = true; detailCard = null; });
+  $("#detailSaveAll").addEventListener("click", async () => {
+    const card = detailCard;
+    if (!card) return;
+    for (const im of card.images) {
+      if (im.status === "done" && !im.saved) {
+        let blob = im.blob;
+        if (!blob && im.url) blob = await (await fetch(im.url)).blob();
+        if (blob) { try { await writeResult(card, im.file, blob, im.mime); } catch (error) { toast(`「${im.file}」落盘失败：${error?.message || error}`, true); } }
+      }
+    }
+    touch(card); patchCard(card); openDetail(card);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!detailModal.hidden) { detailModal.hidden = true; detailCard = null; }
+    else if (!refModal.hidden) { refModal.hidden = true; refTargetCard = null; }
+  });
+  [refModal, detailModal].forEach((m) => m.addEventListener("click", (e) => { if (e.target === m) { m.hidden = true; refTargetCard = null; detailCard = null; } }));
+
+  /* ===== 卡片增删 ===== */
+  function removeCard(card) {
+    const entry = running.get(card.id);
+    if (entry) { entry.jobIds.forEach((id) => JOBS().stopped(id, "删卡终止")); entry.ctrl.abort(); running.delete(card.id); if (!running.size) stopBeat(); }
+    if (!window.confirm(`删除卡片「${card.title || D().autoTitle(card.prompt) || "未命名"}」？\n已落盘的文件保留在存储根，只删本页记录。`)) return;
+    state.cards = state.cards.filter((c) => c.id !== card.id);
+    saveIndex(); render();
+  }
+  function newCard() {
+    const card = D().normalize(D().newCard());
+    card.topic = (() => { try { return localStorage.getItem(D().TOPIC_KEY) || ""; } catch (_) { return ""; } })();
+    if (card.backend === "comfy" && state.comfy.workflows.length) card.workflowPath = state.comfy.workflows[0].path;
+    if (card.backend === "api") card.profileId = state.api.profileId;
+    state.cards.unshift(card);
+    saveIndex(); render();
+    const node = body.querySelector(`[data-card="${CSS.escape(card.id)}"] .pc-prompt`);
+    if (node) node.focus();
+  }
+  $("#newBtn").addEventListener("click", () => newCard());
+  $("#refreshBtn").addEventListener("click", () => { refreshRoot().then(refreshBackends); });
+
+  /* ===== 尺寸档 + 主题记忆 ===== */
+  function setupSize() {
+    let saved = "standard";
+    try { saved = localStorage.getItem(D().SIZE_KEY) || "standard"; } catch (_) {}
+    state.size = ["compact", "standard", "large"].includes(saved) ? saved : "standard";
+    document.querySelectorAll(".grid-size-btn").forEach((b) => b.classList.toggle("is-active", b.dataset.size === state.size));
+    document.querySelectorAll(".grid-size-btn").forEach((b) => b.addEventListener("click", () => {
+      state.size = b.dataset.size;
+      try { localStorage.setItem(D().SIZE_KEY, state.size); } catch (_) {}
+      document.querySelectorAll(".grid-size-btn").forEach((x) => x.classList.toggle("is-active", x === b));
+      render();
+    }));
+  }
+  // 主题输入记忆：change 时落到 TOPIC_KEY（新卡预填）
+  document.addEventListener("change", (e) => {
+    if (e.target instanceof HTMLInputElement && e.target.classList.contains("pc-topic-input")) {
+      try { localStorage.setItem(D().TOPIC_KEY, e.target.value.trim()); } catch (_) {}
+    }
+  }, true);
+
+  /* ===== 配置热更（storage 事件，同画布双 iframe 契约） ===== */
+  let configDebounce = null;
+  window.addEventListener("storage", (event) => {
+    if (!event.key) return;
+    if (event.key.startsWith("manshiguang:task-jobs") || event.key === "manshiguang:canvas-comfyui" || event.key === "manshiguang:canvas-api-profiles") {
+      clearTimeout(configDebounce);
+      configDebounce = setTimeout(() => { refreshRoot().then(refreshBackends); }, 200);
+    }
+  });
+
+  /* ===== 队列页重试：逐卡按 work=card.id 消费（takeRetries 的 work 过滤即按卡收，绝不吞其它模块的意图） ===== */
+  function drainRetries() {
+    const J = JOBS();
+    if (!J) return;
+    state.cards.forEach((card) => {
+      let hits = [];
+      try { hits = J.takeRetries(card.id); } catch (_) { return; }
+      if (hits.length && !running.has(card.id)) window.setTimeout(() => runCard(card), 300);
+    });
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) drainRetries(); });
+
+  /* ===== boot ===== */
+  const datalist = el("datalist"); datalist.id = "ws-topic-datalist"; document.body.appendChild(datalist);
+  function syncTopicDatalist() {
+    datalist.replaceChildren();
+    D().topicsOf(state.cards).forEach((t) => { const op = el("option"); op.value = t; datalist.appendChild(op); });
+  }
+  (async function boot() {
+    setupSize();
+    state.cards = D().loadCards().map((c) => {
+      // 重开页：上轮 running/queued 的卡回落成 stopped（owner 已死，台账读侧同口径判「已中断」）
+      if (c.status === "running" || c.status === "queued") { c.status = "stopped"; c.error = c.error || "页面重载，任务已中断"; }
+      (c.images || []).forEach((im) => { if (im.status === "pending") im.status = "stopped"; });
+      return c;
+    });
+    saveIndex();
+    syncTopicDatalist();
+    render();
+    await refreshRoot();
+    await refreshBackends();
+    syncTopicDatalist();
+    render();
+    drainRetries();
+  })().catch((error) => toast(`工坊初始化失败：${error?.message || error}`, true));
+})();

@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261217-1";
+  const VERSION = "20261217-2";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -36,25 +36,12 @@
     {
       id: "workshop",
       label: "图片工坊",
-      tagline: "自己的出图记录、版本与提示词",
+      tagline: "提示词卡片，一次多张出图",
       kicker: "IMAGE WORKSHOP",
       icon: "icon-image",
-      type: "soon",
-      state: "筹备中",
-      purpose:
-        "沉淀“你自己出的图”：每次生图留一条记录，带提示词、参考图、模型与参数，同一主题的版本并排放，挑定稿、回炉、复用提示词都在这一页。",
-      inputs: [
-        "姿势库里的姿势、服装、人像参考",
-        "剧情导演台的人物与场景设定",
-        "画布已有的出图配置与历史参数",
-      ],
-      outputs: [
-        "出图记录（含提示词与参数，可一键复用）",
-        "同一主题的多版本对比与定稿标记",
-        "可回填画布或导演台的成品图",
-      ],
-      relation:
-        "与姿势库分工：姿势库是“外部素材参考”，这里是“你自己产出的图”。参考单向流入出图记录，不重复存素材。",
+      type: "frame",
+      url: "../workshop/index.html?v=" + VERSION + "&host=studio",
+      state: "在线",
     },
     {
       id: "voices",
@@ -210,9 +197,9 @@
 
   function renderBar(workspace) {
     // 画布/设置/剧情导演台自带整页标题栏，外壳这一行是重复信息：整行收起，
-    // 舞台区用 flex:1 自动占满，其它 tab（姿势库/占位区）保持原样。
+    // 舞台区用 flex:1 自动占满，其它 tab（姿势库/音色库占位区）保持原样。
     // story/数字人 顶栏自带「返回 + 首页」，重载走 Ctrl+R，与 settings 同口径。
-    if (studioBar) studioBar.hidden = ["canvas", "settings", "story", "tasks", "human"].includes(workspace.id);
+    if (studioBar) studioBar.hidden = ["canvas", "settings", "story", "tasks", "human", "workshop"].includes(workspace.id);
     barKicker.textContent = workspace.kicker;
     barTitle.textContent = workspace.label;
     barDesc.textContent = workspace.tagline;

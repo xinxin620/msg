@@ -354,6 +354,7 @@
     { key: "story", label: "剧情导演台" },
     { key: "canvas", label: "画布" },
     { key: "gallery", label: "姿势库" },
+    { key: "workshop", label: "图片工坊" },
   ];
 
   function statusBadge(j) {

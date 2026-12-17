@@ -910,6 +910,16 @@
     return uploaded.length > 0;
   }
 
+  // 工作流有没有图片参考入口——与 applyRefImages 三条命中路径同判据（LoadImage 族/DT 素材包/bundle 类）。
+  // 上层「先探再传」用：applyRefImages 无槽时仍返 uploaded.length>0（探不出落空），传前必须用本函数把关。
+  function hasImageInput(promptObj) {
+    const nodes = Object.values(promptObj || {});
+    if (nodes.some((n) => WF_MEDIA_LOADERS[n?.class_type]?.kind === "image")) return true;
+    const dt = nodes.find((n) => String(n?.class_type || "") === WF_DT_BUNDLE_CLASS);
+    if (dt?.inputs && !Array.isArray(dt.inputs.media_state)) return true;
+    return nodes.some((n) => WF_MEDIA_BUNDLE_RE.test(String(n?.class_type || "")));
+  }
+
   // 工作流有没有音频入口——与 applyRefAudios 的两条命中路径逐字同判据，抽出来给上层「先探再传」用：
   // 没有槽就不该白传几 MB 音频（上传成功却无处可写＝静默丢，用户口径改成只告警、照常出片）。
   function hasAudioInput(promptObj) {
@@ -1169,7 +1179,10 @@
   // 出图：读工作流 → 注入提示词 → 覆写用户参数 → /__comfy/prompt 提交 → /__comfy/history 轮询 → 取第一张输出图。
   // 结果经 /__comfy/view? 下载成 Blob（dataUrl 或 url，交给 resultToBlob 落盘，沿用保留历史）。
   // backend=""或"auto"＝任务池自动挑最闲的一台；传 profileId＝钉定。整条链（读盘/提交/轮询/取图）钉同一台。
-  async function generateImageComfy({ prompt, workflowPath, model, signal, paramEdits, offGroups, authoritative = true, backend = "" } = {}) {
+  // refs:[{blob,name}]＝参考图（图片工坊多图参考）：钉机后逐张上传本机（upload→apply→submit 同 base，
+  // 传 A 机在 B 机跑必「素材不存在」）。无图片槽的工作流传 refs＝报错引导换工作流（applyRefImages 无槽
+  // 时静默返 true，探槽必须用 hasImageInput）。缺省 refs＝原行为零变化（story 02 确认台不受影响）。
+  async function generateImageComfy({ prompt, workflowPath, model, signal, paramEdits, offGroups, authoritative = true, backend = "", refs = null } = {}) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
     if (!workflowPath) throw new Error("没有选中 ComfyUI 工作流，请先在画布 ComfyUI 设置里勾选一个。");
@@ -1192,6 +1205,29 @@
       let finalPrompt = injectPrompt(basePrompt, String(prompt || ""));
       if (paramEdits && Object.keys(paramEdits).length) {
         finalPrompt = helper.applyEdits(finalPrompt, capWfEdits(paramEdits));
+      }
+
+      // 参考图：先探槽（无槽别白传）→逐张上传到本机→注入文件名。全程同一 base（钉机）。
+      if (refs && refs.length) {
+        if (!hasImageInput(finalPrompt)) {
+          throw new Error("这个工作流没有参考图输入节点（LoadImage），请换含参考图槽的工作流，或去掉参考图再生成。");
+        }
+        const uploaded = [];
+        for (const ref of refs) {
+          if (signal?.aborted) throw new Error("已停止生成。");
+          const form = new FormData();
+          form.append("image", ref.blob, ref.name || "ref.png");
+          const upResp = await fetch(`${COMFY_PROXY}upload/image?base=${encodeURIComponent(base)}`, {
+            method: "POST", headers, body: form, signal, mode: "same-origin",
+          });
+          const upText = await upResp.text();
+          let up = null;
+          try { up = JSON.parse(upText); } catch (_) { up = null; }
+          if (!upResp.ok) throw new Error(`上传参考图失败 HTTP ${upResp.status}（${target.name || base}）`);
+          if (!up?.name) throw new Error("ComfyUI 上传没返回文件名，无法注入参考图。");
+          uploaded.push({ name: up.name, subfolder: up.subfolder || "", type: up.type || "input" });
+        }
+        applyRefImages(finalPrompt, uploaded, { authoritative, types });
       }
 
       const submitResp = await fetch(`${COMFY_PROXY}prompt?base=${encodeURIComponent(base)}`, {
@@ -1298,6 +1334,6 @@
     comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, comfyImageWorkflows, generateImageComfy,
     comfyWorkflowFields, capWfParam, capWfEdits, comfySecondsField,
     comfyReadWorkflow, comfyWorkflowGroups, comfyObjectInfo,
-    applyRefImages, applyRefAudios, hasAudioInput, applyRefVideos, hasVideoInput, applyDtMediaState, clearBakedTemplates,
+    applyRefImages, applyRefAudios, hasAudioInput, hasImageInput, applyRefVideos, hasVideoInput, applyDtMediaState, clearBakedTemplates,
   };
 })();

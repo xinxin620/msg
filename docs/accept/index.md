@@ -15,6 +15,7 @@
 | ComfyUI（池 / 节点卡 / 参数面板） | canvas-comfy.md | 7b、7b2-7b5、19i |
 | 用量统计与云雾计价 | canvas-usage.md | 7a2e、7a2f |
 | 工作台外壳 / 目录授权 / 任务与成片 | studio.md | 19、20、23、19f、19g |
+| 图片工坊（卡片出图 / 参考图 / 落盘） | workshop.md | W1-W8 |
 | 导演台入口 / 项目卡 / 剧集树 | story-desk.md | 19、19a |
 | 导演台存储根模型 | story-root.md | 19a0、19a0b、19a0c |
 | 导演台生成卡（资产 / 分镜模式 / 参考图过滤） | story-generate.md | 19c、19d、19e、19g、19h |
@@ -24,7 +25,7 @@
 
 ## 已移除（不再验收）
 - 主站「数据管理」tab——在线编辑四份 JSON + 海报上传面板整页移除。改数据直接编辑 `data/*.json`；真实海报＝放图进 `uploads/posters/`（或 `__media_upload?dir=posters`）并在 `data/anime.json` 成对写 `image`/`imageRoot`。
-- 工作台「设定与出图」`type:"soon"` 占位工作区——已删；`soon` 机制现役，现由「图片工坊/音色库」两占位使用（见 `19`）。
+- 工作台「设定与出图」`type:"soon"` 占位工作区——已删；`soon` 机制现役，现仅「音色库」占位使用（图片工坊已转 frame，见 `19`、workshop.md）。
 - tasks「导出」占位 tab——已砍不再回来；「队列」是接登记层的真视图（见 `19g`）。
 - 工作台左下角根授权 chip 与 `request-root-directory` 顶层代理——根授权唯一入口＝设置→常用五张存储卡，同源 iframe 在手势链内直调 `pickRootDirectory(domain)`（见 `19a0c`、`21`、`22`）。
 

@@ -3,19 +3,28 @@
 > 域记忆。AGENTS.md 路由到此，再进 `studio/assets/studio.js`、`tasks/assets/task-jobs.js` 头注释。键位见 `docs/keys.md`。
 
 ## 定位
-零依赖外壳（IIFE 无构建）。frame 实时页七：`canvas`/`assets`/`story`/`human`(motion)/`game`/`settings`/`tasks`；`soon` 占位二：`workshop`/`voices`（左栏新 tab，无真实视图）。**只做外壳+路由**：不代理 API 配置、不复制资产索引、不重实现工作流——能力在 `canvas/`、`gallery/`、`story/`、`server.py`。导演台见 `docs/story.md`；「设置」是画布弹窗整页化（`canvas/settings.html`），配置与画布同源，外壳不另存。
+零依赖外壳（IIFE 无构建）。frame 实时页八：`canvas`/`assets`/`workshop`/`story`/`human`(motion)/`game`/`settings`/`tasks`；`soon` 占位一：`voices`。**只做外壳+路由**：不代理 API 配置、不复制资产索引、不重实现工作流——能力在 `canvas/`、`gallery/`、`story/`、`server.py`。导演台见 `docs/story.md`；「设置」是画布弹窗整页化（`canvas/settings.html`），配置与画布同源，外壳不另存。
 
 ## 外壳
 | 件 | 要点 |
 | --- | --- |
 | `studio.js` | `WORKSPACES` 唯一注册表（`frame` 带 `url`/`tabs`；`soon` 只渲染规划说明）。`buildUrl()` 只重写 `assets`，其余 frame 的 `url` 自带版本参数。旧存储存过已删 id → `findWorkspace` 回落首项 |
-| `renderBar()` | 切 `canvas`/`settings`/`story`/`tasks` 时整行收起外壳工具条（四页各有自己的整页顶栏，重复信息）；`.studio-bar[hidden]{display:none}` 必需（自身 `display:flex` 会盖掉 `hidden`） |
+| `renderBar()` | 切 `canvas`/`settings`/`story`/`tasks`/`human`/`workshop` 时整行收起外壳工具条（六页各有整页顶栏，重复信息）；`.studio-bar[hidden]{display:none}` 必需（自身 `display:flex` 会盖掉 `hidden`） |
 | `studio.css` | `--rail-width:216px`；`.rail-item` 常驻 1px 边框（hover 加深、激活 `--primary`+底色），默认只显标题、激活才显 `.item-body small`，状态徽标靠右。**边界线别用 `transparent`**（只剩 hover 可见＝踩过的坑），靠颜色区分 |
 | `index.html` | 静态骨架（`#railList`/`#stageFrame`/工具条/`#soonTemplate`）+ 版本守卫：缺/过期参数自动重定向 |
 | `ensureFrame()`/`activate()` | 每工作区只建一次 iframe，切走隐藏不销毁（保留工作流与已载索引），「重载」才强刷；当前工作区写 studio 状态键（见 `docs/keys.md`），hash `#canvas`/`#assets` 深链 |
 | 根授权 | 左下 chip 与其顶层代理已删——导演台/数字人根授权唯一入口＝设置→常用五张卡（frame 内手势链直弹，见 `docs/story.md`）。`directory-changed` 仍收→转发 `notifyDirectoryChanged()`；项目目录代理 `request-directory` 仍在 |
 | `refreshDirChip()` | 只读回显授权态，从不覆盖已有授权 |
 | 设置页顶栏 `TOP_TABS` | 「API设置 / 常用 / SKILL 模板」＝分区切换器；后续设置项在设置页内加分区，不增左栏 tab |
+
+## 图片工坊域（`workshop/`）
+- 组成：`index.html` + `assets/workshop-data.js`（纯逻辑，双导出可 node require）+ `workshop.js`（视图）+ `workshop.css`（同 story 浅色 token，禁紫）。脚本清单载 story-fs/story-img/task-jobs 复用层，**不载 usage-meter**（story/motion 出图页同口径）。
+- 卡＝一次出图任务：提示词+参考图（≤8）+后端（comfy/api）+张数（1-4）；状态机 draft→queued→running→done|failed|stopped 与台账 status 互转；每出一张＝台账一行（`work=card.id,segNo=i`）。
+- 出图：`IMG.generateImageComfy({refs})`（refs 逐张 upload 本机→`applyRefImages`，无槽报错引导换流）/ `IMG.generateImage`（**API 后端无参考图通道**，UI 置灰说明）；卡内逐张串行提交，ComfyUI 每张各自走池（多机并行、单机排队＝预期，无假进度）。
+- 落盘：`<wroot:sub>/出图/<主题>/<卡id>/img-N.png + 记录.md`；`sub=effectiveSubdir("workshop")` 必读勿硬编码；同卡重跑 `nextImageName` 取下一空名不覆盖。未授根＝照常出图、仅页内 blob 预览+下载，顶栏徽标指路设置→常用。
+- 卡片索引＝localStorage（键见 `docs/keys.md`，≤80 卡；blob 不落 LS，重开页 running 卡回落 stopped、参考图槽显「重传」）；结果回显优先内存 blob，缺则 `readBlob` 现取。
+- 重试双轨：卡上「重试未成张」直接跑；队列页 `requestRetry` → 本页逐卡 `takeRetries(card.id)` 消费（boot+visibility）。停止＝owner 页 ctrl.abort + 台账 `requestStop` 位（跨 frame）。
+- 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 才隐发送钮→workshop 下 ➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
 
 ## 任务台账域（`tasks/`）
 - 组成：`index.html` + `assets/tasks.js`（视图）+ `assets/tasks-data.js`（纯逻辑，双导出可 node require）+ `tasks.css`（同 story 浅色 token，禁紫）。
