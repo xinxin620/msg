@@ -353,7 +353,7 @@
     { key: "motion", label: "数字人视频" },
     { key: "story", label: "剧情导演台" },
     { key: "canvas", label: "画布" },
-    { key: "gallery", label: "图片工坊" },
+    { key: "gallery", label: "姿势库" },
   ];
 
   function statusBadge(j) {

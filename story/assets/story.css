@@ -370,7 +370,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
   .project-grid.grid-compact, .project-grid.grid-standard, .project-grid.grid-large { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* 网格尺寸切换（参考图片工坊 .size-btn） */
+/* 网格尺寸切换（参考姿势库 .size-btn） */
 .grid-size-bar { display: inline-flex; gap: 8px; flex: 0 0 auto; }
 .grid-size-btn {
   padding: 5px 12px; border: 1px solid var(--border); border-radius: 7px;
@@ -379,7 +379,7 @@ button { color: inherit; font: inherit; cursor: pointer; }
 }
 .grid-size-btn:hover { border-color: var(--secondary); color: var(--secondary); background: rgba(33, 113, 204, 0.05); }
 .grid-size-btn.is-active { border-color: var(--secondary); background: rgba(33, 113, 204, 0.1); color: var(--secondary); font-weight: 600; }
-/* 图标（CSS 转义 \XXXX）：与图片工坊一致 */
+/* 图标（CSS 转义 \XXXX）：与姿势库一致 */
 .grid-size-btn[data-size=compact]:before { content: "\25C6 "; }
 .grid-size-btn[data-size=standard]:before { content: "\25A0 "; }
 .grid-size-btn[data-size=large]:before { content: "\25A3 "; }

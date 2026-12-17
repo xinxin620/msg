@@ -30,7 +30,7 @@
   // 嵌入模式：画布右侧抽屉用 iframe 打开，只加载当前库、隐藏站点装饰。
   var EMBED = false;
   var EMBED_TAB = "";
-  // 宿主场景：studio = 工作台图片工坊，canvas = 画布内资产抽屉，standalone = 独立资产页。
+  // 宿主场景：studio = 工作台姿势库，canvas = 画布内资产抽屉，standalone = 独立资产页。
   // 三者的尺寸档位互不影响，因此各自使用独立的 localStorage 键。
   var HOST = "standalone";
   var loadedLibraries = { poses: false, costumes: false, portraits: false };
@@ -82,7 +82,7 @@
     dialogDepth: false,
   };
   
-  // 尺寸持久化：按宿主场景分键，工作台图片工坊、画布抽屉与独立资产页互不影响。
+  // 尺寸持久化：按宿主场景分键，工作台姿势库、画布抽屉与独立资产页互不影响。
   var SIZE_STORAGE_KEY =
     HOST === "standalone"
       ? "manshiguang:gallery:size"
@@ -1117,7 +1117,7 @@
   function boot() {
     if (EMBED) {
       document.body.classList.add("is-embed");
-      // 宿主场景类名：工作台图片工坊与画布抽屉共用同一份嵌入样式，但卡片右上角
+      // 宿主场景类名：工作台姿势库与画布抽屉共用同一份嵌入样式，但卡片右上角
       // 「发送到画布合成台」按钮只在工作台隐藏，画布抽屉与独立资产页保持原样。
       document.body.classList.add("is-embed-host-" + HOST);
       if (state.size) document.body.classList.add("is-embed-size-" + state.size);

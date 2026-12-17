@@ -676,7 +676,7 @@
     head.appendChild(dhText);
 
 
-    // 网格尺寸切换（参考图片工坊）：紧凑/标准/放大，选档记进 localStorage。
+    // 网格尺寸切换（参考姿势库）：紧凑/标准/放大，选档记进 localStorage。
     const sizeBar = el("div", "grid-size-bar");
     GRID_SIZES.forEach((sz) => {
       const btn = el("button", "grid-size-btn" + (sz.id === state.gridSize ? " is-active" : ""), sz.label);
@@ -687,7 +687,7 @@
         if (sz.id === state.gridSize) return;
         state.gridSize = sz.id;
         try { localStorage.setItem(GRID_SIZE_KEY, sz.id); } catch (_) {}
-        // 切档保持当前阅读位置（同图片工坊 renderGrid(false)）：renderDesk 重建 DOM
+        // 切档保持当前阅读位置（同姿势库 renderGrid(false)）：renderDesk 重建 DOM
         // 会把滚动清零，这里记下 body.scrollTop 渲完再恢复。
         const keepTop = body.scrollTop;
         renderDesk();

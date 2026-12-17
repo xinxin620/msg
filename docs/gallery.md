@@ -1,4 +1,4 @@
-# 图片工坊 / 资产库（gallery/）
+# 姿势库 / 资产库（gallery/）
 
 > 域记忆。AGENTS.md 路由到这里；改动前先读本文件，再进 `gallery/assets/gallery.js`、`gallery.css` 头注释与代码。
 > 零依赖静态页（IIFE 无构建），视觉延续主站。数据：姿势 1439 / 服装 3224 / 人像 1499（安全模式 4769 条，关后 6162 条）。
@@ -19,7 +19,7 @@
 - 条目字段以 `local-assets/data/*.json` 实际索引为准。
 
 ## 嵌入契约
-- 抽屉与图片工坊都通过 `gallery/index.html` 带版本参数 + `embed=1&host=<canvas|studio>&tab=<库>` 加载。
+- 抽屉与姿势库都通过 `gallery/index.html` 带版本参数 + `embed=1&host=<canvas|studio>&tab=<库>` 加载。
 - `host` 决定尺寸档位键（按宿主分键互不影响，键位见 `docs/keys.md`；首次各继承一次旧全局档并打 `inherited` 标记）；
   缺 `host` 但带 `embed=1` 的旧链接回退 embed 档，绝不与 studio/canvas 混用。
 - iframe→宿主：`manshiguang-asset-embed` 的 `asset-select`（带 asset）与 `close-drawer`；宿主→iframe：`manshiguang-asset-host` 的 `switch-tab`。全部校验 `event.origin === window.location.origin`。独立标签页走 asset-transfer 广播通道。

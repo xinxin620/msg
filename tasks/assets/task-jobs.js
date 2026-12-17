@@ -30,7 +30,7 @@
     motion: { label: "数字人视频", page: "../motion/index.html" },
     story: { label: "剧情导演台", page: "../story/index.html" },
     canvas: { label: "画布", page: "../canvas/index.html" },
-    gallery: { label: "图片工坊", page: "../gallery/index.html" },
+    gallery: { label: "姿势库", page: "../gallery/index.html" },
   };
   const STATUS_LABEL = { queued: "排队中", running: "进行中", done: "成功", failed: "失败", stopped: "已停止" };
   // ComfyUI 出片的标准阶段（其它模块自报同名即可复用；顺序即步骤条顺序）

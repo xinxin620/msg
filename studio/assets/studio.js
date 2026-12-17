@@ -20,7 +20,7 @@
     },
     {
       id: "assets",
-      label: "图片工坊",
+      label: "姿势库",
       tagline: "人物、服装、姿势素材库",
       kicker: "ASSET ATELIER",
       icon: "icon-assets",
@@ -164,7 +164,7 @@
 
   function renderBar(workspace) {
     // 画布/设置/剧情导演台自带整页标题栏，外壳这一行是重复信息：整行收起，
-    // 舞台区用 flex:1 自动占满，其它 tab（图片工坊/占位区）保持原样。
+    // 舞台区用 flex:1 自动占满，其它 tab（姿势库/占位区）保持原样。
     // story/数字人 顶栏自带「返回 + 首页」，重载走 Ctrl+R，与 settings 同口径。
     if (studioBar) studioBar.hidden = ["canvas", "settings", "story", "tasks", "human"].includes(workspace.id);
     barKicker.textContent = workspace.kicker;
@@ -224,7 +224,7 @@
       "这个工作区还没有接入生成能力。当前可以先在";
     const link = document.createElement("a");
     link.href = "#";
-    link.textContent = workspace.id === "assets" ? "画布" : "画布与图片工坊";
+    link.textContent = workspace.id === "assets" ? "画布" : "画布与姿势库";
     link.addEventListener("click", (event) => {
       event.preventDefault();
       activate(workspace.id === "assets" ? "canvas" : "canvas");
@@ -471,7 +471,7 @@
       notifyDirectoryChanged();
       return;
     }
-    // 图片工坊里点「插入画布」：把资产交给画布工作区并切过去，
+    // 姿势库里点「插入画布」：把资产交给画布工作区并切过去，
     // 否则消息只停在外壳层，会出现提示成功但画布没反应的假象。
     if (data.type === "asset-select") {
       deliverToCanvas(data.asset);
