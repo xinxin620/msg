@@ -3,7 +3,7 @@
 > 域记忆。AGENTS.md 路由到此，再进 `studio/assets/studio.js`、`tasks/assets/task-jobs.js` 头注释。键位见 `docs/keys.md`。
 
 ## 定位
-零依赖外壳（IIFE 无构建）。七个 iframe 实时页：`canvas`/`assets`/`story`/`human`(motion)/`game`/`settings`/`tasks`，无占位（`soon` 机制保留备用）。**只做外壳+路由**：不代理 API 配置、不复制资产索引、不重实现工作流——能力在 `canvas/`、`gallery/`、`story/`、`server.py`。导演台见 `docs/story.md`；「设置」是画布弹窗整页化（`canvas/settings.html`），配置与画布同源，外壳不另存。
+零依赖外壳（IIFE 无构建）。frame 实时页七：`canvas`/`assets`/`story`/`human`(motion)/`game`/`settings`/`tasks`；`soon` 占位二：`workshop`/`voices`（左栏新 tab，无真实视图）。**只做外壳+路由**：不代理 API 配置、不复制资产索引、不重实现工作流——能力在 `canvas/`、`gallery/`、`story/`、`server.py`。导演台见 `docs/story.md`；「设置」是画布弹窗整页化（`canvas/settings.html`），配置与画布同源，外壳不另存。
 
 ## 外壳
 | 件 | 要点 |

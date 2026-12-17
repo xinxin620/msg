@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261213-2";
+  const VERSION = "20261217-1";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -32,6 +32,52 @@
         { value: "costumes", label: "服装" },
         { value: "portraits", label: "人像" },
       ],
+    },
+    {
+      id: "workshop",
+      label: "图片工坊",
+      tagline: "自己的出图记录、版本与提示词",
+      kicker: "IMAGE WORKSHOP",
+      icon: "icon-image",
+      type: "soon",
+      state: "筹备中",
+      purpose:
+        "沉淀“你自己出的图”：每次生图留一条记录，带提示词、参考图、模型与参数，同一主题的版本并排放，挑定稿、回炉、复用提示词都在这一页。",
+      inputs: [
+        "姿势库里的姿势、服装、人像参考",
+        "剧情导演台的人物与场景设定",
+        "画布已有的出图配置与历史参数",
+      ],
+      outputs: [
+        "出图记录（含提示词与参数，可一键复用）",
+        "同一主题的多版本对比与定稿标记",
+        "可回填画布或导演台的成品图",
+      ],
+      relation:
+        "与姿势库分工：姿势库是“外部素材参考”，这里是“你自己产出的图”。参考单向流入出图记录，不重复存素材。",
+    },
+    {
+      id: "voices",
+      label: "音色库",
+      tagline: "配音音色、参考音频与试听",
+      kicker: "VOICE LIBRARY",
+      icon: "icon-voice",
+      type: "soon",
+      state: "筹备中",
+      purpose:
+        "收拢“能用哪个声音”：角色绑定的音色、试听样本、语速音调偏好，做一次试听存一次，之后配音和数字人都从这里取，不必每次重挑。",
+      inputs: [
+        "画布语音节点已配好的 API 与音色",
+        "本地上传的参考音频",
+        "剧情导演台的角色名单",
+      ],
+      outputs: [
+        "音色条目（试听片段 + 适用角色）",
+        "角色与音色的绑定关系",
+        "可直接送数字人/配音的参数",
+      ],
+      relation:
+        "与画布语音节点同源：这里只管“选哪个音”，实际合成仍走画布与数字人页，不另接一套 API 配置。",
     },
     {
       id: "story",

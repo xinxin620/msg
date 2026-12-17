@@ -24,7 +24,7 @@
 
 ## 已移除（不再验收）
 - 主站「数据管理」tab——在线编辑四份 JSON + 海报上传面板整页移除。改数据直接编辑 `data/*.json`；真实海报＝放图进 `uploads/posters/`（或 `__media_upload?dir=posters`）并在 `data/anime.json` 成对写 `image`/`imageRoot`。
-- 工作台「设定与出图」`type:"soon"` 占位工作区——零功能，能力被 story 流水线 + 姿势库覆盖（见 `19`）。
+- 工作台「设定与出图」`type:"soon"` 占位工作区——已删；`soon` 机制现役，现由「图片工坊/音色库」两占位使用（见 `19`）。
 - tasks「导出」占位 tab——已砍不再回来；「队列」是接登记层的真视图（见 `19g`）。
 - 工作台左下角根授权 chip 与 `request-root-directory` 顶层代理——根授权唯一入口＝设置→常用三张存储卡，同源 iframe 在手势链内直调 `pickRootDirectory(domain)`（见 `19a0c`、`21`、`22`）。
 
