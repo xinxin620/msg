@@ -64,7 +64,7 @@
 | `manshiguang:game-backview-leaderboard` / `-best` / `-self` | `game.js` | 战绩榜 / 最佳 / 本人 |
 | IDB 同 store → `backview:dir` | `game.js` | 背影外部素材目录 handle |
 
-## FSA 根授权（唯一入口＝设置→常用三张卡）
+## FSA 根授权（唯一入口＝设置→常用五张卡）
 IndexedDB 库 `manshiguang-canvas-bridge` / store `directoryHandles`（`story-fs.js`、`web-bridge.js` 同库）：
 
 | 键 | 含义 |
@@ -72,4 +72,6 @@ IndexedDB 库 `manshiguang-canvas-bridge` / store `directoryHandles`（`story-fs
 | `bridge:default` | 画布资产目录（bundle 原生链路） |
 | `bridge:root` | 导演台根，token 前缀 `root:`；记录 `{token,name,handle,subdir,createdAt}` |
 | `bridge:motion` | 数字人根，token 前缀 `mroot:`；记录字段同上，`subdir`＝塌陷快照 |
+| `bridge:workshop` | 图片工坊根，token 前缀 `wroot:`；记录字段同上（占位授权，暂无消费页） |
+| `bridge:voices` | 音色库根，token 前缀 `vroot:`；记录字段同上（占位授权，暂无消费页） |
 | `bridge:mediaPaths` | 三源素材路径映射 |

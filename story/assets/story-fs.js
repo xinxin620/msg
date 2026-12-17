@@ -11,22 +11,27 @@
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
   const REGISTRY_KEY = "story:projects";
-  // 一级根目录：导演台与数字人各自独立一条记录（互不影响，画布另有 bridge:default）。
-  // token 域前缀：story:→"root:"、motion:→"mroot:"；后接根内相对路径，句柄从对应根记录逐级下钻。
-  const ROOT_KEYS = { story: "bridge:root", motion: "bridge:motion" };
-  const ROOT_PREFIXES = { story: "root:", motion: "mroot:" };
+  // 一级根目录：画布另有 bridge:default；导演台/数字人/图片工坊/音色库各一条独立记录、互不影响。
+  // token 域前缀：story→"root:"、motion→"mroot:"、workshop→"wroot:"、voices→"vroot:"；
+  // 后接根内相对路径，句柄从对应根记录逐级下钻。
+  const ROOT_KEYS = { story: "bridge:root", motion: "bridge:motion", workshop: "bridge:workshop", voices: "bridge:voices" };
+  const ROOT_PREFIXES = { story: "root:", motion: "mroot:", workshop: "wroot:", voices: "vroot:" };
   const rootKeyOf = (domain) => ROOT_KEYS[domain] || ROOT_KEYS.story;
   const prefixOf = (domain) => ROOT_PREFIXES[domain] || ROOT_PREFIXES.story;
   const STORY_SUBDIR = "导演台"; // 导演台根内项目区（对账候选路径）
   const MOTION_SUBDIR = "数字人"; // 数字人根内作品区（motion-data 扫这层）
+  // 各域根内的层名（授权目录名==层名时塌陷为容器）；新域仅设置页授权，暂无页面按层建项目。
+  const SUBDIR_LAYERS = { story: STORY_SUBDIR, motion: MOTION_SUBDIR, workshop: "图片工坊", voices: "音色库" };
+  const DOMAIN_LABELS = { story: "导演台", motion: "数字人", workshop: "图片工坊", voices: "音色库" };
+  const layerOf = (domain) => SUBDIR_LAYERS[domain] || STORY_SUBDIR;
   // 容器即根：授权文件夹名==本域层名时不再套娃（项目/作品直接落根下），结果快照进根记录 subdir。
   // 不做实时比较——根改名或同名子文件夹会让布局在已有卡底下翻转。
   function computeSubdir(domain, name) {
-    const want = domain === "motion" ? MOTION_SUBDIR : STORY_SUBDIR;
+    const want = layerOf(domain);
     return String(name || "").trim() === want ? "" : want;
   }
   async function effectiveSubdir(domain = "story") {
-    const layer = domain === "motion" ? MOTION_SUBDIR : STORY_SUBDIR;
+    const layer = layerOf(domain);
     const rec = await idbGet(rootKeyOf(domain));
     if (!rec?.handle) return layer;
     return typeof rec.subdir === "string" ? rec.subdir : computeSubdir(domain, rec.name);
@@ -37,8 +42,7 @@
   }
   function domainOfToken(token) {
     const t = String(token || "");
-    if (t.startsWith(ROOT_PREFIXES.motion)) return "motion";
-    if (t.startsWith(ROOT_PREFIXES.story)) return "story";
+    for (const [dm, pfx] of Object.entries(ROOT_PREFIXES)) if (t.startsWith(pfx)) return dm;
     return null;
   }
   // 嵌入顶层工作台时目录授权必须走 shell 代理（顶层窗口）；story/motion/settings 三个 iframe 共用这套协议。
@@ -281,7 +285,7 @@
   // 四张存储卡会互相串门（导演台弹框开出画布上次选的目录）。非手势链预热，pick 后更新。
   const rootStartHandles = {};
   (async () => {
-    for (const dm of ["story", "motion"]) {
+    for (const dm of Object.keys(ROOT_KEYS)) {
       try {
         const r = await idbGet(rootKeyOf(dm));
         if (r?.handle?.getDirectoryHandle) rootStartHandles[dm] = r.handle;
@@ -383,7 +387,7 @@
     if (!parsed) throw new Error("非法的根目录 token");
     const record = await idbGet(rootKeyOf(parsed.domain));
     if (!record?.handle) {
-      throw new Error(`尚未授权${parsed.domain === "motion" ? "数字人" : "导演台"}根目录，请先在设置或对应页完成一次根目录授权`);
+      throw new Error(`尚未授权${DOMAIN_LABELS[parsed.domain] || "对应域"}根目录，请先在设置或对应页完成一次根目录授权`);
     }
     const root = record.handle;
     if (typeof root.queryPermission === "function") {
@@ -421,7 +425,7 @@
     try {
       for await (const [name, h] of dir.entries()) {
         if (h.kind !== "directory" || name.startsWith(".")) continue;
-        if (!subdir && name === (domain === "motion" ? MOTION_SUBDIR : STORY_SUBDIR)) continue; // 塌陷态扫根：同名层文件夹＝旧套娃残留，不当项目
+        if (!subdir && name === layerOf(domain)) continue; // 塌陷态扫根：同名层文件夹＝旧套娃残留，不当项目
         names.push(name);
       }
     } catch (e) { return { added: [], reason: "scan-fail: " + (e?.message || e) }; }
@@ -433,7 +437,7 @@
       if (!known.has(token)) { list.push({ token, name, createdAt: Date.now() }); known.add(token); added.push(name); }
     }
     // 卡迁移（幂等）：塌陷/复原后把旧形态 root 卡归位。物理不搬——两种 token 指向同一文件夹。
-    const L = domain === "motion" ? MOTION_SUBDIR : STORY_SUBDIR;
+    const L = layerOf(domain);
     const prefix = L + "/";
     let pruned = 0;
     const drop = (p) => { list.splice(list.indexOf(p), 1); pruned++; };

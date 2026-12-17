@@ -1,4 +1,4 @@
-# 验收 · 画布设置整页（顶栏分区 · 侧栏记忆 · 三张存储根卡）
+# 验收 · 画布设置整页（顶栏分区 · 侧栏记忆 · 五张存储根卡）
 
 入口：`canvas/settings.html`。机制见 docs/canvas-settings.md，键位见 docs/keys.md。
 

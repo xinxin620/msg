@@ -13,7 +13,7 @@
 | `studio.css` | `--rail-width:216px`；`.rail-item` 常驻 1px 边框（hover 加深、激活 `--primary`+底色），默认只显标题、激活才显 `.item-body small`，状态徽标靠右。**边界线别用 `transparent`**（只剩 hover 可见＝踩过的坑），靠颜色区分 |
 | `index.html` | 静态骨架（`#railList`/`#stageFrame`/工具条/`#soonTemplate`）+ 版本守卫：缺/过期参数自动重定向 |
 | `ensureFrame()`/`activate()` | 每工作区只建一次 iframe，切走隐藏不销毁（保留工作流与已载索引），「重载」才强刷；当前工作区写 studio 状态键（见 `docs/keys.md`），hash `#canvas`/`#assets` 深链 |
-| 根授权 | 左下 chip 与其顶层代理已删——导演台/数字人根授权唯一入口＝设置→常用三张卡（frame 内手势链直弹，见 `docs/story.md`）。`directory-changed` 仍收→转发 `notifyDirectoryChanged()`；项目目录代理 `request-directory` 仍在 |
+| 根授权 | 左下 chip 与其顶层代理已删——导演台/数字人根授权唯一入口＝设置→常用五张卡（frame 内手势链直弹，见 `docs/story.md`）。`directory-changed` 仍收→转发 `notifyDirectoryChanged()`；项目目录代理 `request-directory` 仍在 |
 | `refreshDirChip()` | 只读回显授权态，从不覆盖已有授权 |
 | 设置页顶栏 `TOP_TABS` | 「API设置 / 常用 / SKILL 模板」＝分区切换器；后续设置项在设置页内加分区，不增左栏 tab |
 

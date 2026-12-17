@@ -46,15 +46,15 @@
 - **两个坑**：① 整体套 `withTimeout` 8 秒——IndexedDB 偶发被其他 frame 占锁时 `open` 不回调，try/catch 拦不住挂起的 Promise。② 回填时机：缓存命中时全程无 `await`，建卡循环里调用时 `card.isConnected` 仍 `false` 直接 return。
 
 ## 存储根模型（改这里前必读）
-三条独立记录，唯一授权入口＝设置→常用三张卡。
+五条独立记录＝设置→常用五张卡（画布+导演台/数字人/图片工坊/音色库），唯一授权入口。
 
 | 概念 | 现状 |
 | --- | --- |
 | 项目注册表 | `[{token,name,createdAt,lastOpened}]`，一个授权目录＝一部剧 |
 | 目录 handle 记录 | `webdir:<uuid>:<encodeURIComponent(文件夹名)>`；**只写自己的 token 记录，绝不覆盖画布默认目录记录**（否则换项目连画布资产目录一起改掉） |
-| 双域独立根 | `ROOT_KEYS={story,motion}`，各自授权互不影响 |
-| 根相对 token | `root:<相对路径>` / `mroot:<相对路径>`（从根句柄下钻）；`domainOfToken` 分流；根 API 带 `domain` 参 |
-| 根内子层 | `导演台/<项目>`、`数字人/<作品>`；**容器即根塌陷**：授权根名==层名→子层空，快照 `record.subdir`（读侧 `effectiveSubdir`） |
+| 多域独立根 | `ROOT_KEYS={story,motion,workshop,voices}`；workshop/voices 暂无消费页＝占位授权 |
+| 根相对 token | `root:`/`mroot:`/`wroot:`/`vroot:`＋相对路径；`domainOfToken` 遍历前缀分流；根 API 带 `domain` 参 |
+| 根内子层 | 层名表 `SUBDIR_LAYERS`；**容器即根塌陷**：授权根名==层名→子层空，快照 `record.subdir`（读侧 `effectiveSubdir`） |
 | 咽喉函数 | `rootHandle`/`hasPermission` 已分支：`root:` 走 `resolveRootTokenHandle`；`hasPermission` 只查根句柄 read 权限不弹窗 |
 | 画布链 | web-bridge / 画布默认目录 / `server.py` **没动** |
 
@@ -63,12 +63,12 @@
 - 成功后向顶层发 `directory-changed`（studio 转发所有 frame 重读根/重扫）。
 - **FSA 不能限制 `showDirectoryPicker` 可选范围**（无 root 白名单参数）：能选到任意盘是安全模型、非 bug。守卫做在选完之后：当前根或其子目录放行，根外先 `confirm`，取消＝旧根不动。`isWithinRoot` 自根 BFS（限深 4/预算 600）`isSameEntry` 比对。
 - story-fs 拆 `pickRootHandle`（只弹不写库）+ `saveRootHandle`（写库 + 广播），`pickRootDirectory` 仍合成两步（老调用方零改动）。
-- 四卡弹框各自 `startIn`＝自己上次句柄（不传时 Chrome 全局共享「上次位置」会串门）；**picker 前零 await**（`startIn` 须同步可得）。
+- 各卡弹框各自 `startIn`＝自己上次句柄（不传时 Chrome 全局共享「上次位置」会串门）；**picker 前零 await**（`startIn` 须同步可得）。
 
-### 设置页三张存储根卡
-- 实现＝`canvas/settings-page-patch.js` 的 `ensureStorageRootsCards`，**仅 `html.ms-settings-page` 生效**（画布内弹窗不出现）。卡样式/锚点定序/「查看目录」只列内容不开资源管理器 等细节见 `docs/canvas-settings.md`。
-- ⚠ **锚点必须让开 API 存储卡**：两补丁抢同一插槽会每帧互踢重挂（实测 120 次/秒），真鼠标 click/hover 全灭。定序＝画布卡 → API存储卡 → 导演台卡 → 数字人卡。
-- 按钮直调 `FS.pickRootDirectory(domain)`；各带授权徽标（灰/绿/琥珀）。
+### 设置页存储根卡（×4）
+- 实现＝`settings-page-patch.js` 的 `ensureStorageRootsCards`，**仅 `html.ms-settings-page` 生效**。样式/锚点定序/「查看目录」退化口径见 `docs/canvas-settings.md`。
+- ⚠ **锚点必须让开 API 存储卡**：两补丁抢同一插槽会每帧互踢重挂（实测 120 次/秒），真鼠标 click/hover 全灭。定序见 `docs/canvas-settings.md`。
+- 按钮直调 `FS.pickRootDirectory(domain)`，各带徽标（灰/绿/琥珀）。
 
 ### 目录即项目：对账与免弹框新建
 - `reconcileProjects()`（`boot()` 里 `hasRoot()` 为真才跑）：逐张 `webdir:` 卡 `isSameEntry` 比对 `根\导演台\<卡名>`（塌陷态 `根\<卡名>`），**且含 `剧集/`** 才换成对应 `root:` token（不搬文件、删旧 token）；对不上/缺 `剧集/` 原样保留（双轨）。

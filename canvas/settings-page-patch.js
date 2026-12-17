@@ -494,13 +494,15 @@
     ensureStorageRootsCards(card);
   }
 
-  /* ===== 导演台/数字人根目录卡：与画布卡同款独立卡×2（仅设置整页，画布内弹窗不出现） ===== */
+  /* ===== 存储根卡：与画布卡同款独立卡×4（仅设置整页，画布内弹窗不出现） ===== */
   const ROOT_DOMAINS = [
     { id: "story", title: "剧情导演台存储目录", subdir: "导演台", hint: "项目落 根\\导演台\\<项目名>\\剧集\\…", hintFlat: "所选目录名＝导演台，项目直接落 根\\<项目名>\\剧集\\…（不再套子层）" },
     { id: "motion", title: "数字人视频存储目录", subdir: "数字人", hint: "两层落 根\\数字人\\<项目>\\<作品>\\…", hintFlat: "所选目录名＝数字人，两层落 根\\<项目>\\<作品>\\…（不再套子层）" },
+    { id: "workshop", title: "图片工坊存储目录", subdir: "图片工坊", hint: "工坊产出落 根\\图片工坊\\…（功能接入前仅占位授权）", hintFlat: "所选目录名＝图片工坊，产出直接落 根\\…（不再套子层）" },
+    { id: "voices", title: "音色库存储目录", subdir: "音色库", hint: "音色素材落 根\\音色库\\…（功能接入前仅占位授权）", hintFlat: "所选目录名＝音色库，素材直接落 根\\…（不再套子层）" },
   ];
   const rootCardId = (domain) => `ms-roots-card-${domain}`;
-  const rootsState = { story: null, motion: null, canvas: undefined, busy: "", busyOpen: "" };
+  const rootsState = { story: null, motion: null, workshop: null, voices: null, canvas: undefined, busy: "", busyOpen: "" };
 
   // 画布卡（bundle 原生只读）授权态：直读同库 bridge:default（web-bridge 的键），只 query 不弹窗。
   // sync 每帧/800ms 都跑，IDB 连接别反复开——节流 2s，且同一时刻只跑一次。
@@ -559,7 +561,7 @@
     if (title.dataset.msCanvasBadgeState !== state) title.dataset.msCanvasBadgeState = state;
   }
 
-  // 读两域根记录（story-fs 同源同库）；只 query 不弹窗。
+  // 读各域根记录（story-fs 同源同库）；只 query 不弹窗。
   async function refreshRootsState() {
     const FS = window.__MS_STORY_FS__;
     if (!FS) return;
@@ -756,7 +758,7 @@
       ROOT_DOMAINS.forEach((d) => document.getElementById(rootCardId(d.id))?.remove());
       return;
     }
-    // 顺序：画布卡 → 导演台卡 → 数字人卡 →（API配置存储卡，由 api-profiles-patch 接在本卡链尾）。
+    // 顺序：画布卡 → 导演台卡 → 数字人卡 → 图片工坊卡 → 音色库卡 →（API配置存储卡，由 api-profiles-patch 接在本卡链尾）。
     // ⚠ 两补丁对插槽顺序有约定：本补丁锚画布卡，api-profiles-patch 锚最后一张根卡；
     // 两边各让各的才不互踢（互踢＝每帧重挂，真鼠标 hover/click 全灭）。
     let anchor = assetCard;
