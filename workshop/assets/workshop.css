@@ -212,6 +212,8 @@ button { color: inherit; }
 .res-thumb .res-x { position: absolute; top: 1px; right: 1px; font-size: 9px; color: var(--danger); background: rgba(255,255,255,0.85); border-radius: 4px; padding: 0 3px; }
 
 /* ===== 弹层（参考图选择 / 结果详情）===== */
+/* 显式 display（grid/flex）会压过 UA 的 [hidden]，靠 hidden 收放的元素必须补回（同 story.css .task-pane[hidden] 教训）。 */
+[hidden] { display: none !important; }
 .ws-modal {
   position: fixed; inset: 0; z-index: 40; display: grid; place-items: center;
   background: rgba(26, 26, 26, 0.42); padding: 24px;

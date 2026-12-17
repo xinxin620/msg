@@ -27,6 +27,7 @@
   旧断言「iframe 授权不可靠、必须顶层窗口授权」是错的（当初用程序化点击自测，没激活误判）。
 - **点击类交互验证**：`.click()` 合成事件绕过命中测试，会掩盖节点被反复重挂的问题。验证按钮可用性别用合成点击，先埋 MutationObserver churn 探针或用可信输入。
 - **补丁注入原生 React 容器**：只追加 DOM + CSS `order` 排序且必须可重入（React 每帧整体重写 className/子节点）；多补丁抢同一插槽会互踢重挂 → 真鼠标事件落不到同一节点。
+- **`hidden` 属性会被显式 `display` 压过**：凡靠 `hidden` 收放的元素，其类若设了 `display:grid/flex/…`，UA 的 `[hidden]{display:none}` 直接失效（整屏遮罩常驻、页面点不动）。新页面必带全局兜底 `[hidden]{display:none!important}`（story/workshop 已补）。
 - 价格/规格宁缺毋滥：查不到显裸名/「—」，绝不猜价、绝不抄没点名的值。
 
 ## 视觉主题「夜航星海」
