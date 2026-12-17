@@ -25,6 +25,19 @@ KEY_OWNER = "docs/keys.md"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def root_of(p):
+    """被检文件自己的仓库根：hook 可能从主检出跑来检 worktree 文件，
+    按脚本位置算 rel 会让 docs/keys.md 的属主豁免失配（误报复述键名）。"""
+    d = os.path.dirname(os.path.abspath(p))
+    while True:
+        if os.path.isfile(os.path.join(d, "AGENTS.md")) and os.path.isdir(os.path.join(d, "docs")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return ROOT
+        d = parent
+
+
 def cap_of(p):
     n = os.path.basename(p)
     if n in CAP:
@@ -36,7 +49,7 @@ def cap_of(p):
 
 def check(p):
     s = open(p, encoding="utf-8", errors="replace").read()
-    rel = os.path.relpath(p, ROOT).replace("\\", "/")
+    rel = os.path.relpath(p, root_of(p)).replace("\\", "/")
     bad = []
     b = len(s.encode("utf-8"))
     if b > cap_of(p):

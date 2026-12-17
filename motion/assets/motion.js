@@ -31,6 +31,7 @@
     skeleton: "manshiguang:motion:skeleton",
     project: "manshiguang:motion:project",
     proj: "manshiguang:motion:proj", // 当前数字人项目层（新模型；webdir 旧卡无此层）
+    grid: "manshiguang:motion:grid", // 项目网格尺寸档（导演台同款三档）
   };
 
   // 数字人一级根 token（空相对路径＝根句柄本身）；作品前缀＝state.mdir（容器即根塌陷时＝空，
@@ -90,7 +91,18 @@
     wfFields: [],
     auth: true,             // authoritative：以连线为准清烧死模板（story 同款，默认开）
     skeletonId: "",
+    gridSize: "standard",   // 项目网格档（导演台同款：compact|standard|large）
   };
+
+  const GRID_SIZES = [
+    { id: "compact", label: "紧凑", title: "6 列小卡" },
+    { id: "standard", label: "标准", title: "5 列中卡" },
+    { id: "large", label: "放大", title: "4 列大卡" },
+  ];
+  try {
+    const g = localStorage.getItem(LS.grid);
+    if (g && GRID_SIZES.some((s) => s.id === g)) state.gridSize = g;
+  } catch (_) { /* 隐私模式读不到用默认 */ }
 
   let toastTimer = null;
   function toast(msg, bad) {
@@ -230,9 +242,8 @@
 
   function renderProjectBar() {
     const wrap = el("div");
-    wrap.appendChild(sec(null, "作品存储",
-      state.hasRoot ? (state.mdir ? `按「项目 → 作品」两层放在 根目录\\${state.mdir}\\ 下` : "根目录即容器，按「项目 → 作品」两层放根下") : "旧存储单层：作品落项目根的「数字人/」下，无项目层"));
-    const panel = el("div", "panel row");
+    // 导演台式白底操作条：存储下拉居左、动作按钮居右（两层说明并入下方副标题）
+    const panel = el("div", "store-bar");
     // 已授根＝唯一入口在设置→常用，页面不再提供换根按钮；下拉只在有旧项目卡（双轨读旧作品）时出现
     const showSel = !state.hasRoot || state.projects.length > 0;
     if (showSel) {
@@ -293,26 +304,42 @@
         syncTabs();
         await refreshWorks();
       });
-      panel.appendChild(el("span", null, "存储："));
+      panel.appendChild(el("span", "sb-label", "存储"));
       panel.appendChild(sel);
     }
+    panel.appendChild(el("span", "sb-spacer"));
     // 存储位置回显：卡片名可改，文件夹名才是磁盘真相（浏览器读不到绝对路径）
     if (state.token === ROOT_TOKEN) {
-      panel.appendChild(el("span", "hint", state.mdir ? `作品落 根目录\\${state.mdir}\\<项目>\\<作品名>；换根目录请到设置→常用` : "根目录即容器，作品落 根目录\\<项目>\\<作品名>；换根目录请到设置→常用"));
+      panel.appendChild(el("span", "sb-hint", state.mdir ? `换根目录请到设置→常用` : "根目录即容器；换根目录请到设置→常用"));
     } else {
       const cur = state.projects.find((p) => p.token === state.token);
       const dir = cur && dirNameOf(cur.token);
-      panel.appendChild(el("span", "hint",
-        cur ? `存储于文件夹「${dir || "未知"}」，作品落其「数字人/」下` : "先选或添加项目目录"));
+      panel.appendChild(el("span", "sb-hint",
+        cur ? `旧存储单层：作品落文件夹「${dir || "未知"}」的「数字人/」下` : "先选或添加项目目录"));
     }
     if (!state.hasRoot) {
-      panel.appendChild(btn("btn-ghost btn-mini", "授权根目录", async () => {
+      panel.appendChild(btn("btn-ghost sb-btn", "授权根目录", async () => {
         try {
           const rec = await FS.pickRootDirectory("motion");
           toast("已授权数字人根目录「" + (rec?.name || "") + "」");
           await loadProjects();
           await refreshWorks();
         } catch (e) { toast(errText(e), true); }
+      }));
+    }
+    // 新建项目唯一入口在操作条右侧（导演台同款）：已授根免弹框，prompt 填名即建夹
+    if (state.token === ROOT_TOKEN && !state.flat) {
+      panel.appendChild(btn("btn-ghost sb-btn", "＋ 新建项目", async () => {
+        const input = window.prompt(`新建项目（建在 ${state.mdir ? "根目录\\" + state.mdir + "\\" : "根目录\\"} 下）：`, "");
+        if (input == null) return;
+        const name = safeName(input);
+        if (!name) { toast("项目名不能为空", true); return; }
+        if (name === DATA.UNGROUPED) { toast("「未归类」是保留名（散作品自动归入）", true); return; }
+        try {
+          const r = await DATA.ensureProject(FS, state.token, name);
+          toast(r.created ? `已建项目「${name}」` : `项目「${name}」已存在，直接进去`);
+          openProj(name);
+        } catch (e) { toast("创建项目失败：" + errText(e), true); }
       }));
     }
     wrap.appendChild(panel);
@@ -387,6 +414,7 @@
     refreshWorks().catch((e) => toast(errText(e), true));
   }
 
+  // 项目视图＝导演台同款：头部（标题+说明+网格档位）→ 新建项目行 → 富卡片网格。
   function renderProjects() {
     body.replaceChildren();
     if (!FS) { body.replaceChildren(el("p", "err", "story-fs.js 未加载，刷新页面")); return; }
@@ -403,59 +431,65 @@
     if (state.listError) body.appendChild(el("p", "err", "扫描失败：" + state.listError));
     if (state.noAuth) { renderReauth(); return; }
 
-    const nb = el("div");
-    nb.appendChild(sec(null, "新建项目", "项目 = 一组相关作品的文件夹。建完进项目再建作品。"));
-    const panel = el("div", "panel");
-    const nameInput = document.createElement("input");
-    nameInput.placeholder = "项目名（如：夏日企划）";
-    panel.appendChild(nameInput);
-    panel.appendChild(btn("btn-primary", "创建项目", async () => {
-      const name = safeName(nameInput.value);
-      if (!name) { toast("先填项目名", true); return; }
-      if (name === DATA.UNGROUPED) { toast("「未归类」是保留名（散作品自动归入）", true); return; }
-      try {
-        const r = await DATA.ensureProject(FS, state.token, name);
-        nameInput.value = "";
-        toast(r.created ? `已建项目「${name}」` : `项目「${name}」已存在，直接进去`);
-        openProj(name);
-      } catch (e) { toast("创建项目失败：" + errText(e), true); }
-    }));
-    nb.appendChild(panel);
-    body.appendChild(nb);
+    const loc = state.mdir ? `根目录\\${state.mdir}\\` : "根目录\\";
+    const head = el("div", "intro-head");
+    const ht = el("div");
+    ht.appendChild(el("h2", null, "选择一个项目继续"));
+    ht.appendChild(el("p", null, `项目＝${loc.replace(/\\+$/, "")} 下的文件夹，新建后点「刷新」即收录；或点「＋ 新建项目」填名建夹。`));
+    head.appendChild(ht);
+    const sizeBar = el("div", "grid-size-bar");
+    for (const sz of GRID_SIZES) {
+      const b = btn("grid-size-btn" + (sz.id === state.gridSize ? " is-active" : ""), sz.label, () => {
+        if (sz.id === state.gridSize) return;
+        state.gridSize = sz.id;
+        try { localStorage.setItem(LS.grid, sz.id); } catch (_) {}
+        const keepTop = body.scrollTop;
+        renderProjects();
+        body.scrollTop = keepTop;
+      }, sz.title);
+      b.dataset.size = sz.id;
+      sizeBar.appendChild(b);
+    }
+    head.appendChild(sizeBar);
+    body.appendChild(head);
 
     if (state.loading) { renderSpin("扫描项目…"); return; }
 
-    const loc = state.mdir ? `根目录\\${state.mdir}\\` : "根目录\\";
-    body.appendChild(sec(null, "项目", `${state.layout.projects.length} 个 · 作品落 ${loc}<项目>\\<作品>`));
-    const grid = el("div", "work-grid");
+    const projs = [...state.layout.projects].sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+    body.appendChild(sec(null, "项目", `${projs.length} 个${state.layout.loose.length ? ` · 未归类 ${state.layout.loose.length} 个散作品` : ""}`));
+    const grid = el("div", `project-grid grid-${state.gridSize}`);
     // 未归类＝前缀层根下的散作品（旧两层模型遗留），进项目即可批量收纳
     if (state.layout.loose.length) {
-      grid.appendChild(projCard(DATA.UNGROUPED, state.layout.loose.length, "根下的旧散作品（未分组）", true));
+      grid.appendChild(projCard(DATA.UNGROUPED, state.layout.loose.length, null, true));
     }
-    for (const p of state.layout.projects) {
-      grid.appendChild(projCard(p.name, (p.works || []).length, null, false));
+    for (const p of projs) {
+      grid.appendChild(projCard(p.name, (p.works || []).length, loc + p.name, false));
     }
     if (!grid.children.length) {
-      body.appendChild(el("p", "hint", state.mdir ? `「${state.mdir}/」下还没有项目。上面建一个，旧散作品会显示在「未归类」。` : `根目录下还没有项目。上面建一个，旧散作品会显示在「未归类」。`));
-      return;
+      const empty = el("div", "pc-empty");
+      empty.appendChild(icon("s-icon-folder"));
+      const st = el("strong", null, "还没有项目");
+      empty.appendChild(st);
+      empty.appendChild(el("p", null, "点右上「＋ 新建项目」填名建夹；根下的旧散作品会自动显示在「未归类」。"));
+      grid.appendChild(empty);
     }
     body.appendChild(grid);
   }
 
-  function projCard(name, count, note, virtual) {
+  // 项目富卡片（导演台 pc-rich 同款三段：头部/徽标+计数/指向路径）
+  function projCard(name, count, dirRel, virtual) {
     // 卡内有「删除」按钮 → 容器用 div[role=button]（button 套 button 非法，同 story .project-card）
-    const card = el("div", "work-card proj-card");
+    const card = el("div", "project-card pc-rich");
     card.setAttribute("role", "button");
     card.tabIndex = 0;
-    const top = el("div", "proj-top");
-    top.appendChild(icon("s-icon-folder"));
-    top.appendChild(el("div", "w-name", name));
-    card.appendChild(top);
-    card.appendChild(el("div", "w-meta", note || `${count} 个作品`));
-    const bar = el("div", "w-bar");
-    bar.appendChild(el("span", "badge", count ? `${count} 作品` : "空项目"));
+    const top = el("div", "pc-top");
+    const ic = el("span", "pc-icon");
+    ic.appendChild(icon("s-icon-folder"));
+    top.appendChild(ic);
+    top.appendChild(el("span", "pc-name", name));
     if (!virtual) {
-      bar.appendChild(btn("btn-ghost btn-mini", "删除", async (e) => {
+      const acts = el("span", "pc-actions");
+      const del = btn("pc-act pc-del", null, async (e) => {
         e.stopPropagation();
         const works = (state.layout.projects.find((p) => p.name === name) || {}).works || [];
         if (!window.confirm(works.length
@@ -465,12 +499,28 @@
           await FS.removeTree(state.token, state.mdir ? `${state.mdir}/${name}` : name);
           await refreshLayout();
         } catch (err) { toast("删除项目失败：" + errText(err), true); }
-      }, "删除该文件夹（递归）"));
+      }, "删除该文件夹（递归）");
+      del.appendChild(icon("s-icon-trash"));
+      acts.appendChild(del);
+      top.appendChild(acts);
     }
-    card.appendChild(bar);
+    card.appendChild(top);
+    if (!virtual) {
+      const dir = el("div", "pc-dir");
+      dir.appendChild(icon("s-icon-folder"));
+      const sp = el("span", null, `指向文件夹 ${dirRel || name}`);
+      dir.appendChild(sp);
+      dir.title = `磁盘上的文件夹：${dirRel || name}`;
+      card.appendChild(dir);
+    } else {
+      card.appendChild(el("div", "pc-dir", "根下的旧散作品（未分组），进页可批量收纳进项目"));
+    }
+    const stats = el("div", "pc-stats");
+    stats.appendChild(el("span", virtual ? "pc-badge is-warn" : "pc-badge", count ? `${count} ${virtual ? "散作品" : "作品"}` : "空项目"));
+    card.appendChild(stats);
     const enter = () => openProj(virtual ? "" : name); // 未归类卡＝proj ""（散作品层）
     card.addEventListener("click", enter);
-    card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); enter(); } });
+    card.addEventListener("keydown", (e) => { if (e.target !== card) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); enter(); } });
     return card;
   }
 
