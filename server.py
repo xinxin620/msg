@@ -17,7 +17,7 @@ BASE_DIR = Path(__file__).resolve().parent
 MAX_REQUEST_BYTES = 4096
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 ALLOWED_FOLDERS = (
-    Path(r"D:\data\workData\漫时光\画布\images"),
+    Path(r"D:\data\workData\漫时光\画布"),  # 画布资产根：桥接按类型自动分 images/videos/audio，索引递归全收
     Path(r"C:\Users\liliang\msg"),
     BASE_DIR / "uploads",  # 手动上传的素材落这里；随 ALLOWED_FOLDERS 进索引/预览/回收全链路
 )

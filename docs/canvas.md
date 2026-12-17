@@ -70,6 +70,6 @@ API Profile（图/文/视/音）字段与四域配置信封见 `docs/canvas-api.
 
 - CORS 不能绕过；桥接层不接管系统代理。上游被 CORS 拦→回退 `/__textapi/` 是四域共用通道，两条路都失败才报错。
 - 读不了任意 Windows 绝对路径，需上传或 Chromium 选素材目录；`webdir:` 是 handle 键非路径。`showDirectoryPicker()` 须在发起点击的那个 JS 上下文、其首个 `await` 前同步调用（transient user activation），否则丢激活；同源 iframe 在自身点击栈内直调也能弹，委托别的窗口在 postMessage 回调里弹必被拒（抛 NotAllowedError）。
-- 资源管理器打不开；「查看目录」靠 `server.py` 白名单接口（仅 `D:\data\workData\漫时光\画布\images` 与 `C:\Users\liliang\msg`），结果用事件 directory-opened 回传。文件保存优先 File System Access 写已授权目录，失败才回退下载。
+- 资源管理器打不开；「查看目录」＝桥接 `LOCAL_FOLDER_OPEN_PATHS`（根名→绝对路径）查到后走 `server.py` `ALLOWED_FOLDERS` 白名单接口打开，结果用事件 directory-opened 回传。根从 `画布\images` 上移到 `画布` 时两处写死路径都要同步（桥接映射 + server 白名单）。文件保存优先 File System Access 写已授权目录，失败才回退下载。
 - `clipVideo()` 网页版必失败（无 FFmpeg）；最大化用 Fullscreen API，`window.close()` 受策略限制。
 

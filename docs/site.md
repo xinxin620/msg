@@ -33,7 +33,7 @@
 ## 素材管理页 `#media`（三源子 tab）
 | 源 | 内容来源 | 上传落点 | 删除 |
 | --- | --- | --- | --- |
-| 画布 | GET `__media_index` 枚举 `ALLOWED_FOLDERS` 根（画布 images + msg + uploads） | `uploads/` 根（`__media_upload`，accept 含文本类） | server move 进根 `.trash`（可 restore 平铺回根） |
+| 画布 | GET `__media_index` 枚举 `ALLOWED_FOLDERS` 根（画布根递归收 images/videos/audio + msg + uploads） | `uploads/` 根（`__media_upload`，accept 含文本类） | server move 进根 `.trash`（可 restore 平铺回根） |
 | 剧情导演台 | `media-fsa.js` 扫授权根 `导演台/<项目>/剧集/EPxxx/{assets,videos,videos/manual}` + `上传/` | 项目根 `上传/` | `trashMove` 复制进项目根 `.trash/` 再删原件 |
 | 数字人视频 | 扫根 `bridge:motion`（`mroot:`）两层 `数字人/<项目>/<作品>/{videos,audio,drive}`（根名＝数字人塌陷去层；根层散作品归未归类；旧 `webdir:` 单层）+ `上传/` | 项目根 `上传/` | 同上 |
 

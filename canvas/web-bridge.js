@@ -12,7 +12,8 @@
   const ASSET_DISPLAY_ROOT = "D:\\data\\workData\\漫时光\\画布";
   const virtualBlobUrls = new Map();
   const LOCAL_FOLDER_OPEN_PATHS = {
-    images: "D:\\data\\workData\\漫时光\\画布\\images",
+    images: "D:\\data\\workData\\漫时光\\画布\\images", // 旧根名（根=画布\images）仍映射，历史登记路径不失效
+    画布: "D:\\data\\workData\\漫时光\\画布",
     msg: "C:\\Users\\liliang\\msg",
   };
   const nativeFetch = window.fetch.bind(window);
@@ -1093,7 +1094,7 @@
   }
   // ComfyUI 生成物「存后删除原件」：payload.sourceUrl 是 comfy 的 /view?（bundle 自动入库链的 mediaUrl
   // 就是这个形态）时，落盘成功后让 server.py 直接删除输出目录里的原件（项目已存一份，不可还原），
-  // 防 画布/images 与 ComfyUI output 双份。失败静默——宁留双份不误伤。
+  // 防画布资产目录与 ComfyUI output 双份。失败静默——宁留双份不误伤。
   function comfySourceFromUrl(sourceUrl) {
     const raw = typeof sourceUrl === "string" ? sourceUrl : "";
     if (!raw.includes("/view?")) return null;
