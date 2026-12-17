@@ -723,6 +723,59 @@
     await parent.removeEntry(name);
   }
 
+  // 真重命名磁盘条目：token＝裸根（root:/mroot:），relPath＝项目相对路径，newName＝新夹名。
+  // Chrome/Edge 135+ 提供 parentDir.move(旧名, 新名)；旧草案把 move(新名) 挂在子句柄上，
+  // 两种形态都探测。缺能力直接中文报错——绝不做整树复制回退（成片可能几 GB）。
+  async function moveEntry(token, relPath, newName) {
+    const clean = String(newName || "").trim();
+    if (!clean) throw new Error("新名称不能为空");
+    if (/[\\/:*?"<>|]/.test(clean)) throw new Error("新名称含路径非法字符");
+    const segments = splitRel(relPath);
+    if (!segments.length) throw new Error("路径为空，拒绝重命名根目录");
+    const name = segments[segments.length - 1];
+    if (clean === name) return;
+    const root = await rootHandle(token, "readwrite");
+    const parent = segments.length > 1 ? await dirHandle(root, segments.slice(0, -1)) : root;
+    try { await parent.getDirectoryHandle(clean); throw new Error(`已存在同名文件夹「${clean}」`); }
+    catch (e) { if (String(e?.message).startsWith("已存在同名")) throw e; }
+    try {
+      if (typeof parent.move === "function") { await parent.move(name, clean); return; }
+      const child = await parent.getDirectoryHandle(name);
+      if (typeof child.move !== "function") {
+        throw new Error("当前浏览器不支持目录改名，请升级 Chrome/Edge（135+）");
+      }
+      await child.move(clean);
+    } catch (e) {
+      if (e.message.startsWith("当前浏览器不支持")) throw e;
+      throw friendlyError(e, `${name} → ${clean}`);
+    }
+  }
+
+  // root: 卡改名＝磁盘夹改名 + 注册表 token/显示名同步（旧 token 编码的是路径，必须换）。
+  // webdir 卡句柄没有可寻父目录，只改显示名（调用方按域分支）。
+  async function renameRootProject(oldToken, newName) {
+    const parsed = parseRootToken(oldToken);
+    if (!parsed) throw new Error("仅根目录项目支持磁盘改名");
+    const segments = splitRel(parsed.rel);
+    if (!segments.length) throw new Error("根目录本身不是项目，拒绝改名");
+    await moveEntry(prefixOf(parsed.domain), segments.join("/"), newName);
+    const newToken = rootRelToken(segments.slice(0, -1).concat(String(newName).trim()).join("/"), parsed.domain);
+    const list = await listProjects();
+    const found = list.find((item) => item.token === oldToken);
+    if (found) { found.token = newToken; found.name = String(newName).trim(); await saveProjects(list); }
+    return found || { token: newToken, name: String(newName).trim() };
+  }
+
+  // root: 卡删除＝真删磁盘文件夹（清注册表行）；webdir 卡无父句柄，走 removeProject 移卡。
+  async function removeRootProject(token) {
+    const parsed = parseRootToken(token);
+    if (!parsed) throw new Error("仅根目录项目支持磁盘删除");
+    if (!parsed.rel) throw new Error("根目录本身不是项目，拒绝删除");
+    await removeTree(prefixOf(parsed.domain), parsed.rel);
+    const list = await listProjects();
+    await saveProjects(list.filter((item) => item.token !== token));
+  }
+
   // 只查权限不弹窗（requestPermission 会弹系统框；选项目页自动扫描只扫已授权的）。
   async function hasPermission(token) {
     // 根 token＝对应域根句柄在且已授即算可用；相对子目录不存在不在此报错（调用方 NotFoundError 兜）。
@@ -761,11 +814,15 @@
     listDirDetail,
     hasPermission,
     removeTree,
+    moveEntry,
+    renameRootProject,
+    removeRootProject,
     // 一级根目录（story:→root:/motion:→mroot: 两条独立记录）
     ROOT_KEYS,
     STORY_SUBDIR,
     MOTION_SUBDIR,
     domainOfToken,
+    parseRootToken,
     pickRootDirectory,
     pickRootHandle,
     saveRootHandle,

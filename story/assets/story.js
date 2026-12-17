@@ -554,17 +554,7 @@
     removeBtn.addEventListener("click", async () => {
       const project = state.projects.find((p) => p.token === state.token);
       if (!project) return;
-      if (!window.confirm(`从导演台移除「${project.name || "该项目"}」？本地文件不会被删除，可再次添加。`)) return;
-      try {
-        await FS.removeProject(project.token);
-        state.token = "";
-        state.projectName = "";
-        state.episodes = [];
-        await loadProjects();
-        renderDesk();
-      } catch (error) {
-        toast("移除失败：" + (error?.message || error), true);
-      }
+      if (await deleteProject(project)) renderDesk();
     });
     bar.appendChild(removeBtn);
     body.appendChild(bar);
@@ -638,6 +628,37 @@
     }
   }
 
+  // 删除项目：root: 卡＝真删磁盘文件夹（不可恢复，confirm 说清连什么一起没）；
+  // webdir 旧卡没有可寻父目录的句柄，维持「只移除卡片、文件保留」。返回是否已处理（要重刷）。
+  async function deleteProject(project) {
+    const label = project.name || dirNameOf(project.token) || "该项目";
+    const forget = () => {
+      if (state.token !== project.token) return;
+      state.token = ""; state.projectName = ""; state.episodes = [];
+    };
+    try {
+      if (FS.domainOfToken(project.token) === "story") {
+        const dir = dirNameOf(project.token) || label;
+        if (!window.confirm(`删除项目「${label}」＝把磁盘文件夹「${dir}」整个删掉（剧集/出图/成片全没），不可恢复。继续？`)) return false;
+        await FS.removeRootProject(project.token);
+        forget();
+        try { localStorage.removeItem(ACTIVE_EP_KEY(project.token)); } catch (_) {}
+        await loadProjects();
+        toast(`已删除项目「${label}」及其文件夹`);
+      } else {
+        if (!window.confirm(`从导演台移除「${label}」？本地文件不会被删除，可再次添加。`)) return false;
+        await FS.removeProject(project.token);
+        forget();
+        await loadProjects();
+        toast("已移除项目卡（本地文件保留）");
+      }
+      return true;
+    } catch (error) {
+      toast((FS.domainOfToken(project.token) === "story" ? "删除" : "移除") + "失败：" + (error?.message || error), true);
+      return false;
+    }
+  }
+
   function renderEmptyState() {
     const intro = el("div", "desk-intro");
     if (!state.projects.length) {
@@ -691,13 +712,14 @@
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); }
       });
       const dirName = dirNameOf(project.token);
+      const isRootCard = FS.domainOfToken(project.token) === "story";
       card.innerHTML =
         '<div class="pc-top"><span class="pc-icon"><svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg></span>' +
         `<span class="pc-name">${escapeHtml(project.name || "未命名项目")}</span>` +
         '<span class="pc-actions">' +
-        '<button type="button" class="pc-act pc-edit" title="重命名"><svg class="icon" aria-hidden="true"><use href="#s-icon-edit"></use></svg></button>' +
-        '<button type="button" class="pc-act pc-dup" title="复制项目卡（同一目录，不复制剧情文件）"><svg class="icon" aria-hidden="true"><use href="#s-icon-copy"></use></svg></button>' +
-        '<button type="button" class="pc-act pc-del" title="从导演台移除"><svg class="icon" aria-hidden="true"><use href="#s-icon-trash"></use></svg></button>' +
+        `<button type="button" class="pc-act pc-edit" title="${isRootCard ? "重命名（含磁盘文件夹）" : "重命名卡片（不改磁盘目录名）"}"><svg class="icon" aria-hidden="true"><use href="#s-icon-edit"></use></svg></button>` +
+        (isRootCard ? "" : '<button type="button" class="pc-act pc-dup" title="复制项目卡（同一目录，不复制剧情文件）"><svg class="icon" aria-hidden="true"><use href="#s-icon-copy"></use></svg></button>') +
+        `<button type="button" class="pc-act pc-del" title="${isRootCard ? "删除项目＝连磁盘文件夹一起删" : "从导演台移除（保留文件）"}"><svg class="icon" aria-hidden="true"><use href="#s-icon-trash"></use></svg></button>` +
         "</span></div>" +
         `<div class="pc-dir" title="这张卡指向磁盘上的文件夹：${escapeHtml(dirName)}">` +
         '<svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg>' +
@@ -710,16 +732,31 @@
         const name = input.trim();
         if (!name || name === project.name) return;
         try {
-          await FS.renameProject(project.token, name);
-          await loadProjects();
-          if (state.token === project.token) state.projectName = name;
-          toast(`已重命名卡片，仍指向文件夹「${dirName || "未知"}」（不改磁盘目录名）`);
+          const isRoot = FS.domainOfToken(project.token) === "story";
+          if (isRoot) {
+            const moved = await FS.renameRootProject(project.token, name);
+            if (state.token === project.token) {
+              try { // 当前剧集记忆跟着新 token 走，改名后不丢进度
+                const oldKey = ACTIVE_EP_KEY(project.token), newKey = ACTIVE_EP_KEY(moved.token);
+                const v = localStorage.getItem(oldKey);
+                if (v != null) { localStorage.setItem(newKey, v); localStorage.removeItem(oldKey); }
+              } catch (_) {}
+              state.token = moved.token; state.projectName = moved.name;
+            }
+            await loadProjects();
+            toast(`已重命名，磁盘文件夹同步改为「${moved.name}」`);
+          } else {
+            await FS.renameProject(project.token, name);
+            await loadProjects();
+            if (state.token === project.token) state.projectName = name;
+            toast(`已重命名卡片，仍指向文件夹「${dirName || "未知"}」（旧授权目录卡不改磁盘目录名）`);
+          }
           renderDesk();
         } catch (error) {
           toast("重命名失败：" + (error?.message || error), true);
         }
       }));
-      card.querySelector(".pc-dup").addEventListener("click", stop(async () => {
+      card.querySelector(".pc-dup")?.addEventListener("click", stop(async () => {
         try {
           const dup = await FS.duplicateProject(project.token);
           await loadProjects();
@@ -730,16 +767,8 @@
         }
       }));
       card.querySelector(".pc-del").addEventListener("click", stop(async () => {
-        if (!window.confirm(`从导演台移除「${project.name || "该项目"}」？本地文件不会被删除，可再次添加。`)) return;
-        try {
-          await FS.removeProject(project.token);
-          if (state.token === project.token) { state.token = ""; state.projectName = ""; state.episodes = []; }
-          await loadProjects();
-          toast("已移除项目卡（本地文件保留）");
-          renderDesk();
-        } catch (error) {
-          toast("移除失败：" + (error?.message || error), true);
-        }
+        await deleteProject(project);
+        renderDesk();
       }));
       grid.appendChild(card);
       statJobs.push([project, card]);

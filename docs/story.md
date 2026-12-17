@@ -40,8 +40,8 @@
 
 ### 项目卡与统计
 未选项目时 `renderEmptyState()` 渲 `.desk-intro`。卡 `.project-card.pc-rich` **是 `div[role=button]`**（卡内放按钮，button 套 button 非法）。DOM 细节看 `story.js`。
-- **改磁盘目录名＝禁止**：浏览器无目录 rename、server 白名单覆盖不到任意目录；rename/duplicate 只动卡片。token 第三段＝授权时抓的文件夹名（`dirNameOf` 解出），显示名≠文件夹名时下拉补「显示名（指向 文件夹名）」。
-- `renameProject` **同时改注册表条目与 idb token 记录的 `name`**（缺一边下次读回旧名）；`removeProject` 只删注册表与 token 记录；`duplicateProject` **只复制目录授权、不复制剧情文件**（新 token + 克隆同一 `handle`，两卡指向同一物理目录，故意绕开 `isSameEntry` 判重）。
+- **root: 卡改名/删除＝动磁盘**：`moveEntry`＝`parentDir.move(旧名,新名)`（Chrome/Edge 135+，缺能力中文报错，绝不整树复制回退）；改名同步注册表 token+name（`renameRootProject`），删除＝`removeTree` 真删夹后清注册表（`removeRootProject`）。
+- **webdir: 旧卡只动卡片**：句柄无可寻父目录。`renameProject` 同时改注册表条目与 idb 记录 `name`（缺一边读回旧名）；`duplicateProject` 只复制授权不复制文件。token 第三段＝授权时抓的文件夹名（`dirNameOf` 解出），显示名≠文件夹名时下拉补「显示名（指向 文件夹名）」。
 - 统计 `scanProjectStats()`：`hasPermission`（只 query）→ `listDir(剧集)` → 各集并行 `listDirDetail(...,EP_FILE_NAMES)`（第三参 `onlyNames`：大目录逐文件 `getFile()` 拖慢）→ 单集读失败只少计一集。结果存会话内 `projectStats` Map，异步回填。
 - **两个坑**：① 整体套 `withTimeout` 8 秒——IndexedDB 偶发被其他 frame 占锁时 `open` 不回调，try/catch 拦不住挂起的 Promise。② 回填时机：缓存命中时全程无 `await`，建卡循环里调用时 `card.isConnected` 仍 `false` 直接 return。
 
@@ -80,7 +80,7 @@
 
 ## 剧集目录结构
 `<root>/剧集/EPxxx/` 下文件名精确匹配（大小写敏感，清单＝源码 `EP_FILE_NAMES`）各 `.md` + 目录 `assets/` `voices/` `videos/` `videos/manual/`。缺失显「缺」，不放假数据。
-- 移除项目＝删注册表行 + 删 token 记录，不碰本地文件、不碰画布授权；token 与画布资产目录记录同 store 混存，story 只认自己注册表里的 token。
+- 删除分两轨（`deleteProject`，见上）；画布授权记录不受影响，token 与画布资产同 store 混存。
 
 ## 消息契约
 | 方向 | 报文 |

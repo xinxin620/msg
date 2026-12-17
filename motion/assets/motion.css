@@ -74,7 +74,7 @@ button { color: inherit; }
 .top-btn:active { transform: translateY(1px); }
 
 /* ===== 主体 ===== */
-.motion-body { flex: 1; padding: 26px var(--pad) 80px; max-width: 1160px; width: 100%; margin: 0 auto; }
+.motion-body { flex: 1; padding: 26px var(--pad) 80px; width: 100%; }
 .sec { margin: 0 0 13px; display: flex; align-items: baseline; gap: 10px; }
 .sec-num { font: 600 11px/1 var(--font-latin); letter-spacing: 0.1em; color: var(--muted-deep); }
 .sec-title { font-size: 15px; font-weight: 600; color: var(--text); }

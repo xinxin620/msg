@@ -489,6 +489,25 @@
     top.appendChild(el("span", "pc-name", name));
     if (!virtual) {
       const acts = el("span", "pc-actions");
+      const ren = btn("pc-act pc-edit", null, async (e) => {
+        e.stopPropagation();
+        const input = window.prompt(`重命名项目「${name}」＝同时改磁盘文件夹名：`, name);
+        if (input == null) return;
+        const to = safeName(input);
+        if (!to) { toast("新名称不能为空", true); return; }
+        if (to === DATA.UNGROUPED) { toast("「未归类」是保留名", true); return; }
+        try {
+          await FS.moveEntry(state.token, (state.mdir ? state.mdir + "/" : "") + name, to);
+          if (state.proj === name) {
+            state.proj = to;
+            try { localStorage.setItem(LS.proj, to); } catch (_) {}
+          }
+          await refreshLayout();
+          toast(`已改名「${to}」，磁盘文件夹同步`);
+        } catch (err) { toast("重命名失败：" + errText(err), true); }
+      }, "改名（含磁盘文件夹）");
+      ren.appendChild(icon("s-icon-edit"));
+      acts.appendChild(ren);
       const del = btn("pc-act pc-del", null, async (e) => {
         e.stopPropagation();
         const works = (state.layout.projects.find((p) => p.name === name) || {}).works || [];

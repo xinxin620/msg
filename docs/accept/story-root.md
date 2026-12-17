@@ -5,7 +5,7 @@
 19a0. 一级根目录模型：story-fs 有 `bridge:root` 记录 + `root:<相对路径>` token。
     - 未授权根时零回归：`hasRoot()=false` 时 `boot()` 对账整段跳过、所有旧 `webdir:` 卡读写逐字节不变、`root:` token 无记录时报「尚未授权根目录…」中文引导不静默。
     - 已授权根时 `boot()` 自动 `reconcileProjects()`：仅把 `isSameEntry(根\导演台\<卡名>)` 命中且该文件夹含 `剧集/` 的旧卡并轨成 `root:导演台/<名>`（不搬文件、删旧 token、toast 报并入名单）；对不上/缺 `剧集/` 一律保留旧句柄（双轨可继续用），二次跑幂等。
-    - `removeProject`/`renameProject` 对 `root:` 只动注册表不碰 `bridge:root`；`duplicateProject` 对 `root:` 拒绝并说明「一文件夹一卡」。画布链与 `server.py` 零改动。冒烟 `_scratch/story-fs-root.test.js`。
+    - `root:` 卡改名＝磁盘夹同步改名 + 注册表 token 换轨（`renameRootProject`），删除＝真删磁盘夹（`removeRootProject`，confirm 写明不可恢复）；两者都不碰 `bridge:root` 记录。`renameProject` 对 `webdir:` 仅改卡片名；`duplicateProject` 对 `root:` 拒绝（一文件夹一卡，卡上已无复制钮）。浏览器需 Chrome/Edge 135+，低版本改名报中文不静默。画布链与 `server.py` 零改动。
 19a0a-b. 容器即根塌陷：授权目录名==层名（导演台/数字人）时不再套子层——根记录快照 `subdir=""`，项目/作品直接落根下；设置卡回显无 `\导演台` 尾巴、hint 变塌陷版；根选父目录（如 漫时光）仍落 `根\导演台\<名>`。boot/换根后旧形态 `root:导演台/<名>` 卡幂等 prune 到 `root:<名>`（物理不搬），套娃残留（`root:导演台` 卡与空 `<名>` 卡）自动清除，无重复/死卡。
 19a0a-c. 数字人两层「项目→作品」：新模型根下先列项目卡（＋「未归类」＝根层散作品，仅当存在时显），进项目才列作品。建项目＝填名→建夹写 `项目.md`（同名复用）；作品落 `根\<项目>\<作品>\作品.md`；未归类页可勾选散作品「搬进项目」（复制后删源）。旧 `webdir:`/`root:` 存储＝单层无项目层（tab「项目」隐藏，作品仍读 `数字人/<作品>`）。塌陷/带层两态同规则。
 19a0b. 免弹框新建：导演台已授根后点「添加项目」=填名→根下建文件夹→挂卡，全程零系统目录框；未授根时第一次点击直接弹根授权（picker 必须是 handler 首个 await——confirm/prompt 前置会消耗手势激活），第二次点击才建项目。
