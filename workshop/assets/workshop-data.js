@@ -7,7 +7,7 @@
   const SIZE_KEY = "manshiguang:workshop:size";
   const TOPIC_KEY = "manshiguang:workshop:topic";
   const MAX_CARDS = 80;
-  const MAX_REFS = 8;
+  const MAX_REFS = 12;
   const UNCLASSIFIED = "未归类";
   const DOMAIN = "workshop"; // story-fs 根域键（bridge:workshop / wroot:）
 

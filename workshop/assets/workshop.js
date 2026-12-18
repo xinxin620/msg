@@ -195,12 +195,19 @@
     top.appendChild(del);
     root.appendChild(top);
 
-    // 提示词
+    // 提示词：卡内小框 + 放大按钮（弹层大编辑区，可插参考图/结果文件名做图文绑定）
+    const promptWrap = el("div", "pc-promptwrap");
     const prompt = el("textarea", "pc-prompt");
     prompt.value = card.prompt || "";
     prompt.placeholder = "提示词：想画什么写什么（多行可）…";
     prompt.addEventListener("change", () => { card.prompt = prompt.value; touch(card); });
-    root.appendChild(prompt);
+    promptWrap.appendChild(prompt);
+    const maxBtn = el("button", "pc-prompt-max");
+    maxBtn.type = "button"; maxBtn.title = "放大编辑（可插参考图文件名）";
+    maxBtn.appendChild(svgIcon("s-icon-expand"));
+    maxBtn.addEventListener("click", stop(() => openPromptModal(card)));
+    promptWrap.appendChild(maxBtn);
+    root.appendChild(promptWrap);
 
     // 参考图
     const refs = el("div", "pc-refs");
@@ -340,12 +347,24 @@
           else { const x = el("img"); x.src = im.url; cell.appendChild(x); }
         } else if (im.status === "failed") cell.appendChild(svgIcon("s-icon-warn"));
         else cell.appendChild(el("span", null, "…"));
+        if (im.status !== "pending" && !isLive) {
+          const rx = el("button", "res-x");
+          rx.type = "button"; rx.title = im.status === "done" ? "从卡片移除（磁盘文件保留）" : "删除这个失败记录";
+          rx.appendChild(svgIcon("s-icon-close"));
+          rx.addEventListener("click", stop(() => removeImageSlot(card, i)));
+          cell.appendChild(rx);
+        }
         cell.addEventListener("click", () => openDetail(card));
         res.appendChild(cell);
       });
       root.appendChild(res);
     }
     return root;
+  }
+  function removeImageSlot(card, i) {
+    card.images.splice(i, 1);
+    if (!card.images.length && (card.status === "failed" || card.status === "stopped")) { card.status = "draft"; card.error = ""; }
+    touch(card); patchCard(card);
   }
 
   /* ===== ComfyUI 工作流参数弹层 ===== */
@@ -787,7 +806,9 @@
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    if (!detailModal.hidden) { detailModal.hidden = true; detailCard = null; }
+    if (!confirmModal.hidden) settleConfirm(false);
+    else if (!promptModal.hidden) { promptModal.hidden = true; const c = promptCard; promptCard = null; if (c) { touch(c); patchCard(c); } }
+    else if (!detailModal.hidden) { detailModal.hidden = true; detailCard = null; }
     else if (!paramsModal.hidden) { paramsModal.hidden = true; paramsCard = null; }
     else if (!refModal.hidden) { refModal.hidden = true; refTargetCard = null; }
   });
@@ -799,11 +820,96 @@
     else paramsCard = null;
   }));
 
+  /* ===== 页内确认弹层（别用 window.confirm：被「禁止再创建对话框」或宿主 iframe 静默吞掉＝点了没反应） ===== */
+  const confirmModal = $("#confirmModal");
+  let confirmResolve = null;
+  function askConfirm(title, text, yesLabel) {
+    return new Promise((resolve) => {
+      $("#confirmTitle").textContent = title;
+      $("#confirmText").textContent = text;
+      $("#confirmYes").textContent = yesLabel || "删除";
+      confirmResolve = resolve;
+      confirmModal.hidden = false;
+    });
+  }
+  function settleConfirm(ok) {
+    confirmModal.hidden = true;
+    const fn = confirmResolve; confirmResolve = null;
+    if (fn) fn(ok);
+  }
+  $("#confirmYes").addEventListener("click", () => settleConfirm(true));
+  $("#confirmNo").addEventListener("click", () => settleConfirm(false));
+  confirmModal.addEventListener("click", (e) => { if (e.target === confirmModal) settleConfirm(false); });
+
+  /* ===== 提示词弹层：大编辑区 + 参考图/结果图缩略（点缩略图插文件名，图与词绑定） ===== */
+  const promptModal = $("#promptModal");
+  let promptCard = null;
+  $("#promptArea").addEventListener("input", () => { // 常驻节点：只绑一次，写当前卡（别在 open 里反复挂）
+    if (promptCard) { promptCard.prompt = $("#promptArea").value; touch(promptCard); }
+  });
+  async function openPromptModal(card) {
+    promptCard = card;
+    $("#promptTitle").textContent = "提示词 · " + (card.title || D().autoTitle(card.prompt));
+    const area = $("#promptArea");
+    area.value = card.prompt || "";
+    const host = $("#promptImgs");
+    host.replaceChildren();
+    const chips = (list, label, getName) => {
+      if (!list.length) return;
+      host.appendChild(el("p", "prompt-imgs-label", label));
+      const row = el("div", "prompt-imgs-row");
+      list.forEach((item) => {
+        const name = getName(item);
+        const cell = el("button", "prompt-img");
+        cell.type = "button"; cell.title = "插入文件名：" + name;
+        const im = el("img");
+        if (item.url) im.src = item.url;
+        else if (item.blob) im.src = item.url = URL.createObjectURL(item.blob);
+        if (im.src) cell.appendChild(im); else cell.classList.add("is-missing");
+        cell.appendChild(el("span", "pi-name", name || "—"));
+        cell.addEventListener("click", () => {
+          const pos = area.selectionStart == null ? area.value.length : area.selectionStart;
+          area.value = area.value.slice(0, pos) + name + area.value.slice(area.selectionEnd || pos);
+          area.dispatchEvent(new Event("input"));
+          area.focus();
+          area.setSelectionRange(pos + name.length, pos + name.length);
+        });
+        row.appendChild(cell);
+        if (!im.src && item.status === "done") { // 重开页的结果图：磁盘补预览
+          loadDiskUrl(card, card.images.indexOf(item)).then((url) => {
+            if (url && promptCard === card) { im.src = url; cell.appendChild(im); cell.classList.remove("is-missing"); }
+          }).catch(() => {});
+        }
+      });
+      host.appendChild(row);
+    };
+    chips((card.refs || []).filter((r) => r.blob || r.url), "参考图", (r) => r.name);
+    chips((card.images || []).filter((im) => im.status === "done"), "结果图", (im) => im.file);
+    promptModal.hidden = false;
+  }
+  $("#promptClose").addEventListener("click", async () => {
+    promptModal.hidden = true;
+    const card = promptCard;
+    promptCard = null;
+    if (card) { touch(card); patchCard(card); }
+  });
+  $("#promptCopy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("#promptArea").value); toast("已复制提示词"); }
+    catch (_) { toast("复制失败，请手动全选复制", true); }
+  });
+  promptModal.addEventListener("click", (e) => {
+    if (e.target !== promptModal) return;
+    promptModal.hidden = true;
+    const card = promptCard; promptCard = null;
+    if (card) { touch(card); patchCard(card); }
+  });
+
   /* ===== 卡片增删 ===== */
-  function removeCard(card) {
+  async function removeCard(card) {
     const entry = running.get(card.id);
     if (entry) { entry.jobIds.forEach((id) => JOBS().stopped(id, "删卡终止")); entry.ctrl.abort(); running.delete(card.id); if (!running.size) stopBeat(); }
-    if (!window.confirm(`删除卡片「${card.title || D().autoTitle(card.prompt) || "未命名"}」？\n已落盘的文件保留在存储根，只删本页记录。`)) return;
+    const ok = await askConfirm("删除卡片", `删除卡片「${card.title || D().autoTitle(card.prompt) || "未命名"}」？已落盘的文件保留在存储根，只删本页记录。`, "删除");
+    if (!ok) return;
     purgeCardRefs(card);
     state.cards = state.cards.filter((c) => c.id !== card.id);
     saveIndex(); render();

@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>图片工坊 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
-    <link rel="stylesheet" href="assets/workshop.css?v=20261218-4" />
+    <link rel="stylesheet" href="assets/workshop.css?v=20261218-6" />
     <script>
       (() => {
-        const currentVersion = "20261218-4";
+        const currentVersion = "20261218-6";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -98,6 +98,34 @@
       </div>
     </div>
 
+    <!-- 提示词弹层：大编辑区 + 参考图/结果图（点缩略图把文件名插到光标处） -->
+    <div class="ws-modal" id="promptModal" hidden>
+      <div class="modal-panel prompt-panel">
+        <div class="modal-head">
+          <strong id="promptTitle">提示词</strong>
+          <p class="modal-note">点下方缩略图把文件名插到光标处（工作流按文件名引用素材时用）。</p>
+          <div class="modal-actions">
+            <button type="button" class="ghost-btn" id="promptCopy">复制</button>
+            <button type="button" class="ghost-btn" id="promptClose">完成</button>
+          </div>
+        </div>
+        <textarea class="prompt-area" id="promptArea" placeholder="提示词：想画什么写什么（多行可）…"></textarea>
+        <div class="prompt-imgs" id="promptImgs"></div>
+      </div>
+    </div>
+
+    <!-- 页内确认弹层：原生 confirm 会被「禁止更多对话框」/iframe 静默吞掉，删除必须可见可点 -->
+    <div class="ws-modal confirm-modal" id="confirmModal" hidden>
+      <div class="modal-panel confirm-panel">
+        <div class="modal-head"><strong id="confirmTitle">确认</strong></div>
+        <p class="confirm-text" id="confirmText"></p>
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" id="confirmNo">取消</button>
+          <button type="button" class="ghost-btn is-danger" id="confirmYes">删除</button>
+        </div>
+      </div>
+    </div>
+
     <!-- ComfyUI 工作流参数弹层：分组开关 + 可覆写参数（改动只落当前卡） -->
     <div class="ws-modal" id="paramsModal" hidden>
       <div class="modal-panel params-panel">
@@ -123,6 +151,7 @@
       <symbol id="s-icon-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" /></symbol>
       <symbol id="s-icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
       <symbol id="s-icon-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m20 16-5-5L5 20" /></symbol>
+      <symbol id="s-icon-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" /></symbol>
       <symbol id="s-icon-warn" viewBox="0 0 24 24"><path d="M12 9v5M12 17h.01M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></symbol>
     </svg>
 
@@ -132,9 +161,9 @@
     <script defer src="../canvas/comfy-pool.js?v=20261210-2"></script>
     <script src="../canvas/yunwu-pricing.js?v=20261211-18"></script>
     <script src="../story/assets/story-fs.js?v=20261217-3"></script>
-    <script src="../story/assets/story-img.js?v=20261217-1"></script>
+    <script src="../story/assets/story-img.js?v=20261218-1"></script>
     <script src="../tasks/assets/task-jobs.js?v=20261217-1"></script>
-    <script src="assets/workshop-data.js?v=20261218-2"></script>
-    <script src="assets/workshop.js?v=20261218-4" defer></script>
+    <script src="assets/workshop-data.js?v=20261218-3"></script>
+    <script src="assets/workshop.js?v=20261218-6" defer></script>
   </body>
 </html>
