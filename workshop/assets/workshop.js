@@ -272,10 +272,17 @@
       tSel.addEventListener("change", () => { card.profileId = tSel.value; card.model = ""; touch(card); patchCard(card); });
       opts.appendChild(tSel);
       const transit = state.api.transits.find((t) => t.id === (card.profileId || state.api.profileId)) || null;
+      const I = IMG();
+      // 模型项追加「（单价 · 分辨率）」——与 story 确认台同口径（价目/规格表在 story-img，未命中显裸名不猜价）。
+      const modelLabel = (m) => {
+        let suffix = "";
+        try { suffix = I?.priceSpecLabel?.(transit?.base || "", m) || ""; } catch (_) {}
+        return m + suffix;
+      };
       const mSel = el("select");
       const mph = el("option", null, "默认模型"); mph.value = ""; mSel.appendChild(mph);
       ((transit && transit.models) || []).forEach((m) => {
-        const op = el("option", null, m); op.value = m; if (card.model === m) op.selected = true; mSel.appendChild(op);
+        const op = el("option", null, modelLabel(m)); op.value = m; if (card.model === m) op.selected = true; mSel.appendChild(op);
       });
       mSel.addEventListener("change", () => { card.model = mSel.value; touch(card); });
       opts.appendChild(mSel);
