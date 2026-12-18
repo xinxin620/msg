@@ -19,9 +19,9 @@
 
 ## 图片工坊域（`workshop/`）
 - 组成：`index.html` + `assets/workshop-data.js`（纯逻辑，双导出可 node require）+ `workshop.js`（视图）+ `workshop.css`（同 story 浅色 token，禁紫）。脚本清单载 story-fs/story-img/task-jobs 复用层，**不载 usage-meter**（story/motion 出图页同口径）。
-- 卡＝一次出图任务：提示词+参考图（≤12）+后端（comfy/api）；一次生成＝新出一张并自动落盘（无张数选择，历史结果累积在卡内）；状态机 draft→queued→running→done|failed|stopped 与台账 status 互转；每出一张＝台账一行（`work=card.id,segNo=i`）。
+- 卡＝一次出图任务：提示词+参考图（≤12）+后端（comfy/api）；一次生成＝新出一张并自动落盘（历史累积在卡内），每槽快照当次 `images[i].prompt`（换词仍可回看旧词，详情「用这词」写回）；状态机 draft→queued→running→done|failed|stopped 与台账互转；每出一张＝台账一行（`work=card.id,segNo=i`）。
 - 结果缩略逐槽可删（`res-x`，非 running 时出；done 只移出卡片磁盘留，failed/stopped 清失败记录，槽删空且卡是 failed/stopped 则回落 draft）——失败记录不占位删不掉＝早期无单槽删除 + 原生 `confirm` 被「禁止再创建对话框」/iframe 静默吞掉所致，**删卡/删槽改页内确认弹层**（`#confirmModal`），别再用 `window.confirm`。
-- 提示词框右上放大钮开 `#promptModal`：大编辑区 + 参考图/结果图缩略，点缩略图把**文件名插到光标处**（图↔词绑定，工作流按名引素材）。
+- 卡上无提示词框，只有 `pc-promptbtn`（显首行预览）开 `#promptModal`：大编辑区 + 参考图/结果图缩略，点缩略图把**文件名插到光标处**（图↔词绑定，工作流按名引素材）；新建卡直接开此弹层。
 - 出图：`IMG.generateImageComfy({refs})`（refs 逐张 upload 本机→`applyRefImages`，无槽报错引导换流）/ `IMG.generateImage`（**API 后端无参考图通道**，UI 置灰说明）；卡内逐张串行提交，ComfyUI 每张各自走池（多机并行、单机排队＝预期，无假进度）。
 - 落盘：`<wroot:sub>/出图/<主题>/<卡id>/img-N.png + 记录.md`；`sub=effectiveSubdir("workshop")` 必读勿硬编码；同卡重跑 `nextImageName` 取下一空名不覆盖。未授根＝照常出图、仅页内 blob 预览+下载，顶栏徽标指路设置→常用。
 - 卡片索引＝localStorage（键见 `docs/keys.md`，≤80 卡）；**参考图 blob 落 IndexedDB**（库 `manshiguang-workshop-refs`/store `blobs`，LS 只存 `{name,rid}`，boot 按 rid 回填＝重开免重传；删槽/删卡即删，boot 后孤儿清扫；老数据无 rid 仍显「重传」）；结果回显优先内存 blob，缺则 `readBlob` 现取。

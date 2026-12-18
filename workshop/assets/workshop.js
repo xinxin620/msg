@@ -195,19 +195,16 @@
     top.appendChild(del);
     root.appendChild(top);
 
-    // 提示词：卡内小框 + 放大按钮（弹层大编辑区，可插参考图/结果文件名做图文绑定）
-    const promptWrap = el("div", "pc-promptwrap");
-    const prompt = el("textarea", "pc-prompt");
-    prompt.value = card.prompt || "";
-    prompt.placeholder = "提示词：想画什么写什么（多行可）…";
-    prompt.addEventListener("change", () => { card.prompt = prompt.value; touch(card); });
-    promptWrap.appendChild(prompt);
-    const maxBtn = el("button", "pc-prompt-max");
-    maxBtn.type = "button"; maxBtn.title = "放大编辑（可插参考图文件名）";
-    maxBtn.appendChild(svgIcon("s-icon-expand"));
-    maxBtn.addEventListener("click", stop(() => openPromptModal(card)));
-    promptWrap.appendChild(maxBtn);
-    root.appendChild(promptWrap);
+    // 提示词：卡上只留按钮（点开弹层编辑），按钮内显首行预览
+    const pBtn = el("button", "pc-promptbtn");
+    pBtn.type = "button";
+    pBtn.title = "编辑提示词（弹层可插参考图文件名）";
+    pBtn.appendChild(el("span", "pb-label", "提示词"));
+    const cur = String(card.prompt || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0];
+    pBtn.appendChild(el("span", "pb-text" + (cur ? "" : " is-empty"), cur || "写提示词…"));
+    pBtn.appendChild(svgIcon("s-icon-expand"));
+    pBtn.addEventListener("click", stop(() => openPromptModal(card)));
+    root.appendChild(pBtn);
 
     // 参考图
     const refs = el("div", "pc-refs");
@@ -341,7 +338,7 @@
       const res = el("div", "pc-results");
       card.images.forEach((im, i) => {
         const cell = el("div", "res-thumb " + (im.status === "done" ? "" : im.status === "failed" ? "is-failed" : "is-pending"));
-        cell.title = [im.file, im.error].filter(Boolean).join(" — ") || STATUS_TEXT()[card.status];
+        cell.title = [im.file, im.error, im.prompt && "当次提示词：" + im.prompt.split(/\r?\n/)[0]].filter(Boolean).join(" — ") || STATUS_TEXT()[card.status];
         if (im.status === "done") {
           if (!im.url) loadDiskUrl(card, i).then((url) => { if (url) { const x = el("img"); x.src = url; cell.replaceChildren(x); } });
           else { const x = el("img"); x.src = im.url; cell.appendChild(x); }
@@ -595,7 +592,8 @@
     // 一次生成＝新出一张并自动落盘（历史结果保留在卡内，不再有张数选择）。
     const oldImages = Array.isArray(card.images) ? card.images : [];
     const slot = oldImages.length;
-    card.images = oldImages.concat([{ status: "pending", file: "" }]);
+    // 槽位快照当次提示词：换词再生成也查得到每张图用的旧词
+    card.images = oldImages.concat([{ status: "pending", file: "", prompt: promptText }]);
     card.error = "";
     card.status = "queued";
     card.jobIds = [];
@@ -620,7 +618,7 @@
           const ext = D().extFromMime(mime);
           const taken = card.images.map((x) => x.file).filter(Boolean);
           const name = D().nextImageName(taken, `img-${i + 1}`, ext);
-          card.images[i] = { status: "done", file: name, blob, url: URL.createObjectURL(blob), mime };
+          card.images[i] = { status: "done", file: name, blob, url: URL.createObjectURL(blob), mime, prompt: promptText };
           if (state.root.granted) { try { await writeResult(card, name, blob, mime); } catch (error) { card.images[i].saved = false; card.error = `落盘失败：${error?.message || error}`; } }
           else card.images[i].saved = false;
           const J = JOBS();
@@ -628,9 +626,9 @@
           patchCard(card);
         } catch (error) {
           const J = JOBS();
-          if (error && error.name === "AbortError") { card.images[i] = { status: "stopped", file: "" }; J.stopped(jobId, "已停止"); card.status = "stopped"; }
+          if (error && error.name === "AbortError") { card.images[i] = { status: "stopped", file: "", prompt: promptText }; J.stopped(jobId, "已停止"); card.status = "stopped"; }
           else {
-            card.images[i] = { status: "failed", file: "", error: error?.message || String(error) };
+            card.images[i] = { status: "failed", file: "", error: error?.message || String(error), prompt: promptText };
             J.fail(jobId, error);
             card.error = error?.message || String(error);
             card.status = "failed";
@@ -726,7 +724,7 @@
       "", "## 提示词", "", String(card.prompt || "").trim(), "",
       "## 参数", "", "```json", JSON.stringify({ edits: card.edits, offGroups: card.offGroups, ratio: card.ratio, imageSize: card.imageSize }, null, 2), "```", "",
       "## 文件", "",
-      ...(card.images || []).map((im) => `- ${im.file || "（未落盘）"} · ${im.status}${im.error ? " · " + im.error : ""}`),
+      ...(card.images || []).map((im) => `- ${im.file || "（未落盘）"} · ${im.status}${im.error ? " · " + im.error : ""}${im.prompt ? "\n  - 当次提示词：" + String(im.prompt).replace(/\r?\n/g, " ") : ""}`),
     ];
     await F.writeText(F.rootRelToken("", "workshop"), diskRel(card, "记录.md"), lines.join("\n"));
   }
@@ -768,8 +766,23 @@
       const url = im.url || await loadDiskUrl(card, card.images.indexOf(im));
       if (url) { const x = el("img"); x.src = url; x.alt = im.file || ""; cell.appendChild(x); }
       else cell.appendChild(el("div", "res-thumb is-pending", im.status === "failed" ? "失败" : "无图"));
+      if (im.prompt) {
+        const pb = el("p", "cell-prompt");
+        pb.textContent = im.prompt;
+        cell.appendChild(pb);
+      }
       const foot = el("div", "cell-foot");
       foot.appendChild(el("span", "grow", im.file || im.error || im.status));
+      if (im.prompt && im.prompt !== (card.prompt || "").trim()) {
+        const reuse = el("button", "ghost-btn", "用这词");
+        reuse.type = "button"; reuse.title = "把这轮的提示词写回卡片并编辑";
+        reuse.addEventListener("click", () => {
+          card.prompt = im.prompt; touch(card); patchCard(card);
+          detailModal.hidden = true; detailCard = null; // 别留详情层在底下叠着
+          openPromptModal(card);
+        });
+        foot.appendChild(reuse);
+      }
       if (im.status === "done") {
         const dl = el("button", "ghost-btn", "下载");
         dl.type = "button"; dl.addEventListener("click", () => downloadImage(im));
@@ -921,8 +934,7 @@
     if (card.backend === "api") card.profileId = state.api.profileId;
     state.cards.unshift(card);
     saveIndex(); render();
-    const node = body.querySelector(`[data-card="${CSS.escape(card.id)}"] .pc-prompt`);
-    if (node) node.focus();
+    openPromptModal(card); // 卡上无提示词框：新卡直接开弹层落笔
   }
   $("#newBtn").addEventListener("click", () => newCard());
   $("#refreshBtn").addEventListener("click", () => { refreshRoot().then(refreshBackends); });

@@ -81,7 +81,8 @@
       const o = Object.assign({}, c);
       // blob 不进 localStorage：参考图留名字+rid（blob 在 IndexedDB，boot 时按 rid 回填），结果图留 file/saved
       o.refs = (c.refs || []).map((r) => ({ name: r.name, rid: r.rid || "" }));
-      o.images = (c.images || []).map((im) => ({ file: im.file, status: im.status, saved: !!im.saved, error: im.error || "" }));
+      // prompt＝该轮生成时的提示词快照（换词再生成后仍可回看每张图的旧词）
+      o.images = (c.images || []).map((im) => ({ file: im.file, status: im.status, saved: !!im.saved, error: im.error || "", prompt: im.prompt || "" }));
       return o;
     });
     return writeJson(CARDS_KEY, { v: 1, cards: pruneCards(slim) });

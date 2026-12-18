@@ -143,24 +143,18 @@ button { color: inherit; }
 .pc-del:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
 .pc-del .icon { width: 14px; height: 14px; }
 
-.pc-prompt {
-  width: 100%; min-height: 58px; resize: vertical;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background: var(--bg-soft); color: var(--text);
-  font: inherit; font-size: 13px; line-height: 1.5; padding: 8px 10px;
-}
-.pc-prompt:focus { border-color: var(--secondary); background: var(--surface); outline: none; }
-
 .pc-refs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.pc-promptwrap { position: relative; }
-.pc-promptwrap .pc-prompt { padding-right: 34px; }
-.pc-prompt-max {
-  position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; padding: 0;
-  display: grid; place-items: center; border: 1px solid var(--border); border-radius: 7px;
-  background: var(--surface); color: var(--muted); cursor: pointer; transition: 0.14s ease;
+.pc-promptbtn {
+  width: 100%; display: flex; align-items: center; gap: 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-soft); color: var(--text); cursor: pointer;
+  font: inherit; font-size: 13px; padding: 8px 10px; text-align: left; transition: 0.14s ease;
 }
-.pc-prompt-max:hover { border-color: var(--secondary); color: var(--secondary); }
-.pc-prompt-max .icon { width: 13px; height: 13px; }
+.pc-promptbtn:hover { border-color: var(--secondary); background: var(--surface); }
+.pc-promptbtn .pb-label { flex: 0 0 auto; font-size: 11.5px; color: var(--muted); }
+.pc-promptbtn .pb-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft); }
+.pc-promptbtn .pb-text.is-empty { color: var(--muted); font-style: italic; }
+.pc-promptbtn .icon { flex: 0 0 auto; width: 13px; height: 13px; color: var(--muted); }
 .res-x {
   position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; padding: 0;
   border: 0; border-radius: 5px; background: rgba(26, 26, 26, 0.62); color: #fff;
@@ -260,6 +254,7 @@ button { color: inherit; }
 .detail-cell { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; background: var(--bg-soft); }
 .detail-cell img { width: 100%; display: block; background: #fff; }
 .detail-cell .cell-foot { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 12px; color: var(--text-soft); }
+.cell-prompt { margin: 0; padding: 7px 10px; font-size: 12px; line-height: 1.5; color: var(--muted-deep); background: var(--surface); border-top: 1px dashed var(--border); white-space: pre-wrap; word-break: break-word; max-height: 88px; overflow: auto; }
 .detail-cell .cell-foot .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail-meta { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; max-height: 120px; overflow: auto; }
 
