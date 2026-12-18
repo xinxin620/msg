@@ -295,10 +295,16 @@
       sSel.addEventListener("change", () => { card.imageSize = sSel.value; touch(card); });
       opts.appendChild(sSel);
     }
-    root.appendChild(opts);
 
-    // ComfyUI 参数抽屉（含分组开关）：参数按钮并入选项行，展开的参数面板在下一行
-    if (card.backend === "comfy" && card.workflowPath) root.appendChild(makeParamsArea(card, opts));
+    // ComfyUI 参数弹窗入口：只放在选项行，点击弹窗，不改卡片布局
+    if (card.backend === "comfy" && card.workflowPath) {
+      const paramBtn = el("button", "btn-ghost", "参数");
+      paramBtn.type = "button";
+      paramBtn.style.cssText = "padding:5px 12px;font-size:12.5px";
+      paramBtn.addEventListener("click", stop(() => openParamsModal(card)));
+      opts.appendChild(paramBtn);
+    }
+    root.appendChild(opts);
 
     // 动作行
     const acts = el("div", "pc-actions");
@@ -342,24 +348,18 @@
     return root;
   }
 
-  /* ===== ComfyUI 工作流参数抽屉 ===== */
-  function makeParamsArea(card, optsRow) {
-    const toggle = el("button", "btn-ghost");
-    toggle.type = "button"; toggle.textContent = "参数";
-    toggle.style.cssText = "padding:5px 12px;font-size:12.5px";
-    const fields = el("div", "pc-params-fields");
-    fields.style.cssText = "display:none;gap:8px;flex-wrap:wrap;width:100%;align-items:center";
-    toggle.addEventListener("click", stop(() => {
-      if (fields.childElementCount) { fields.style.display = fields.style.display === "none" ? "flex" : "none"; return; }
-      toggle.disabled = true; toggle.textContent = "参数读取中…";
-      loadParamsInto(card, fields).finally(() => { toggle.disabled = false; toggle.textContent = "参数"; fields.style.display = "flex"; });
-    }));
-    if (optsRow) optsRow.appendChild(toggle);
-    const area = el("div", "pc-params");
-    area.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center";
-    area.appendChild(fields);
-    return area;
+  /* ===== ComfyUI 工作流参数弹层 ===== */
+  const paramsModal = $("#paramsModal");
+  let paramsCard = null;
+  function openParamsModal(card) {
+    paramsCard = card;
+    $("#paramsTitle").textContent = "工作流参数 · " + (card.title || D().autoTitle(card.prompt));
+    const host = $("#paramsBody");
+    host.replaceChildren(el("span", "opt-label", "参数读取中…"));
+    paramsModal.hidden = false;
+    void loadParamsInto(card, host);
   }
+  $("#paramsClose").addEventListener("click", () => { paramsModal.hidden = true; paramsCard = null; });
   async function loadParamsInto(card, host) {
     const I = IMG();
     try {
@@ -367,6 +367,7 @@
         I.comfyWorkflowGroups(card.workflowPath).catch(() => ({ groups: [], seed: [] })),
         I.comfyWorkflowFields(card.workflowPath, card.offGroups || []),
       ]);
+      host.replaceChildren();
       groups.forEach((g) => {
         const lab = el("label", "adopt-item");
         lab.style.cssText = "display:inline-flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer";
@@ -409,6 +410,7 @@
       });
       if (!groups.length && !fieldsList.length) host.appendChild(el("span", "opt-label", "该工作流没有可覆写的参数"));
     } catch (error) {
+      host.replaceChildren();
       host.appendChild(el("span", "pc-err", `参数读取失败：${error?.message || error}`));
     }
   }
@@ -715,9 +717,16 @@
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (!detailModal.hidden) { detailModal.hidden = true; detailCard = null; }
+    else if (!paramsModal.hidden) { paramsModal.hidden = true; paramsCard = null; }
     else if (!refModal.hidden) { refModal.hidden = true; refTargetCard = null; }
   });
-  [refModal, detailModal].forEach((m) => m.addEventListener("click", (e) => { if (e.target === m) { m.hidden = true; refTargetCard = null; detailCard = null; } }));
+  [refModal, detailModal, paramsModal].forEach((m) => m.addEventListener("click", (e) => {
+    if (e.target !== m) return;
+    m.hidden = true;
+    if (m === refModal) refTargetCard = null;
+    else if (m === detailModal) detailCard = null;
+    else paramsCard = null;
+  }));
 
   /* ===== 卡片增删 ===== */
   function removeCard(card) {

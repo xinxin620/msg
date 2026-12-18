@@ -247,6 +247,9 @@ button { color: inherit; }
 .detail-cell .cell-foot .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail-meta { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; max-height: 120px; overflow: auto; }
 
+.params-panel { width: min(760px, 96vw); }
+.params-body { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; overflow: auto; padding: 2px; }
+
 /* ===== 空态 / toast ===== */
 .ws-empty {
   padding: 60px 24px; text-align: center; border: 1px dashed var(--border-strong);
