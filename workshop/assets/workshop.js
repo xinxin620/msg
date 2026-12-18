@@ -297,8 +297,8 @@
     }
     root.appendChild(opts);
 
-    // ComfyUI 参数抽屉（含分组开关）
-    if (card.backend === "comfy" && card.workflowPath) root.appendChild(makeParamsArea(card));
+    // ComfyUI 参数抽屉（含分组开关）：参数按钮并入选项行，展开的参数面板在下一行
+    if (card.backend === "comfy" && card.workflowPath) root.appendChild(makeParamsArea(card, opts));
 
     // 动作行
     const acts = el("div", "pc-actions");
@@ -343,20 +343,20 @@
   }
 
   /* ===== ComfyUI 工作流参数抽屉 ===== */
-  function makeParamsArea(card) {
-    const area = el("div", "pc-params");
-    area.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center";
+  function makeParamsArea(card, optsRow) {
     const toggle = el("button", "btn-ghost");
     toggle.type = "button"; toggle.textContent = "参数";
     toggle.style.cssText = "padding:5px 12px;font-size:12.5px";
-    const fields = el("div");
-    fields.style.cssText = "display:none;gap:8px;flex-wrap:wrap;width:100%";
+    const fields = el("div", "pc-params-fields");
+    fields.style.cssText = "display:none;gap:8px;flex-wrap:wrap;width:100%;align-items:center";
     toggle.addEventListener("click", stop(() => {
       if (fields.childElementCount) { fields.style.display = fields.style.display === "none" ? "flex" : "none"; return; }
       toggle.disabled = true; toggle.textContent = "参数读取中…";
       loadParamsInto(card, fields).finally(() => { toggle.disabled = false; toggle.textContent = "参数"; fields.style.display = "flex"; });
     }));
-    area.appendChild(toggle);
+    if (optsRow) optsRow.appendChild(toggle);
+    const area = el("div", "pc-params");
+    area.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center";
     area.appendChild(fields);
     return area;
   }
