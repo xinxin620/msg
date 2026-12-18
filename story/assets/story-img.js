@@ -890,22 +890,27 @@
   // 把上传后的文件名写进工作流图片输入节点。opts={authoritative,types}：
   // LoadImage 类按序填多槽；authoritative 且加载节点多于上传数时删多余；
   // DT_MediaLoader 按 authoritative 覆写/追加；其余自带素材加载器放行不注入。
+  // 混合流（LoadImage + 素材包并存）判据同画布 injectUpstreamMedia：普通槽吃前 primaryCount 张、
+  // 剩余进素材包并覆写。旧版 loadNodes.length 即 return，素材包烧死的旧文件名不清 →
+  // 提交必报「media_state - 素材文件不存在」。
   function applyRefImages(promptObj, uploaded, opts = {}) {
     const { authoritative = true, types = null } = opts;
     const loadNodes = Object.entries(promptObj || {}).filter(([, n]) => WF_MEDIA_LOADERS[n?.class_type]?.kind === "image");
-    uploaded.forEach((ref, i) => {
+    const hasBundle = Object.values(promptObj || {}).some((n) => n?.class_type === WF_DT_BUNDLE_CLASS);
+    const primaryCount = hasBundle ? Math.min(loadNodes.length, uploaded.length) : uploaded.length;
+    for (let i = 0; i < primaryCount; i++) {
       const target = loadNodes[Math.min(i, loadNodes.length - 1)];
-      if (!target) return;
+      if (!target) continue;
       const [, node] = target;
       const field = WF_MEDIA_LOADERS[node.class_type].field;
-      if (node.inputs && typeof node.inputs === "object") node.inputs[field] = refName(ref);
-      else node.inputs = { [field]: refName(ref) };
-    });
+      if (node.inputs && typeof node.inputs === "object") node.inputs[field] = refName(uploaded[i]);
+      else node.inputs = { [field]: refName(uploaded[i]) };
+    }
     if (authoritative && loadNodes.length && uploaded.length < loadNodes.length) {
       dropExtraLoaders(promptObj, "image", uploaded.length, types);
     }
-    if (loadNodes.length) return true;
-    if (applyDtMediaState(promptObj, uploaded, authoritative)) return true;
+    const bundleWritten = hasBundle ? applyDtMediaState(promptObj, uploaded.slice(primaryCount), authoritative) : false;
+    if (loadNodes.length || bundleWritten) return true;
     if (Object.values(promptObj || {}).some((n) => WF_MEDIA_BUNDLE_RE.test(String(n?.class_type || "")))) return true;
     return uploaded.length > 0;
   }
@@ -940,26 +945,27 @@
 
   // 参考音色注入（02 人物绑的音频 → 工作流音频槽），与 applyRefImages 同形但两处刻意不同：
   // ① 音频数 > 槽数时**不轮转复用**（把 A 的嗓子喂进 B 的嘴是语义错误，图片复用同一底图无害）——
-  //    只填前 N 槽，返回未注入数供上层告警；② 没有 LoadAudio 节点时走 DT_MediaLoader 的 audios 段。
+  //    只填前 N 槽，返回未注入数供上层告警；② 混合/无 LoadAudio 时剩余（或全部）进 DT_MediaLoader 的 audios 段并覆写。
   // 返回 {ok, dropped}：ok=false＝没有任何音频输入节点（与 hasAudioInput 同判据）。上层只告警、不拦出片。
   function applyRefAudios(promptObj, uploaded, opts = {}) {
     const { authoritative = true, types = null } = opts;
     const loadNodes = Object.entries(promptObj || {}).filter(([, n]) => WF_MEDIA_LOADERS[n?.class_type]?.kind === "audio");
-    if (loadNodes.length) {
-      const keep = Math.min(uploaded.length, loadNodes.length);
-      uploaded.slice(0, keep).forEach((ref, i) => {
-        const [, node] = loadNodes[i];
-        const field = WF_MEDIA_LOADERS[node.class_type].field;
-        if (node.inputs && typeof node.inputs === "object") node.inputs[field] = refName(ref);
-        else node.inputs = { [field]: refName(ref) };
-      });
-      if (authoritative && uploaded.length < loadNodes.length) {
-        dropExtraLoaders(promptObj, "audio", uploaded.length, types);
-      }
-      return { ok: true, dropped: Math.max(0, uploaded.length - keep) };
+    const hasBundle = Object.values(promptObj || {}).some((n) => n?.class_type === WF_DT_BUNDLE_CLASS);
+    const keep = Math.min(uploaded.length, loadNodes.length);
+    uploaded.slice(0, keep).forEach((ref, i) => {
+      const [, node] = loadNodes[i];
+      const field = WF_MEDIA_LOADERS[node.class_type].field;
+      if (node.inputs && typeof node.inputs === "object") node.inputs[field] = refName(ref);
+      else node.inputs = { [field]: refName(ref) };
+    });
+    if (authoritative && loadNodes.length && uploaded.length < loadNodes.length) {
+      dropExtraLoaders(promptObj, "audio", uploaded.length, types);
     }
-    if (applyDtMediaState(promptObj, uploaded, authoritative, "audio")) {
-      return { ok: true, dropped: Math.max(0, uploaded.length - WF_DT_MAX.audio) };
+    // 混合流：普通槽吃满后剩余进素材包；无剩余也要覆写（清素材包烧死的旧音频，同 applyRefImages）
+    const bundleWritten = hasBundle ? applyDtMediaState(promptObj, uploaded.slice(keep), authoritative, "audio") : false;
+    if (loadNodes.length || bundleWritten) {
+      const cap = keep + (bundleWritten ? WF_DT_MAX.audio : 0);
+      return { ok: true, dropped: Math.max(0, uploaded.length - cap) };
     }
     return { ok: false, dropped: 0 };
   }
@@ -970,21 +976,21 @@
   function applyRefVideos(promptObj, uploaded, opts = {}) {
     const { authoritative = true, types = null } = opts;
     const loadNodes = Object.entries(promptObj || {}).filter(([, n]) => WF_MEDIA_LOADERS[n?.class_type]?.kind === "video");
-    if (loadNodes.length) {
-      const keep = Math.min(uploaded.length, loadNodes.length);
-      uploaded.slice(0, keep).forEach((ref, i) => {
-        const [, node] = loadNodes[i];
-        const field = WF_MEDIA_LOADERS[node.class_type].field;
-        if (node.inputs && typeof node.inputs === "object") node.inputs[field] = refName(ref);
-        else node.inputs = { [field]: refName(ref) };
-      });
-      if (authoritative && uploaded.length < loadNodes.length) {
-        dropExtraLoaders(promptObj, "video", uploaded.length, types);
-      }
-      return { ok: true, dropped: Math.max(0, uploaded.length - keep) };
+    const hasBundle = Object.values(promptObj || {}).some((n) => n?.class_type === WF_DT_BUNDLE_CLASS);
+    const keep = Math.min(uploaded.length, loadNodes.length);
+    uploaded.slice(0, keep).forEach((ref, i) => {
+      const [, node] = loadNodes[i];
+      const field = WF_MEDIA_LOADERS[node.class_type].field;
+      if (node.inputs && typeof node.inputs === "object") node.inputs[field] = refName(ref);
+      else node.inputs = { [field]: refName(ref) };
+    });
+    if (authoritative && loadNodes.length && uploaded.length < loadNodes.length) {
+      dropExtraLoaders(promptObj, "video", uploaded.length, types);
     }
-    if (applyDtMediaState(promptObj, uploaded, authoritative, "video")) {
-      return { ok: true, dropped: Math.max(0, uploaded.length - WF_DT_MAX.video) };
+    const bundleWritten = hasBundle ? applyDtMediaState(promptObj, uploaded.slice(keep), authoritative, "video") : false;
+    if (loadNodes.length || bundleWritten) {
+      const cap = keep + (bundleWritten ? WF_DT_MAX.video : 0);
+      return { ok: true, dropped: Math.max(0, uploaded.length - cap) };
     }
     return { ok: false, dropped: 0 };
   }
