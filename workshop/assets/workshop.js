@@ -14,6 +14,7 @@
   const body = $("#wsBody");
   const toastEl = $("#wsToast");
   const topicBar = $("#topicBar");
+  const topicPills = $("#topicPills");
 
   const RATIO_OPTIONS = ["auto", "1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"];
   const RES_OPTIONS = ["1K", "2K", "4K"];
@@ -22,6 +23,7 @@
   const state = {
     cards: [],
     topic: "__all__",
+    search: "",         // 标题/提示词关键词（小写比对）
     size: "standard",
     sub: "",            // workshop 根塌陷快照（effectiveSubdir），拼路径用
     root: { granted: false, name: "" },
@@ -120,10 +122,10 @@
     render();
   }
 
-  /* ===== 主题行 ===== */
+  /* ===== 主题行（搜索框常驻，只重建药丸，切主题不清搜索词） ===== */
   function renderTopics() {
     const topics = D().topicsOf(state.cards);
-    topicBar.replaceChildren();
+    topicPills.replaceChildren();
     const mk = (key, label) => {
       const n = key === "__all__" ? state.cards.length
         : key === "__none__" ? state.cards.filter((c) => !c.topic).length
@@ -135,24 +137,25 @@
       btn.addEventListener("click", () => { state.topic = key; render(); });
       return btn;
     };
-    topicBar.appendChild(mk("__all__", "全部"));
-    topics.forEach((t) => topicBar.appendChild(mk(t, t)));
-    if (state.cards.some((c) => !c.topic)) topicBar.appendChild(mk("__none__", D().UNCLASSIFIED));
-    topicBar.hidden = topics.length === 0 && state.cards.length === 0;
+    topicPills.appendChild(mk("__all__", "全部"));
+    topics.forEach((t) => topicPills.appendChild(mk(t, t)));
+    if (state.cards.some((c) => !c.topic)) topicPills.appendChild(mk("__none__", D().UNCLASSIFIED));
   }
+  $("#searchInput").addEventListener("input", (e) => { state.search = e.target.value; render(); });
 
   /* ===== 网格渲染（整块重建＋存/回填 scrollTop，同 story 口径；单卡局部刷新走 patchCard） ===== */
   function render() {
     const keep = document.scrollingElement.scrollTop;
     renderTopics();
-    const list = D().sortCards(D().filterCards(state.cards, state.topic));
+    const list = D().sortCards(D().filterCards(state.cards, state.topic).filter((c) => D().matchSearch(c, state.search)));
     body.replaceChildren();
     const grid = el("div", "ws-grid grid-" + state.size);
+    const q = state.search.trim();
     if (!list.length) {
       const empty = el("div", "ws-empty");
-      empty.appendChild(svgIcon("s-icon-image"));
-      empty.appendChild(el("strong", null, state.cards.length ? "该主题下还没有卡片" : "还没有任务卡"));
-      empty.appendChild(el("p", null, state.cards.length ? "换个主题看看，或点右上 ＋ 新建。" : "点右上 ＋ 新建第一张：写提示词、传参考图、选后端，每点一次生成出 1 张并自动存盘。"));
+      empty.appendChild(svgIcon(q ? "s-icon-search" : "s-icon-image"));
+      empty.appendChild(el("strong", null, q ? `没有标题含「${q}」的卡片` : (state.cards.length ? "该主题下还没有卡片" : "还没有任务卡")));
+      empty.appendChild(el("p", null, q ? "换个关键词，或清空搜索框看全部。" : (state.cards.length ? "换个主题看看，或点右上 ＋ 新建。" : "点右上 ＋ 新建第一张：写提示词、传参考图、选后端，每点一次生成出 1 张并自动存盘。")));
       grid.appendChild(empty);
     }
     list.forEach((card) => grid.appendChild(makeCard(card)));
@@ -376,6 +379,16 @@
     void loadParamsInto(card, host);
   }
   $("#paramsClose").addEventListener("click", () => { paramsModal.hidden = true; paramsCard = null; });
+  $("#paramsClear").addEventListener("click", () => { // 同导演台「清除覆写」：只回参数默认，分组开关不动
+    const card = paramsCard;
+    if (!card) return;
+    card.edits = {};
+    touch(card);
+    const host = $("#paramsBody");
+    host.replaceChildren();
+    void loadParamsInto(card, host);
+    toast("已清除本卡参数覆写");
+  });
   async function loadParamsInto(card, host) {
     const I = IMG();
     try {

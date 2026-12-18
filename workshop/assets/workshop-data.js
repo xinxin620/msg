@@ -113,6 +113,14 @@
     return cards.filter((c) => c.topic === topic);
   }
 
+  // 搜索命中：按标题比对（大小写无关）；空标题回落自动取提示词首行，让没起名的卡也能按词搜到。
+  function matchSearch(card, q) {
+    const k = String(q || "").trim().toLowerCase();
+    if (!k) return true;
+    const t = (card.title || autoTitle(card.prompt)).toLowerCase();
+    return t.includes(k);
+  }
+
   // 结果图自动标题：取提示词首行前 24 字，退「未命名」。
   function autoTitle(prompt) {
     const line = String(prompt || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] || "";
@@ -155,7 +163,7 @@
   const api = {
     CARDS_KEY, SIZE_KEY, TOPIC_KEY, MAX_CARDS, MAX_REFS, UNCLASSIFIED, DOMAIN, STATUS_TEXT,
     uid, safeTopic, newCard, normalize, persistCards, loadCards, pruneCards,
-    sortCards, topicsOf, filterCards, autoTitle, cardDirRel, relToken,
+    sortCards, topicsOf, filterCards, matchSearch, autoTitle, cardDirRel, relToken,
     nextImageName, extFromMime, countDone, countTotal,
   };
 

@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>图片工坊 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
-    <link rel="stylesheet" href="assets/workshop.css?v=20261218-8" />
+    <link rel="stylesheet" href="assets/workshop.css?v=20261218-9" />
     <script>
       (() => {
-        const currentVersion = "20261218-8";
+        const currentVersion = "20261218-9";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -48,7 +48,13 @@
         </div>
       </header>
 
-      <div class="topic-bar" id="topicBar" role="tablist" aria-label="主题筛选"></div>
+      <div class="topic-bar" id="topicBar">
+        <label class="topic-search">
+          <svg class="icon" aria-hidden="true"><use href="#s-icon-search"></use></svg>
+          <input type="search" id="searchInput" placeholder="搜标题 / 提示词…" aria-label="按标题搜索卡片" />
+        </label>
+        <div class="topic-pills" id="topicPills" role="tablist" aria-label="主题筛选"></div>
+      </div>
 
       <main class="ws-body" id="wsBody" aria-live="polite"></main>
       <div class="ws-toast" id="wsToast" hidden></div>
@@ -133,6 +139,7 @@
           <strong id="paramsTitle">工作流参数</strong>
           <p class="modal-note">分组开关与参数覆写只对本卡生效。</p>
           <div class="modal-actions">
+            <button type="button" class="ghost-btn" id="paramsClear">清除覆写</button>
             <button type="button" class="ghost-btn" id="paramsClose">关闭</button>
           </div>
         </div>
@@ -152,6 +159,7 @@
       <symbol id="s-icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
       <symbol id="s-icon-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m20 16-5-5L5 20" /></symbol>
       <symbol id="s-icon-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" /></symbol>
+      <symbol id="s-icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-3.6-3.6" /></symbol>
       <symbol id="s-icon-warn" viewBox="0 0 24 24"><path d="M12 9v5M12 17h.01M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></symbol>
     </svg>
 
@@ -163,7 +171,7 @@
     <script src="../story/assets/story-fs.js?v=20261217-3"></script>
     <script src="../story/assets/story-img.js?v=20261218-1"></script>
     <script src="../tasks/assets/task-jobs.js?v=20261217-1"></script>
-    <script src="assets/workshop-data.js?v=20261218-4"></script>
-    <script src="assets/workshop.js?v=20261218-8" defer></script>
+    <script src="assets/workshop-data.js?v=20261218-5"></script>
+    <script src="assets/workshop.js?v=20261218-9" defer></script>
   </body>
 </html>
