@@ -152,7 +152,7 @@
       const empty = el("div", "ws-empty");
       empty.appendChild(svgIcon("s-icon-image"));
       empty.appendChild(el("strong", null, state.cards.length ? "该主题下还没有卡片" : "还没有任务卡"));
-      empty.appendChild(el("p", null, state.cards.length ? "换个主题看看，或点右上 ＋ 新建。" : "点右上 ＋ 新建第一张：写提示词、传参考图、选后端，一次最多出 4 张。"));
+      empty.appendChild(el("p", null, state.cards.length ? "换个主题看看，或点右上 ＋ 新建。" : "点右上 ＋ 新建第一张：写提示词、传参考图、选后端，每点一次生成出 1 张并自动存盘。"));
       grid.appendChild(empty);
     }
     list.forEach((card) => grid.appendChild(makeCard(card)));
@@ -295,15 +295,6 @@
       sSel.addEventListener("change", () => { card.imageSize = sSel.value; touch(card); });
       opts.appendChild(sSel);
     }
-
-    const cnt = el("div", "count-seg");
-    [1, 2, 3, 4].forEach((n) => {
-      const b = el("button", (card.count || 1) === n ? "is-active" : "", String(n));
-      b.type = "button"; b.title = `一次出 ${n} 张`;
-      b.addEventListener("click", stop(() => { if (card.status === "running" || card.status === "queued") return; card.count = n; touch(card); patchCard(card); }));
-      cnt.appendChild(b);
-    });
-    opts.appendChild(cnt);
     root.appendChild(opts);
 
     // ComfyUI 参数抽屉（含分组开关）
@@ -314,7 +305,7 @@
     const isLive = card.status === "running" || card.status === "queued";
     const gen = el("button", "btn-gen");
     gen.type = "button";
-    gen.textContent = card.status === "draft" ? "生成" : "重试未成张";
+    gen.textContent = card.status === "draft" ? "生成" : card.status === "done" ? "再生成一张" : "重试";
     if (isLive) { gen.disabled = true; gen.textContent = "生成中…"; }
     else if (card.backend === "comfy" && !state.comfy.ready) { gen.disabled = true; gen.title = (state.comfy.missing[0] || "ComfyUI 未就绪"); }
     else if (card.backend === "comfy" && !card.workflowPath) { gen.disabled = true; gen.title = "先选一个出图工作流"; }
@@ -509,11 +500,10 @@
     if (card.backend === "comfy" && (card.refs || []).length && !refsReady.length) {
       toast("参考图只剩名字（页面重开过），请重传或先删掉失效槽", true); return;
     }
-    const count = Math.min(4, Math.max(1, Number(card.count) || 1));
-    card.images = Array.from({ length: count }, (_, i) => {
-      const old = card.images && card.images[i];
-      return old && old.status === "done" ? old : { status: "pending", file: "" };
-    });
+    // 一次生成＝新出一张并自动落盘（历史结果保留在卡内，不再有张数选择）。
+    const oldImages = Array.isArray(card.images) ? card.images : [];
+    const slot = oldImages.length;
+    card.images = oldImages.concat([{ status: "pending", file: "" }]);
     card.error = "";
     card.status = "queued";
     card.jobIds = [];
@@ -522,14 +512,13 @@
     running.set(card.id, { ctrl, jobIds: new Set() });
     startBeat();
     try {
-      for (let i = 0; i < count; i += 1) {
-        if (ctrl.signal.aborted) break;
-        if (card.images[i].status === "done") continue;
+      const i = slot;
+      if (!ctrl.signal.aborted) {
         const segNo = String(i + 1);
         const jobId = await beginJob(card, segNo);
         running.get(card.id).jobIds.add(jobId);
         card.jobIds.push(jobId);
-        card.stageNote = `第 ${i + 1}/${count} 张`;
+        card.stageNote = `第 ${i + 1} 张`;
         patchCard(card);
         try {
           const blob = card.backend === "comfy"
@@ -544,15 +533,16 @@
           else card.images[i].saved = false;
           const J = JOBS();
           J.finish(jobId, { file: name, backend: card.backend === "comfy" ? "ComfyUI" : "图片API", wf: card.workflowPath || card.model || "" });
-          patchCard(card); // 徽标 done 数随每张实时走
+          patchCard(card);
         } catch (error) {
           const J = JOBS();
-          if (error && error.name === "AbortError") { card.images[i] = { status: "stopped", file: "" }; J.stopped(jobId, "已停止"); card.status = "stopped"; break; }
-          card.images[i] = { status: "failed", file: "", error: error?.message || String(error) };
-          J.fail(jobId, error);
-          card.error = error?.message || String(error);
-          card.status = "failed";
-          break;
+          if (error && error.name === "AbortError") { card.images[i] = { status: "stopped", file: "" }; J.stopped(jobId, "已停止"); card.status = "stopped"; }
+          else {
+            card.images[i] = { status: "failed", file: "", error: error?.message || String(error) };
+            J.fail(jobId, error);
+            card.error = error?.message || String(error);
+            card.status = "failed";
+          }
         }
       }
       if (card.status !== "failed" && card.status !== "stopped") {
@@ -642,7 +632,7 @@
       `- 张数：${D().countDone(card)}/${(card.images || []).length}`,
       `- 参考图：${(card.refs || []).map((r) => r.name).join("、") || "无"}`,
       "", "## 提示词", "", String(card.prompt || "").trim(), "",
-      "## 参数", "", "```json", JSON.stringify({ edits: card.edits, offGroups: card.offGroups, ratio: card.ratio, imageSize: card.imageSize, count: card.count }, null, 2), "```", "",
+      "## 参数", "", "```json", JSON.stringify({ edits: card.edits, offGroups: card.offGroups, ratio: card.ratio, imageSize: card.imageSize }, null, 2), "```", "",
       "## 文件", "",
       ...(card.images || []).map((im) => `- ${im.file || "（未落盘）"} · ${im.status}${im.error ? " · " + im.error : ""}`),
     ];

@@ -50,7 +50,6 @@
       imageSize: "",    // API 后端分辨率档
       profileId: "",    // API 后端选中的中转
       model: "",        // API 后端选中的模型
-      count: 1,         // 每张 1-4
       refs: [],         // [{name, dataUrl?}] 仅记名字/预览，重开显「需重新上传」
       images: [],       // [{file, status(pending|done|failed|stopped), url?, error?}]
       jobIds: [],       // 关联台账行（每出一张一行）
@@ -67,7 +66,7 @@
     c.id = c.id || base.id;
     c.topic = safeTopic(c.topic) || "";
     c.backend = c.backend === "api" ? "api" : "comfy";
-    c.count = Math.min(4, Math.max(1, Number(c.count) || 1));
+    delete c.count;
     c.refs = Array.isArray(c.refs) ? c.refs.slice(0, MAX_REFS) : [];
     c.images = Array.isArray(c.images) ? c.images : [];
     c.jobIds = Array.isArray(c.jobIds) ? c.jobIds : [];

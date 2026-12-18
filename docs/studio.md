@@ -19,7 +19,7 @@
 
 ## 图片工坊域（`workshop/`）
 - 组成：`index.html` + `assets/workshop-data.js`（纯逻辑，双导出可 node require）+ `workshop.js`（视图）+ `workshop.css`（同 story 浅色 token，禁紫）。脚本清单载 story-fs/story-img/task-jobs 复用层，**不载 usage-meter**（story/motion 出图页同口径）。
-- 卡＝一次出图任务：提示词+参考图（≤8）+后端（comfy/api）+张数（1-4）；状态机 draft→queued→running→done|failed|stopped 与台账 status 互转；每出一张＝台账一行（`work=card.id,segNo=i`）。
+- 卡＝一次出图任务：提示词+参考图（≤8）+后端（comfy/api）；一次生成＝新出一张并自动落盘（无张数选择，历史结果累积在卡内）；状态机 draft→queued→running→done|failed|stopped 与台账 status 互转；每出一张＝台账一行（`work=card.id,segNo=i`）。
 - 出图：`IMG.generateImageComfy({refs})`（refs 逐张 upload 本机→`applyRefImages`，无槽报错引导换流）/ `IMG.generateImage`（**API 后端无参考图通道**，UI 置灰说明）；卡内逐张串行提交，ComfyUI 每张各自走池（多机并行、单机排队＝预期，无假进度）。
 - 落盘：`<wroot:sub>/出图/<主题>/<卡id>/img-N.png + 记录.md`；`sub=effectiveSubdir("workshop")` 必读勿硬编码；同卡重跑 `nextImageName` 取下一空名不覆盖。未授根＝照常出图、仅页内 blob 预览+下载，顶栏徽标指路设置→常用。
 - 卡片索引＝localStorage（键见 `docs/keys.md`，≤80 卡；blob 不落 LS，重开页 running 卡回落 stopped、参考图槽显「重传」）；结果回显优先内存 blob，缺则 `readBlob` 现取。
