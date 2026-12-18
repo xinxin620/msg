@@ -213,7 +213,7 @@
       const x = el("button", "ref-x");
       x.type = "button";
       x.appendChild(svgIcon("s-icon-close"));
-      x.addEventListener("click", stop(() => { card.refs.splice(i, 1); touch(card); patchCard(card); }));
+      x.addEventListener("click", stop(() => { const [gone] = card.refs.splice(i, 1); if (gone) refBlobDelete(gone.rid); touch(card); patchCard(card); }));
       thumb.appendChild(x);
       refs.appendChild(thumb);
     });
@@ -461,9 +461,80 @@
   function addRefToCard(card, blob, name) {
     card.refs = card.refs || [];
     if (card.refs.length >= D().MAX_REFS) { toast(`参考图最多 ${D().MAX_REFS} 张`, true); return false; }
-    card.refs.push({ name, blob, url: URL.createObjectURL(blob) });
+    const rid = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    card.refs.push({ name, rid, blob, url: URL.createObjectURL(blob) });
     touch(card); patchCard(card);
+    refBlobPut(rid, blob).catch(() => {});
     return true;
+  }
+
+  /* ===== 参考图 blob 持久化（IndexedDB；localStorage 存不了 blob，重开页不再要人肉重传） ===== */
+  const REF_DB = "manshiguang-workshop-refs", REF_STORE = "blobs";
+  let refDbPromise = null;
+  function refDb() {
+    if (refDbPromise) return refDbPromise;
+    refDbPromise = new Promise((resolve, reject) => {
+      if (!window.indexedDB) { reject(new Error("浏览器不支持 IndexedDB")); return; }
+      const req = indexedDB.open(REF_DB, 1);
+      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(REF_STORE)) req.result.createObjectStore(REF_STORE); };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("无法打开参考图数据库"));
+    });
+    return refDbPromise;
+  }
+  function refBlobPut(rid, blob) {
+    return refDb().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction(REF_STORE, "readwrite");
+      tx.objectStore(REF_STORE).put(blob, rid);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || new Error("参考图存盘失败"));
+    }));
+  }
+  function refBlobGet(rid) {
+    return refDb().then((db) => new Promise((resolve, reject) => {
+      const req = db.transaction(REF_STORE, "readonly").objectStore(REF_STORE).get(rid);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error || new Error("读取参考图失败"));
+    }));
+  }
+  function refBlobDelete(rid) {
+    if (!rid) return Promise.resolve();
+    return refDb().then((db) => new Promise((resolve) => {
+      const tx = db.transaction(REF_STORE, "readwrite");
+      tx.objectStore(REF_STORE).delete(rid);
+      tx.oncomplete = resolve; tx.onerror = resolve;
+    })).catch(() => {});
+  }
+  // 删卡/删槽时顺带清 blob；整库孤儿清扫在 boot 回填后做（列表页不扫，防误删并发写入）
+  function purgeCardRefs(card) {
+    (card.refs || []).forEach((r) => refBlobDelete(r.rid));
+  }
+  async function sweepOrphanRefs() {
+    try {
+      const db = await refDb();
+      const keys = await new Promise((resolve, reject) => {
+        const req = db.transaction(REF_STORE, "readonly").objectStore(REF_STORE).getAllKeys();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+      const alive = new Set();
+      state.cards.forEach((c) => (c.refs || []).forEach((r) => { if (r.rid) alive.add(r.rid); }));
+      await Promise.all(keys.filter((k) => !alive.has(k)).map((k) => refBlobDelete(k)));
+    } catch (_) { /* 清扫失败不影响使用 */ }
+  }
+  // boot 回填：老数据无 rid（当时根本没存 blob）维持「重传」口径；新数据按 rid 取回 blob
+  async function hydrateRefs() {
+    const jobs = [];
+    state.cards.forEach((card) => (card.refs || []).forEach((ref) => {
+      if (ref.blob || !ref.rid) return;
+      jobs.push(refBlobGet(ref.rid).then((blob) => {
+        if (!blob) return;
+        ref.blob = blob;
+        ref.url = URL.createObjectURL(blob);
+      }).catch(() => {}));
+    }));
+    await Promise.all(jobs);
+    render();
   }
   // gallery iframe（本帧的子帧）点卡 → asset-select；图 URL 同源可直读（local-assets 静态）
   window.addEventListener("message", async (event) => {
@@ -733,6 +804,7 @@
     const entry = running.get(card.id);
     if (entry) { entry.jobIds.forEach((id) => JOBS().stopped(id, "删卡终止")); entry.ctrl.abort(); running.delete(card.id); if (!running.size) stopBeat(); }
     if (!window.confirm(`删除卡片「${card.title || D().autoTitle(card.prompt) || "未命名"}」？\n已落盘的文件保留在存储根，只删本页记录。`)) return;
+    purgeCardRefs(card);
     state.cards = state.cards.filter((c) => c.id !== card.id);
     saveIndex(); render();
   }
@@ -808,6 +880,8 @@
     saveIndex();
     syncTopicDatalist();
     render();
+    await hydrateRefs();     // 参考图 blob 从 IndexedDB 回填（重开不再要重传）
+    sweepOrphanRefs().catch(() => {});
     await refreshRoot();
     await refreshBackends();
     syncTopicDatalist();

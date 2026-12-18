@@ -79,8 +79,8 @@
   function persistCards(cards) {
     const slim = (Array.isArray(cards) ? cards : []).map((c) => {
       const o = Object.assign({}, c);
-      // blob/objectURL 不进 localStorage：参考图只留名字（重开显「重传」），结果图留 file/saved
-      o.refs = (c.refs || []).map((r) => ({ name: r.name }));
+      // blob 不进 localStorage：参考图留名字+rid（blob 在 IndexedDB，boot 时按 rid 回填），结果图留 file/saved
+      o.refs = (c.refs || []).map((r) => ({ name: r.name, rid: r.rid || "" }));
       o.images = (c.images || []).map((im) => ({ file: im.file, status: im.status, saved: !!im.saved, error: im.error || "" }));
       return o;
     });

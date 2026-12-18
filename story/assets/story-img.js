@@ -685,28 +685,29 @@
       .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
   }
 
-  // 「勾选的」ComfyUI 工作流里，哪些是**出图**的：逐个读+转 API 格式，按末端节点分类。
-  // 采「黑名单」而非「白名单」——只剔掉**纯视频**工作流（有视频合成末端、且无图片末端）；
-  // 有图片末端（SaveImage/PreviewImage/名字含 save+image）、或判不出类型的（自定义保存节点/读失败）
-  // 一律保留。旧白名单要求必命中标准图片末端，自定义出图流/偶发读失败会被静默剔掉＝下拉「展示不全」。
+  // 「勾选的」ComfyUI 工作流里，哪些是**生图/图像编辑**的：逐个读+转 API 格式，按末端节点分类。
+  // 保留＝有图片输出末端（SaveImage/PreviewImage 或类名同含 image+save/preview/show/display）
+  // 且没有视频合成末端（有视频末端＝视频流，哪怕中间挂了 PreviewImage 也不算）。
+  // 读不到/转换失败的工作流保留（判不出≠不是出图；误删比多显更伤——下拉「展示不全」就是这么来的）。
   async function comfyImageWorkflows(profile) {
     const helper = COMFY_HELPER();
     if (!helper) return [];
     const base = normalizeComfyUrl(profile.baseUrl);
     const checked = comfyCheckedWorkflows(profile);
     const IMAGE_SINK_RE = /^(SaveImage|PreviewImage)$/i;
-    const IMAGE_SINK_NAME_RE = /save.*image/i;
+    const IMAGE_NAME_RE = /image/i;
+    const SINK_VERB_RE = /save|preview|show|display|export/i;
     const VIDEO_SINK_RE = /^(VHS_VideoCombine|SaveVideo|CreateVideo|VideoCombine|EasyVideoSave|SaveAnimatedWEBP|SaveAnimatedPNG|SaveVideoWebM)$/i;
-    const VIDEO_SINK_NAME_RE = /video|webm|mp4/i;
+    const VIDEO_NAME_RE = /video|webm|mp4|gif|frame/i;
     const out = [];
     for (const wf of checked) {
       let prompt = null;
       try { prompt = await comfyReadWorkflow(base, profile.apiKey, wf.path); }
       catch (_) { out.push(wf); continue; } // 读不到：判不出＝别误删，保留
       const classTypes = Object.values(prompt || {}).map((n) => String(n?.class_type || ""));
-      const hasImage = classTypes.some((c) => IMAGE_SINK_RE.test(c)) || classTypes.some((c) => IMAGE_SINK_NAME_RE.test(c));
-      const hasVideo = classTypes.some((c) => VIDEO_SINK_RE.test(c)) || classTypes.some((c) => VIDEO_SINK_NAME_RE.test(c) && /save|combine|export/i.test(c));
-      if (hasImage || !hasVideo) out.push(wf); // 纯视频（有视频末端且无图片末端）才剔
+      const hasImage = classTypes.some((c) => IMAGE_SINK_RE.test(c) || (IMAGE_NAME_RE.test(c) && SINK_VERB_RE.test(c)));
+      const hasVideo = classTypes.some((c) => VIDEO_SINK_RE.test(c) || (VIDEO_NAME_RE.test(c) && SINK_VERB_RE.test(c)));
+      if (hasImage && !hasVideo) out.push(wf);
     }
     return out;
   }

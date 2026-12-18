@@ -22,7 +22,7 @@
 - 卡＝一次出图任务：提示词+参考图（≤8）+后端（comfy/api）；一次生成＝新出一张并自动落盘（无张数选择，历史结果累积在卡内）；状态机 draft→queued→running→done|failed|stopped 与台账 status 互转；每出一张＝台账一行（`work=card.id,segNo=i`）。
 - 出图：`IMG.generateImageComfy({refs})`（refs 逐张 upload 本机→`applyRefImages`，无槽报错引导换流）/ `IMG.generateImage`（**API 后端无参考图通道**，UI 置灰说明）；卡内逐张串行提交，ComfyUI 每张各自走池（多机并行、单机排队＝预期，无假进度）。
 - 落盘：`<wroot:sub>/出图/<主题>/<卡id>/img-N.png + 记录.md`；`sub=effectiveSubdir("workshop")` 必读勿硬编码；同卡重跑 `nextImageName` 取下一空名不覆盖。未授根＝照常出图、仅页内 blob 预览+下载，顶栏徽标指路设置→常用。
-- 卡片索引＝localStorage（键见 `docs/keys.md`，≤80 卡；blob 不落 LS，重开页 running 卡回落 stopped、参考图槽显「重传」）；结果回显优先内存 blob，缺则 `readBlob` 现取。
+- 卡片索引＝localStorage（键见 `docs/keys.md`，≤80 卡）；**参考图 blob 落 IndexedDB**（库 `manshiguang-workshop-refs`/store `blobs`，LS 只存 `{name,rid}`，boot 按 rid 回填＝重开免重传；删槽/删卡即删，boot 后孤儿清扫；老数据无 rid 仍显「重传」）；结果回显优先内存 blob，缺则 `readBlob` 现取。
 - 重试双轨：卡上「重试未成张」直接跑；队列页 `requestRetry` → 本页逐卡 `takeRetries(card.id)` 消费（boot+visibility）。停止＝owner 页 ctrl.abort + 台账 `requestStop` 位（跨 frame）。
 - 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 才隐发送钮→workshop 下 ➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
 
