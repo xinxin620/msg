@@ -685,9 +685,10 @@
       .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
   }
 
-  // 「勾选的」ComfyUI 工作流里，哪些是**出图**的：逐个读+转 API 格式，末端/保存节点是
-  // SaveImage / PreviewImage（或名字含 save+image）才算出图；VHS 视频合成等纯视频工作流剔掉。
-  // 读不到/判不准的工作流也剔掉（保守，符合「只保留出图的」）。
+  // 「勾选的」ComfyUI 工作流里，哪些是**出图**的：逐个读+转 API 格式，按末端节点分类。
+  // 采「黑名单」而非「白名单」——只剔掉**纯视频**工作流（有视频合成末端、且无图片末端）；
+  // 有图片末端（SaveImage/PreviewImage/名字含 save+image）、或判不出类型的（自定义保存节点/读失败）
+  // 一律保留。旧白名单要求必命中标准图片末端，自定义出图流/偶发读失败会被静默剔掉＝下拉「展示不全」。
   async function comfyImageWorkflows(profile) {
     const helper = COMFY_HELPER();
     if (!helper) return [];
@@ -695,14 +696,17 @@
     const checked = comfyCheckedWorkflows(profile);
     const IMAGE_SINK_RE = /^(SaveImage|PreviewImage)$/i;
     const IMAGE_SINK_NAME_RE = /save.*image/i;
+    const VIDEO_SINK_RE = /^(VHS_VideoCombine|SaveVideo|CreateVideo|VideoCombine|EasyVideoSave|SaveAnimatedWEBP|SaveAnimatedPNG|SaveVideoWebM)$/i;
+    const VIDEO_SINK_NAME_RE = /video|webm|mp4/i;
     const out = [];
     for (const wf of checked) {
-      try {
-        const prompt = await comfyReadWorkflow(base, profile.apiKey, wf.path);
-        const classTypes = Object.values(prompt || {}).map((n) => String(n?.class_type || ""));
-        const isImage = classTypes.some((c) => IMAGE_SINK_RE.test(c)) || classTypes.some((c) => IMAGE_SINK_NAME_RE.test(c));
-        if (isImage) out.push(wf);
-      } catch (_) { /* 读不到/转换失败：判不出是否出图，剔掉 */ }
+      let prompt = null;
+      try { prompt = await comfyReadWorkflow(base, profile.apiKey, wf.path); }
+      catch (_) { out.push(wf); continue; } // 读不到：判不出＝别误删，保留
+      const classTypes = Object.values(prompt || {}).map((n) => String(n?.class_type || ""));
+      const hasImage = classTypes.some((c) => IMAGE_SINK_RE.test(c)) || classTypes.some((c) => IMAGE_SINK_NAME_RE.test(c));
+      const hasVideo = classTypes.some((c) => VIDEO_SINK_RE.test(c)) || classTypes.some((c) => VIDEO_SINK_NAME_RE.test(c) && /save|combine|export/i.test(c));
+      if (hasImage || !hasVideo) out.push(wf); // 纯视频（有视频末端且无图片末端）才剔
     }
     return out;
   }
