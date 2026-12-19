@@ -265,7 +265,7 @@
         wfSel.appendChild(op);
       });
       wfSel.disabled = !state.comfy.ready;
-      wfSel.addEventListener("change", () => { card.workflowPath = wfSel.value; card.edits = {}; touch(card); patchCard(card); });
+      wfSel.addEventListener("change", () => { card.workflowPath = wfSel.value; card.edits = {}; card.offGroups = []; card.offSeeded = false; touch(card); patchCard(card); });
       opts.appendChild(wfSel);
       if (!state.comfy.ready) opts.appendChild(el("span", "opt-label", state.comfy.missing[0] || "ComfyUI 未就绪"));
     } else {
@@ -392,27 +392,55 @@
   async function loadParamsInto(card, host) {
     const I = IMG();
     try {
-      const [{ groups, seed }, fieldsList] = await Promise.all([
-        I.comfyWorkflowGroups(card.workflowPath).catch(() => ({ groups: [], seed: [] })),
-        I.comfyWorkflowFields(card.workflowPath, card.offGroups || []),
-      ]);
+      let groups = [], seed = null;
+      try {
+        const g = await I.comfyWorkflowGroups(card.workflowPath);
+        groups = g.groups || []; seed = Array.isArray(g.seed) ? g.seed : null;
+      } catch (_) { groups = []; seed = null; }
+      // 首次开层先按文件旁路态播种关组清单（导演台 resolveOffGroups 同口径）：空 offGroups convert 会把已静音组错误救活。
+      // 仅成功取到分组才置 offSeeded；取不到留待下次（含生成路径）重试。播种后再取字段，字段集与生成口径一致。
+      if (!card.offSeeded && seed) { card.offGroups = seed.slice(); card.offSeeded = true; touch(card); }
+      const fieldsList = await I.comfyWorkflowFields(card.workflowPath, card.offGroups || []);
       host.replaceChildren();
-      groups.forEach((g) => {
-        const lab = el("label", "adopt-item");
-        lab.style.cssText = "display:inline-flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = !((card.offGroups && card.offGroups.length ? card.offGroups : seed || []).includes(g));
-        cb.addEventListener("change", () => {
-          const base = (card.offGroups && card.offGroups.length ? card.offGroups : (seed || []));
-          card.offGroups = cb.checked ? base.filter((x) => x !== g) : Array.from(new Set(base.concat([g])));
+      if (groups.length) {
+        const row = el("div", "ws-groups");
+        row.appendChild(el("span", "opt-label", "分组开关（关掉的组不参与生成）"));
+        const pills = el("div", "ws-group-pills");
+        groups.forEach((name) => {
+          const on = !card.offGroups.includes(name);
+          const b = el("button", "ws-group" + (on ? "" : " is-off"));
+          b.type = "button";
+          b.textContent = (on ? "启用 " : "关闭 ") + name; // 组名来自文件＝不可信，textContent 不 innerHTML
+          b.title = on ? "点击关闭该分组（组内节点本次生成不执行）" : "点击重新启用该分组";
+          b.addEventListener("click", () => {
+            const i = card.offGroups.indexOf(name);
+            if (i >= 0) card.offGroups.splice(i, 1); else card.offGroups.push(name);
+            touch(card);
+            host.replaceChildren();
+            void loadParamsInto(card, host); // 字段集随开关变化，重取
+          });
+          pills.appendChild(b);
+        });
+        const rst = el("button", "ws-group ws-group-reset", "重置");
+        rst.type = "button";
+        rst.title = "恢复该工作流文件自带的分组启用/旁路状态";
+        rst.addEventListener("click", () => {
+          card.offGroups = Array.isArray(seed) ? seed.slice() : [];
           touch(card);
           host.replaceChildren();
           void loadParamsInto(card, host);
         });
-        lab.append(cb, g);
-        host.appendChild(lab);
-      });
+        pills.appendChild(rst);
+        row.appendChild(pills);
+        host.appendChild(row);
+      }
+      const auth = el("label", "ws-auth");
+      auth.title = "开：清掉工作流自带的多余图片节点与烧死的文本模板，只认本次实际传入的参考图/提示词。关：完全按工作流原样生成。";
+      const chk = document.createElement("input");
+      chk.type = "checkbox"; chk.checked = card.auth !== false;
+      chk.addEventListener("change", () => { card.auth = chk.checked; touch(card); });
+      auth.append(chk, el("span", null, "以传入素材为准"), el("span", "opt-label", "清理工作流自带媒体/文本模板"));
+      host.appendChild(auth);
       fieldsList.slice(0, 12).forEach((f) => {
         const wrap = el("label");
         wrap.style.cssText = "display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)";
@@ -666,11 +694,21 @@
     const J = JOBS();
     if (card.refs && card.refs.some((r) => r.blob)) J.stage(jobId, "upload", `参考图 ×${card.refs.filter((r) => r.blob).length}`);
     J.stage(jobId, "submit");
+    // 没开过参数层＝没播种过关组清单：先按文件旁路态播种再生成（空 offGroups convert 会错误救活静音组）
+    if (!card.offSeeded) {
+      try {
+        const { seed } = await I.comfyWorkflowGroups(card.workflowPath);
+        card.offGroups = Array.isArray(seed) ? seed.slice() : [];
+        card.offSeeded = true;
+        touch(card);
+      } catch (_) { /* 播种失败按原样生成，别拦 */ }
+    }
     const res = await I.generateImageComfy({
       prompt: card.prompt,
       workflowPath: card.workflowPath,
       paramEdits: card.edits && Object.keys(card.edits).length ? card.edits : null,
       offGroups: card.offGroups || [],
+      authoritative: card.auth !== false,
       refs: (card.refs || []).filter((r) => r.blob).map((r) => ({ blob: r.blob, name: r.name })),
       backend: "auto",
       signal,
@@ -735,7 +773,7 @@
       `- 张数：${D().countDone(card)}/${(card.images || []).length}`,
       `- 参考图：${(card.refs || []).map((r) => r.name).join("、") || "无"}`,
       "", "## 提示词", "", String(card.prompt || "").trim(), "",
-      "## 参数", "", "```json", JSON.stringify({ edits: card.edits, offGroups: card.offGroups, ratio: card.ratio, imageSize: card.imageSize }, null, 2), "```", "",
+      "## 参数", "", "```json", JSON.stringify({ edits: card.edits, offGroups: card.offGroups, auth: card.auth !== false, ratio: card.ratio, imageSize: card.imageSize }, null, 2), "```", "",
       "## 文件", "",
       ...(card.images || []).map((im) => `- ${im.file || "（未落盘）"} · ${im.status}${im.error ? " · " + im.error : ""}${im.prompt ? "\n  - 当次提示词：" + String(im.prompt).replace(/\r?\n/g, " ") : ""}`),
     ];

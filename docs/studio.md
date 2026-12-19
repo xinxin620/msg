@@ -11,7 +11,7 @@
 | `studio.js` | `WORKSPACES` 唯一注册表（`frame` 带 `url`/`tabs`；`soon` 只渲染规划说明）。`buildUrl()` 只重写 `assets`，其余 frame 的 `url` 自带版本参数。旧存储存过已删 id → `findWorkspace` 回落首项 |
 | `renderBar()` | 切 `canvas`/`settings`/`story`/`tasks`/`human`/`workshop` 时整行收起外壳工具条（六页各有整页顶栏，重复信息）；`.studio-bar[hidden]{display:none}` 必需（自身 `display:flex` 会盖掉 `hidden`） |
 | `studio.css` | `--rail-width:216px`；`.rail-item` 常驻 1px 边框（hover 加深、激活 `--primary`+底色），默认只显标题、激活才显 `.item-body small`，状态徽标靠右。**边界线别用 `transparent`**（只剩 hover 可见＝踩过的坑），靠颜色区分 |
-| `index.html` | 静态骨架（`#railList`/`#stageFrame`/工具条/`#soonTemplate`）+ 版本守卫：缺/过期参数自动重定向 |
+| `index.html` | 静态骨架（`#railList`/`#stageFrame`/工具条/`#soonTemplate`）+ 版本守卫自动重定向 |
 | `ensureFrame()`/`activate()` | 每工作区只建一次 iframe，切走隐藏不销毁（保留工作流与已载索引），「重载」才强刷；当前工作区写 studio 状态键（见 `docs/keys.md`），hash `#canvas`/`#assets` 深链 |
 | 根授权 | 左下 chip 与其顶层代理已删——导演台/数字人根授权唯一入口＝设置→常用五张卡（frame 内手势链直弹，见 `docs/story.md`）。`directory-changed` 仍收→转发 `notifyDirectoryChanged()`；项目目录代理 `request-directory` 仍在 |
 | `refreshDirChip()` | 只读回显授权态，从不覆盖已有授权 |
@@ -22,7 +22,7 @@
 - 卡＝一次出图任务：提示词+参考图（≤12）+后端（comfy/api）；一次生成＝新出一张并自动落盘（历史累积在卡内），每槽快照当次 `images[i].prompt`（换词仍可回看旧词，详情「用这词」写回）；状态机 draft→queued→running→done|failed|stopped 与台账互转；每出一张＝台账一行（`work=card.id,segNo=i`）。
 - 结果缩略逐槽可删（`res-x`，非 running 时出；done 移出卡片磁盘留，failed/stopped 清记录，槽删空且卡 failed/stopped 回落 draft）。**删卡/删槽走页内确认弹层** `#confirmModal`——原生 `window.confirm` 被「禁止再创建对话框」/iframe 静默吞掉＝点了没反应。
 - 卡上无提示词框，只有 `pc-promptbtn`（显首行预览）开 `#promptModal`：大编辑区 + 参考图/结果图缩略，点缩略图把**文件名插到光标处**（图↔词绑定，工作流按名引素材）；新建卡直接开此弹层。
-- 主题行左常驻搜索框 `#searchInput`（`matchSearch` 按标题、空标题回落首行；叠主题药丸）。参数弹层 `#paramsClear`＝导演台「清除覆写」：只清本卡 `edits`，`offGroups` 不动。
+- 主题行左常驻搜索框 `#searchInput`（`matchSearch` 按标题、空标题回落首行；叠主题药丸）。参数弹层对齐导演台（胶囊分组开关+重置+「以传入素材为准」`card.auth`；`offGroups` 播种同 `resolveOffGroups`）；`#paramsClear` 只清 `edits`。
 - 出图：`IMG.generateImageComfy({refs})`（refs 逐张 upload 本机→`applyRefImages`，无槽报错引导换流）/ `IMG.generateImage`（**API 后端无参考图通道**，UI 置灰说明）；卡内逐张串行提交，ComfyUI 每张各自走池（多机并行、单机排队＝预期，无假进度）。
 - 落盘：`<wroot:sub>/出图/<主题>/<卡id>/img-N.png + 记录.md`；`sub=effectiveSubdir("workshop")` 必读勿硬编码；同卡重跑 `nextImageName` 取下一空名不覆盖。未授根＝照常出图、仅页内 blob 预览+下载，顶栏徽标指路设置→常用。
 - 卡片索引＝localStorage（键见 `docs/keys.md`，≤80 卡）；**参考图 blob 落 IndexedDB**（库 `manshiguang-workshop-refs`/store `blobs`，LS 只存 `{name,rid}`，boot 按 rid 回填＝重开免重传；删槽/删卡即删，boot 后孤儿清扫；老数据无 rid 仍显「重传」）；结果回显优先内存 blob，缺则 `readBlob` 现取。
@@ -30,7 +30,7 @@
 - 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 才隐发送钮→workshop 下 ➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
 
 ## 任务台账域（`tasks/`）
-- 组成：`index.html` + `assets/tasks.js`（视图）+ `assets/tasks-data.js`（纯逻辑，双导出可 node require）+ `tasks.css`（同 story 浅色 token，禁紫）。
+- 组成：`index.html` + `assets/tasks.js`（视图）+ `assets/tasks-data.js`（纯逻辑，双导出可 node require）+ `tasks.css`。
 - **复用导演台两个纯逻辑层**：直载 `../story/assets/story-fs.js`（`__MS_STORY_FS__`）+ `story-render.js`（`__MS_STORY_RENDER__`）——两者零 `document.` 引用；**绝不载 `story.js`**（boot 抓 DOM）。
 - 汇总视图（`DATA.scanAll(fs,render)`）：逐项目 `hasPermission` 先筛（未授权绝不调 `listDir`）→ `listDir("剧集")` → 各集并行 `listDirDetail` + 读 `H3分镜.md`/`资产生图提示词.md` 经 `parseH3`/`parseAssetPrompts` 取单元/IMG-ID
   → `listDir` 资产/成片目录按 ID 精确匹配（口径同 story `adoptedMap`：mtime 优先、`-N` 兜底、前缀不吞）→ 四列完成度（剧本/分镜/资产图/成片；成片＝`videos/`+`videos/manual/` 并集）

@@ -45,6 +45,8 @@
       backend: "comfy", // comfy | api
       workflowPath: "",
       offGroups: [],
+      offSeeded: false, // 关组清单是否已按文件旁路态播种（导演台同口径：没播种空 offGroups 会错误救活旁路组）
+      auth: true,       // 以传入素材为准（清工作流自带媒体/文本模板），关＝按工作流原样
       edits: {},        // paramEdits：{"节点id":{"键":值}}（ComfyUI 工作流参数）
       ratio: "",        // API 后端比例
       imageSize: "",    // API 后端分辨率档
@@ -72,6 +74,8 @@
     c.jobIds = Array.isArray(c.jobIds) ? c.jobIds : [];
     c.edits = c.edits && typeof c.edits === "object" ? c.edits : {};
     c.offGroups = Array.isArray(c.offGroups) ? c.offGroups : [];
+    c.offSeeded = !!c.offSeeded;
+    c.auth = c.auth !== false;
     return c;
   }
 
