@@ -441,7 +441,7 @@
       chk.addEventListener("change", () => { card.auth = chk.checked; touch(card); });
       auth.append(chk, el("span", null, "以传入素材为准"), el("span", "opt-label", "清理工作流自带媒体/文本模板"));
       host.appendChild(auth);
-      fieldsList.slice(0, 12).forEach((f) => {
+      fieldsList.forEach((f) => { // 不截断：导演台全量展示，截 12 项会让长工作流参数「看着不全」
         const wrap = el("label");
         wrap.style.cssText = "display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)";
         wrap.appendChild(el("span", null, f.label));
