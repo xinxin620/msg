@@ -23,11 +23,15 @@
   const tabsEl = document.getElementById("tabs");
   const refreshBtn = document.getElementById("refreshBtn");
   const tabWork = document.getElementById("tabWork");
+  const wfModal = document.getElementById("wfModal");
+  const wfBody = document.getElementById("wfBody");
 
   const LS = {
     wf: "manshiguang:motion:wf",
     off: "manshiguang:motion:offgroups",
     params: "manshiguang:motion:wfparams",
+    pins: "manshiguang:motion:wf-pins", // 常用参数置顶（工坊 workshop:wf-pins 同口径，按工作流全局共享）
+    auth: "manshiguang:motion:auth",    // 「以传入素材为准」开关（story comfy-authoritative 同口径）
     skeleton: "manshiguang:motion:skeleton",
     project: "manshiguang:motion:project",
     proj: "manshiguang:motion:proj", // 当前数字人项目层（新模型；webdir 旧卡无此层）
@@ -88,8 +92,10 @@
     wfList: [],
     offGroups: [],
     groups: [],
+    wfSeed: [],             // 当前工作流文件自带旁路态（弹层「重置」回到它）
     wfEdits: {},
     wfFields: [],
+    wfErr: "",
     auth: true,             // authoritative：以连线为准清烧死模板（story 同款，默认开）
     skeletonId: "",
     gridSize: "standard",   // 项目网格档（导演台同款：compact|standard|large）
@@ -104,6 +110,7 @@
     const g = localStorage.getItem(LS.grid);
     if (g && GRID_SIZES.some((s) => s.id === g)) state.gridSize = g;
   } catch (_) { /* 隐私模式读不到用默认 */ }
+  try { const a = localStorage.getItem(LS.auth); if (a != null) state.auth = a !== "0"; } catch (_) {}
 
   let toastTimer = null;
   function toast(msg, bad) {
@@ -1659,6 +1666,7 @@
   }
 
   /* ---- 出片设置 ---- */
+  let wfSheetHost = null; // 工作流参数区容器（置顶/改值只重绘这里，不整页 render）
   function renderGenBlock() {
     const tr_ = isTransfer();
     const wrap = el("div");
@@ -1741,38 +1749,11 @@
     box.appendChild(row);
     box.appendChild(checkRow);
 
-    if (state.groups.length) {
-      const grow = el("div", "row");
-      grow.appendChild(el("span", "hint", "工作流分组（灰＝关掉，不进提交）："));
-      for (const g of state.groups) {
-        const on = !state.offGroups.includes(g);
-        grow.appendChild(btn("chip" + (on ? " is-on" : ""), g, async () => {
-          state.offGroups = on ? [...state.offGroups, g] : state.offGroups.filter((x) => x !== g);
-          persistOff();
-          await loadWfFields();
-          render();
-        }));
-      }
-      box.appendChild(grow);
-    }
-    if (state.wfFields.length) {
-      const det = el("details");
-      det.appendChild(el("summary", null, `工作流参数覆写（${state.wfFields.length} 项）`));
-      const grid = el("div", "fields");
-      for (const f of state.wfFields) {
-        const one = el("div", "field");
-        one.appendChild(el("label", null, `${f.label || f.key}`));
-        const i2 = document.createElement("input");
-        i2.value = String((state.wfEdits[f.nodeId] || {})[f.key] ?? f.value ?? "");
-        i2.addEventListener("change", () => {
-          state.wfEdits[f.nodeId] = { ...(state.wfEdits[f.nodeId] || {}), [f.key]: f.kind === "number" || f.kind === "range" ? Number(i2.value) : i2.value };
-          persistEdits();
-        });
-        one.appendChild(i2);
-        grid.appendChild(one);
-      }
-      det.appendChild(grid);
-      box.appendChild(det);
+    if (state.wf) {
+      const prow = el("div", "row");
+      prow.appendChild(btn("btn-ghost btn-mini", "工作流参数…", openWfModal, "分组开关 / 常用参数置顶 / 参数覆写（图片工坊同款）"));
+      if (state.offGroups.length) prow.appendChild(el("span", "hint", `已关 ${state.offGroups.length} 组`));
+      box.appendChild(prow);
     }
 
     const refBox = el("div", "ref-strip");
@@ -1834,20 +1815,225 @@
     return store[path];
   }
   async function loadWfFields() {
-    if (!state.wf || !IMG) { state.wfFields = []; state.groups = []; return; }
+    if (!state.wf || !IMG) { state.wfFields = []; state.groups = []; state.wfErr = ""; return; }
     try {
       const [fsList, gm] = await Promise.all([IMG.comfyWorkflowFields(state.wf, state.offGroups), IMG.comfyWorkflowGroups(state.wf)]);
-      state.wfFields = fsList.slice(0, 30);
+      state.wfFields = fsList; // 不截断：常用置顶解决「参数太多翻不动」，截断会让被截项无法覆写
       state.groups = gm.groups;
+      state.wfSeed = Array.isArray(gm.seed) ? gm.seed : [];
+      state.wfErr = "";
       let store = {};
       try { store = JSON.parse(localStorage.getItem(LS.params) || "{}"); } catch (_) {}
       state.wfEdits = store[state.wf] && typeof store[state.wf] === "object" ? store[state.wf] : {};
     } catch (e) {
       state.wfFields = [];
       state.groups = [];
-      toast("读工作流参数失败：" + errText(e), true);
+      state.wfErr = errText(e);
+      toast("读工作流参数失败：" + state.wfErr, true);
     }
   }
+
+  /* ---- 工作流参数弹层（图片工坊 #paramsModal 同款）：分组胶囊+重置 / 以传入素材为准 /
+     ☆常用置顶（motion:wf-pins 按工作流共享）+ ◀▶ 排序 / 常用+全部双折叠 / 空值=删覆写回落原值 ---- */
+  function wfPins() {
+    try {
+      const o = JSON.parse(localStorage.getItem(LS.pins) || "{}");
+      const list = o && o[state.wf];
+      return Array.isArray(list) ? list.filter((id) => state.wfFields.some((f) => f.id === id)) : [];
+    } catch (_) { return []; }
+  }
+  function setWfPins(ids) {
+    try {
+      const o = JSON.parse(localStorage.getItem(LS.pins) || "{}");
+      o[state.wf] = ids;
+      localStorage.setItem(LS.pins, JSON.stringify(o));
+    } catch (_) {}
+  }
+  let pinsWasOpen = true;  // 常用区折叠态（置顶动作强制展开一次）
+  let allWasOpen = false;  // 全部参数默认折叠
+  function openWfModal() {
+    wfModal.hidden = false;
+    paintWfSheet();
+  }
+  function closeWfModal() { wfModal.hidden = true; }
+  // 纯重绘（不重取字段）：置顶/改值/调序只走这里；分组开关改字段集才走 reloadWfSheet
+  function paintWfSheet() {
+    const host = wfBody;
+    host.replaceChildren();
+    if (!state.wf) { host.appendChild(el("span", "hint", "先选工作流。")); return; }
+    if (state.wfErr) { host.appendChild(el("span", "err", "参数读取失败：" + state.wfErr)); return; }
+    if (state.groups.length) {
+      const row = el("div", "wf-groups");
+      row.appendChild(el("span", "hint", "分组开关（关掉的组不参与生成）"));
+      const pills = el("div", "row");
+      for (const g of state.groups) {
+        const on = !state.offGroups.includes(g);
+        const b = btn("chip" + (on ? " is-on" : ""), (on ? "启用 " : "关闭 ") + g, async () => {
+          state.offGroups = on ? [...state.offGroups, g] : state.offGroups.filter((x) => x !== g);
+          persistOff();
+          await loadWfFields();
+          paintWfSheet();
+        }, on ? "点击关闭该分组（组内节点本次生成不执行）" : "点击重新启用该分组");
+        pills.appendChild(b);
+      }
+      pills.appendChild(btn("chip", "重置", async () => { // 回到工作流文件自带旁路态（story「删记录重播种」同口径）
+        state.offGroups = state.wfSeed.slice();
+        persistOff();
+        await loadWfFields();
+        paintWfSheet();
+      }, "恢复该工作流文件自带的分组启用/旁路状态"));
+      row.appendChild(pills);
+      host.appendChild(row);
+    }
+    const auth = el("label", "hint");
+    auth.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;width:fit-content";
+    auth.title = "开：清掉工作流自带的多余图片/音频/视频节点与烧死的文本模板，只认本次实际传入的参考图/切片。关：完全按工作流原样生成。";
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.checked = state.auth;
+    chk.addEventListener("change", () => {
+      state.auth = chk.checked;
+      try { localStorage.setItem(LS.auth, state.auth ? "1" : "0"); } catch (_) {}
+    });
+    auth.append(chk, el("b", null, "以传入素材为准"), el("span", null, "清理工作流自带媒体/文本模板"));
+    host.appendChild(auth);
+    if (!state.wfFields.length) {
+      host.appendChild(el("span", "hint", state.offGroups.length ? `已关 ${state.offGroups.length} 组` : "该工作流没有可覆写的参数"));
+      return;
+    }
+    host.appendChild(el("div", "hint", `共 ${state.wfFields.length} 项（清空即工作流原值）` + (state.offGroups.length ? `，已关 ${state.offGroups.length} 组` : "")));
+    const commit = (f, val) => { // 空值＝删覆写回落工作流原值（工坊/导演台 setVal 同口径）
+      state.wfEdits[f.nodeId] = { ...(state.wfEdits[f.nodeId] || {}) };
+      if (val === "" || val == null) delete state.wfEdits[f.nodeId][f.key];
+      else state.wfEdits[f.nodeId][f.key] = val;
+      if (!Object.keys(state.wfEdits[f.nodeId]).length) delete state.wfEdits[f.nodeId];
+      persistEdits();
+    };
+    const savedVal = (f) => (state.wfEdits[f.nodeId] && f.key in state.wfEdits[f.nodeId] ? state.wfEdits[f.nodeId][f.key] : f.value);
+    function control(f) {
+      const box = el("div", "wp-param");
+      const v = savedVal(f);
+      if (f.kind === "combo" && f.options) {
+        const sel = el("select", "wp-input");
+        f.options.forEach((o) => { const op = el("option"); op.value = String(o); op.textContent = String(o); sel.appendChild(op); });
+        sel.value = String(v);
+        sel.addEventListener("change", () => commit(f, sel.value));
+        box.appendChild(sel);
+      } else if (f.kind === "range") {
+        const rng = el("input", "wp-rng"); rng.type = "range";
+        const num = el("input", "wp-input wp-num"); num.type = "number"; num.step = "any";
+        if (f.min != null) { rng.min = String(f.min); num.min = String(f.min); }
+        if (f.max != null) { rng.max = String(f.max); num.max = String(f.max); }
+        if (f.step != null) rng.step = String(f.step);
+        rng.value = String(v); num.value = String(v);
+        rng.addEventListener("input", () => { num.value = rng.value; });
+        rng.addEventListener("change", () => commit(f, Number(rng.value)));
+        num.addEventListener("change", () => commit(f, num.value === "" ? "" : Number(num.value)));
+        box.append(rng, num);
+      } else if (f.kind === "bool") {
+        const c2 = document.createElement("input"); c2.type = "checkbox"; c2.className = "wp-check"; c2.checked = !!v;
+        c2.addEventListener("change", () => commit(f, c2.checked));
+        box.appendChild(c2);
+      } else if (f.kind === "text") {
+        const inp = el("input", "wp-input"); inp.type = "text"; inp.value = String(v ?? "");
+        inp.addEventListener("change", () => commit(f, inp.value === "" ? "" : inp.value));
+        box.appendChild(inp);
+      } else {
+        const num = el("input", "wp-input"); num.type = "number"; num.step = "any";
+        if (f.min != null) num.min = String(f.min);
+        if (f.max != null) num.max = String(f.max);
+        num.value = v == null ? "" : String(v);
+        num.addEventListener("change", () => commit(f, num.value === "" ? "" : Number(num.value)));
+        box.appendChild(num);
+        if (f.seed) {
+          const rnd = el("button", "wp-rand", "随机");
+          rnd.type = "button";
+          rnd.addEventListener("click", () => {
+            const nv = Math.floor(Math.random() * 2 ** 31);
+            const inp2 = box.querySelector("input"); if (inp2) inp2.value = String(nv);
+            commit(f, nv);
+          });
+          box.appendChild(rnd);
+        }
+      }
+      return box;
+    }
+    const ids = wfPins();
+    const pinBtn = (f) => {
+      const on = ids.includes(f.id);
+      const b = el("button", "wp-pin" + (on ? " is-on" : ""));
+      b.type = "button";
+      b.append(el("span", null, on ? "★" : "☆"), el("span", null, on ? "已常用" : "设为常用"));
+      b.title = on ? "从常用参数移除" : "置顶到常用参数";
+      b.addEventListener("click", () => {
+        const list = wfPins();
+        const i = list.indexOf(f.id);
+        if (i >= 0) list.splice(i, 1); else { list.push(f.id); pinsWasOpen = true; } // 新置顶自动展开常用区
+        setWfPins(list);
+        paintWfSheet();
+      });
+      return b;
+    };
+    const moveBtns = (f, i, n) => {
+      const mk = (t, d) => {
+        const b = el("button", "wp-move", t);
+        b.type = "button"; b.disabled = d; b.title = t === "◀" ? "前移" : "后移";
+        b.addEventListener("click", () => {
+          const list = wfPins();
+          const x = list.indexOf(f.id), y = x + (t === "◀" ? -1 : 1);
+          if (x < 0 || y < 0 || y >= list.length) return;
+          list.splice(y, 0, list.splice(x, 1)[0]);
+          setWfPins(list);
+          paintWfSheet();
+        });
+        return b;
+      };
+      return [mk("◀", i <= 0), mk("▶", i >= n - 1)];
+    };
+    const cell = (f, extra) => {
+      const c = el("div", "wp-cell");
+      const cap = el("div", "wp-cap");
+      cap.appendChild(el("span", "wp-label", f.label || f.key)); // 组名/字段名来自文件＝不可信，textContent
+      const act = el("span", "wp-cap-act");
+      if (extra) extra.forEach((x) => act.appendChild(x));
+      act.appendChild(pinBtn(f));
+      cap.appendChild(act);
+      c.append(cap, control(f));
+      return c;
+    };
+    const pinned = ids.map((id) => state.wfFields.find((f) => f.id === id)).filter(Boolean);
+    if (pinned.length) {
+      const dg = el("details", "wp-pins");
+      dg.appendChild(el("summary", null, `常用参数（${pinned.length}）`));
+      const r = el("div", "wp-row wp-row--pins");
+      pinned.forEach((f, i) => r.appendChild(cell(f, moveBtns(f, i, pinned.length))));
+      dg.appendChild(r);
+      dg.open = pinsWasOpen;
+      dg.addEventListener("toggle", () => { pinsWasOpen = dg.open; });
+      host.appendChild(dg);
+    } else {
+      host.appendChild(el("div", "hint", "在「全部参数」点 ☆，把常用参数置顶到这里。"));
+    }
+    const det = el("details", "wp-all");
+    det.appendChild(el("summary", null, `全部参数（${state.wfFields.length}）`));
+    const grid = el("div", "wp-row");
+    state.wfFields.forEach((f) => grid.appendChild(cell(f, null)));
+    det.appendChild(grid);
+    det.open = allWasOpen;
+    det.addEventListener("toggle", () => { allWasOpen = det.open; });
+    host.appendChild(det);
+  }
+  const wfCloseBtn = document.getElementById("wfClose");
+  const wfClearBtn = document.getElementById("wfClear");
+  if (wfCloseBtn) wfCloseBtn.addEventListener("click", closeWfModal);
+  if (wfClearBtn) wfClearBtn.addEventListener("click", () => { // 只回参数默认，分组开关不动（工坊 paramsClear 同口径）
+    state.wfEdits = {};
+    persistEdits();
+    paintWfSheet();
+    toast("已清除本工作流参数覆写");
+  });
+  wfModal.addEventListener("click", (e) => { if (e.target === wfModal) closeWfModal(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !wfModal.hidden) closeWfModal(); });
 
   /* ---- 段卡 ---- */
   function renderSegCard(seg) {
