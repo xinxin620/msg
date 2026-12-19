@@ -61,7 +61,7 @@
 | `manshiguang:task-jobs` | `task-jobs.js` | 任务冷数据 |
 | `manshiguang:task-jobs:beat` / `:stop` / `:retry` / `:comfy` | `task-jobs.js` | 心跳 / 停止 / 重试 / ComfyUI 会话 |
 | `manshiguang:gallery:size` / `gallery:size:<HOST>` | `gallery.js` | 嵌入尺寸（旧全站键保留兼容；HOST 含 workshop） |
-| `manshiguang:workshop:cards` / `:size` / `:topic` / `:wf-pins` | `workshop-data.js`（pins 在 `workshop.js`） | 卡片索引（≤80，淘汰最老 ended）/ 档位 / 上次主题 / 参数常用置顶（按工作流） |
+| `manshiguang:workshop:cards` / `:size` / `:topic` / `:wf-pins` / `:comfy-takeover` | `workshop-data.js`（pins/takeover 在 `workshop.js`） | 卡片索引（≤80，淘汰最老 ended）/ 档位 / 上次主题 / 参数常用置顶（按工作流）/ 存后删除原文件开关 |
 | `manshiguang:game-backview-leaderboard` / `-best` / `-self` | `game.js` | 战绩榜 / 最佳 / 本人 |
 | IDB 同 store → `backview:dir` | `game.js` | 背影外部素材目录 handle |
 

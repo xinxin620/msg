@@ -32,6 +32,25 @@
     slotProbe: new Map(), // workflowPath -> 有无参考图槽（null=未探/探败）
   };
   const running = new Map(); // cardId -> { ctrl, jobIds:Set }
+  // 「存后删除原文件」（story 02 同款）：图成功落盘后删 ComfyUI 输出目录原件，防双份。
+  // 全局开关默认开；未授权存储根＝没落盘，绝不删。清理失败只 toast 不拦生成（宁留双份不误伤）。
+  const TAKEOVER_KEY = "manshiguang:workshop:comfy-takeover";
+  let comfyTakeover = true;
+  try { comfyTakeover = localStorage.getItem(TAKEOVER_KEY) !== "0"; } catch (_) {}
+  async function takeOverComfySource(src) {
+    if (!src || !src.name) return;
+    try {
+      const resp = await fetch("/__comfy_cleanup/", {
+        method: "POST", headers: { "Content-Type": "application/json" }, mode: "same-origin",
+        body: JSON.stringify({ base: src.base, files: [src] }),
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.ok) throw new Error((data && data.error) || `HTTP ${resp.status}`);
+      if (!data.moved) toast(`ComfyUI 原文件未删除（${(data.skipped && data.skipped[0] && data.skipped[0].reason) || "未知"}）：${src.name}`, true);
+    } catch (error) {
+      toast(`ComfyUI 原文件清理失败（不影响已落盘结果）：${error?.message || error}`, true);
+    }
+  }
   let beatTimer = null;
   let toastTimer = null;
   let refTargetCard = null;  // 参考图弹层当前卡
@@ -267,6 +286,16 @@
       wfSel.disabled = !state.comfy.ready;
       wfSel.addEventListener("change", () => { card.workflowPath = wfSel.value; card.edits = {}; card.offGroups = []; card.offSeeded = false; touch(card); patchCard(card); });
       opts.appendChild(wfSel);
+      // 全局开关（非按卡）：图落盘成功后删 ComfyUI 输出目录原件，防双份·不可还原
+      const toLabel = el("label", "opt-label ws-takeover");
+      toLabel.title = "开：图片成功存进存储根后，直接删除 ComfyUI 输出目录里的原文件（已存一份，不留双份；不可还原，只对本机 ComfyUI 生效）。关：两边都留。";
+      const toChk = el("input"); toChk.type = "checkbox"; toChk.checked = comfyTakeover;
+      toChk.addEventListener("change", () => {
+        comfyTakeover = toChk.checked;
+        try { localStorage.setItem(TAKEOVER_KEY, comfyTakeover ? "1" : "0"); } catch (_) {}
+      });
+      toLabel.append(toChk, document.createTextNode("存后删除原文件"));
+      opts.appendChild(toLabel);
       if (!state.comfy.ready) opts.appendChild(el("span", "opt-label", state.comfy.missing[0] || "ComfyUI 未就绪"));
     } else {
       const tSel = el("select");
@@ -771,15 +800,16 @@
         card.stageNote = `第 ${i + 1} 张`;
         patchCard(card);
         try {
-          const blob = card.backend === "comfy"
+          const out = card.backend === "comfy"
             ? await genOneComfy(I, card, jobId, ctrl.signal)
-            : await genOneApi(I, card, jobId, ctrl.signal);
+            : { blob: await genOneApi(I, card, jobId, ctrl.signal) };
+          const blob = out.blob;
           const mime = blob.type || "image/png";
           const ext = D().extFromMime(mime);
           const taken = card.images.map((x) => x.file).filter(Boolean);
           const name = D().nextImageName(taken, `img-${i + 1}`, ext);
-          card.images[i] = { status: "done", file: name, blob, url: URL.createObjectURL(blob), mime, prompt: promptText };
-          if (state.root.granted) { try { await writeResult(card, name, blob, mime); } catch (error) { card.images[i].saved = false; card.error = `落盘失败：${error?.message || error}`; } }
+          card.images[i] = { status: "done", file: name, blob, url: URL.createObjectURL(blob), mime, prompt: promptText, comfySource: out.comfySource || null };
+          if (state.root.granted) { try { await writeResult(card, name, blob, mime, out.comfySource); } catch (error) { card.images[i].saved = false; card.error = `落盘失败：${error?.message || error}`; } }
           else card.images[i].saved = false;
           const J = JOBS();
           J.finish(jobId, { file: name, backend: card.backend === "comfy" ? "ComfyUI" : "图片API", wf: card.workflowPath || card.model || "" });
@@ -833,7 +863,7 @@
       signal,
     });
     J.stage(jobId, "fetch");
-    return res.blob;
+    return res; // {blob, comfySource}：comfySource 供落盘成功后删输出目录原件
   }
   async function genOneApi(I, card, jobId, signal) {
     const J = JOBS();
@@ -876,10 +906,12 @@
 
   /* ===== 落盘 ===== */
   function diskRel(card, name) { const dir = D().cardDirRel(state.sub, card); return dir + "/" + name; }
-  async function writeResult(card, name, blob, mime) {
+  async function writeResult(card, name, blob, mime, src) {
     const F = FS();
     await F.writeBinary(F.rootRelToken("", "workshop"), diskRel(card, name), blob, mime);
     card.images.forEach((im) => { if (im.file === name) im.saved = true; });
+    // 落盘成功才删（失败即 throw，原件留着兜底）；fire-and-forget，不拦出图流程
+    if (src && comfyTakeover) takeOverComfySource(src);
   }
   async function writeRecord(card) {
     if (!state.root.granted) return;
@@ -961,7 +993,7 @@
           const sv = el("button", "ghost-btn", "存盘");
           sv.type = "button";
           sv.addEventListener("click", async () => {
-            try { await writeResult(card, im.file, im.blob, im.mime); touch(card); patchCard(card); sv.textContent = "已存"; sv.disabled = true; }
+            try { await writeResult(card, im.file, im.blob, im.mime, im.comfySource); touch(card); patchCard(card); sv.textContent = "已存"; sv.disabled = true; }
             catch (error) { toast(`落盘失败：${error?.message || error}`, true); }
           });
           foot.appendChild(sv);
@@ -982,7 +1014,7 @@
       if (im.status === "done" && !im.saved) {
         let blob = im.blob;
         if (!blob && im.url) blob = await (await fetch(im.url)).blob();
-        if (blob) { try { await writeResult(card, im.file, blob, im.mime); } catch (error) { toast(`「${im.file}」落盘失败：${error?.message || error}`, true); } }
+        if (blob) { try { await writeResult(card, im.file, blob, im.mime, im.comfySource); } catch (error) { toast(`「${im.file}」落盘失败：${error?.message || error}`, true); } }
       }
     }
     touch(card); patchCard(card); openDetail(card);
