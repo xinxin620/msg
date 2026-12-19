@@ -268,7 +268,9 @@ button { color: inherit; }
 .ref-local p { margin: 0; color: var(--muted); font-size: 13px; }
 .ref-local ul { margin: 0; padding-left: 20px; font-size: 13px; color: var(--text-soft); max-height: 40vh; overflow: auto; }
 
-.detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; overflow: auto; }
+/* grid-auto-rows 必须 max-content：定高网格 + 溢出 hidden 的 cell 会把 auto 行轨压扁到等分高度，
+   cell 自身 overflow:hidden 先剪掉提示词（图越多越靠下越明显，且网格永不溢出＝滚不动）。 */
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); grid-auto-rows: max-content; gap: 12px; overflow: auto; }
 .detail-cell { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; background: var(--bg-soft); }
 .detail-cell img { width: 100%; display: block; background: #fff; }
 .detail-cell .cell-foot { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 12px; color: var(--text-soft); }
