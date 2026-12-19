@@ -274,7 +274,8 @@ button { color: inherit; }
 .detail-cell { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; background: var(--bg-soft); }
 .detail-cell img { width: 100%; display: block; background: #fff; }
 .detail-cell .cell-foot { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 12px; color: var(--text-soft); }
-.cell-prompt { margin: 0; padding: 7px 10px; font-size: 12px; line-height: 1.5; color: var(--muted-deep); background: var(--surface); border-top: 1px dashed var(--border); white-space: pre-wrap; word-break: break-word; max-height: 88px; overflow: auto; }
+/* 不封顶不内滚：88px 小滚框把末行剪一半，读起来就是「被遮挡」；网格已整体可滚，提示词全文展示。 */
+.cell-prompt { margin: 0; padding: 7px 10px; font-size: 12px; line-height: 1.5; color: var(--muted-deep); background: var(--surface); border-top: 1px dashed var(--border); white-space: pre-wrap; word-break: break-word; }
 .detail-cell .cell-foot .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail-meta { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; max-height: 120px; overflow: auto; }
 
