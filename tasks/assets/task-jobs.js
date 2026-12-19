@@ -32,6 +32,7 @@
     canvas: { label: "画布", page: "../canvas/index.html" },
     gallery: { label: "姿势库", page: "../gallery/index.html" },
     workshop: { label: "图片工坊", page: "../workshop/index.html" },
+    voice: { label: "音色库", page: "../voices/index.html" },
   };
   const STATUS_LABEL = { queued: "排队中", running: "进行中", done: "成功", failed: "失败", stopped: "已停止" };
   // ComfyUI 出片的标准阶段（其它模块自报同名即可复用；顺序即步骤条顺序）

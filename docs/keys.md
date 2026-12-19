@@ -62,6 +62,8 @@
 | `manshiguang:task-jobs:beat` / `:stop` / `:retry` / `:comfy` | `task-jobs.js` | 心跳 / 停止 / 重试 / ComfyUI 会话 |
 | `manshiguang:gallery:size` / `gallery:size:<HOST>` | `gallery.js` | 嵌入尺寸（旧全站键保留兼容；HOST 含 workshop） |
 | `manshiguang:workshop:cards` / `:size` / `:topic` / `:wf-pins` / `:comfy-takeover` | `workshop-data.js`（pins/takeover 在 `workshop.js`） | 卡片索引（≤80，淘汰最老 ended）/ 档位 / 上次主题 / 参数常用置顶（按工作流）/ 存后删除原文件开关 |
+| `manshiguang:voice:cards` / `:size` / `:group` / `:default-text` | `voice-card-data.js` | 音色卡索引（≤80）/ 档位 / 上次分组 / 试听文本默认值 |
+| IDB 库 `manshiguang-voice-refs` / store `blobs` | `voices.js` | 音色参考音频 blob（LS 只存 `{name,rid}`，boot 按 rid 回填；孤儿清扫） |
 | `manshiguang:game-backview-leaderboard` / `-best` / `-self` | `game.js` | 战绩榜 / 最佳 / 本人 |
 | IDB 同 store → `backview:dir` | `game.js` | 背影外部素材目录 handle |
 
@@ -74,5 +76,5 @@ IndexedDB 库 `manshiguang-canvas-bridge` / store `directoryHandles`（`story-fs
 | `bridge:root` | 导演台根，token 前缀 `root:`；记录 `{token,name,handle,subdir,createdAt}` |
 | `bridge:motion` | 数字人根，token 前缀 `mroot:`；记录字段同上，`subdir`＝塌陷快照 |
 | `bridge:workshop` | 图片工坊根，token 前缀 `wroot:`；记录字段同上；消费页 `workshop/`，结果落 `图片工坊/出图/<主题>/<卡id>/` |
-| `bridge:voices` | 音色库根，token 前缀 `vroot:`；记录字段同上（占位授权，暂无消费页） |
+| `bridge:voices` | 音色库根，token 前缀 `vroot:`；记录字段同上；消费页 `voices/`，样本落 `音色库/音色/<分组>/<卡id>/` |
 | `bridge:mediaPaths` | 三源素材路径映射 |

@@ -355,6 +355,7 @@
     { key: "canvas", label: "画布" },
     { key: "gallery", label: "姿势库" },
     { key: "workshop", label: "图片工坊" },
+    { key: "voice", label: "音色库" },
   ];
 
   function statusBadge(j) {

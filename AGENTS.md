@@ -13,6 +13,7 @@
 | 画布节点 inspector / 连线放行 / 小地图 | `docs/canvas-nodes.md` | `canvas/*-inspector-patch.js`、`*-node-patch.js` |
 | 姿势库 / 资产库 / 姿势·服装·人像 / 嵌入 | `docs/gallery.md` | `gallery/assets/gallery.js`、`gallery.css` |
 | 工作台 / studio / 目录授权 / 工作区 / 任务与成片 / 图片工坊 | `docs/studio.md` | `studio/assets/studio.js`、`workshop/assets/*.js`、`tasks/assets/tasks*.js` |
+| 音色库 / 音色卡 / 试听 / TTS 合成 | `docs/voices.md` | `voices/assets/voice-*.js`、`voices/assets/voices.js` |
 | 剧情导演台 / 项目管理 / 制作流水线（导入小说·小说转剧本·资产提取·剧本转分镜）/ 剧集树 / 剧本查看渲染 | `docs/story.md` | `story/assets/story*.js`、`story/index.html` |
 | 看背影识人 / 小游戏 / 背影素材 / 战绩榜 | `docs/game.md` | `game/assets/game.js`、`game/data/roster.json` |
 | 主站 / 首页 / 番剧 / 收藏 / 排播 / 网站大全 / 素材管理（三源页内 tab）/ 番剧海报 | `docs/site.md` | `index.html` + `assets/app.js` + `assets/styles.css`、`assets/media-fsa.js`、枚举端点 `server.py` `__media_index` |
@@ -41,7 +42,7 @@
 - 本地起停：`start.bat`/`stop.bat` → `python server.py 4173`（`/__health`、`/__open_folder`、`/__gallery_asset/`、`/__media/`、`/__media_index/`、`/__data/`、`/__comfy/`、`/__comfy_cleanup/`、`/__textapi/`）。
 - 站点数据在 `data/{anime,schedule,websites,community}.json`（app.js 启动 fetch；改 `server.py` 须重启，改 JSON 刷新即生效）。**主站无「数据管理」tab**，直接编辑 JSON。三源素材细节见 `docs/site.md`。
 - **存储根模型**：五条独立记录，**唯一授权入口＝设置→常用五张卡**：
-  画布 `bridge:default`、导演台根 `bridge:root`（`root:`）、数字人根 `bridge:motion`（`mroot:`）、图片工坊根 `bridge:workshop`（`wroot:`）、音色库根 `bridge:voices`（`vroot:`，仅音色库暂占位无消费页）。
+  画布 `bridge:default`、导演台根 `bridge:root`（`root:`）、数字人根 `bridge:motion`（`mroot:`）、图片工坊根 `bridge:workshop`（`wroot:`）、音色库根 `bridge:voices`（`vroot:`）。
   子层 `导演台/<项目>`、数字人两层 `数字人/<项目>/<作品>`（层判别与收纳见 `docs/story.md`）默认保留，**授权目录名==层名时塌陷为容器（决策快照进记录 `subdir`，motion 塌陷仅 `mroot:`，旧 `webdir:` 恒带层且单层只读）**；已授根时新建项目＝填名建文件夹免弹框（**picker 必须是 handler 首个 await**）；换根选「当前根外」目录先 confirm。
 - 存储键位：`docs/keys.md`（唯一表）；实体字段见各 `docs/<域>.md`。
 - 编码：文案/文档简体中文，标识符英文；IIFE/`const`/命名函数/`data-*`；React 容器只追加 DOM+CSS `order` 排序且可重入；桥接拒绝 `throw new Error(中文)` 不静默成功；一次性脚本放 `_scratch/`。

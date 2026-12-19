@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261217-2";
+  const VERSION = "20261219-1";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -46,25 +46,13 @@
     {
       id: "voices",
       label: "音色库",
-      tagline: "配音音色、参考音频与试听",
+      tagline: "音色卡逐版试听，正式样本自动落盘",
       kicker: "VOICE LIBRARY",
       icon: "icon-voice",
-      type: "soon",
-      state: "筹备中",
-      purpose:
-        "收拢“能用哪个声音”：角色绑定的音色、试听样本、语速音调偏好，做一次试听存一次，之后配音和数字人都从这里取，不必每次重挑。",
-      inputs: [
-        "画布语音节点已配好的 API 与音色",
-        "本地上传的参考音频",
-        "剧情导演台的角色名单",
-      ],
-      outputs: [
-        "音色条目（试听片段 + 适用角色）",
-        "角色与音色的绑定关系",
-        "可直接送数字人/配音的参数",
-      ],
-      relation:
-        "与画布语音节点同源：这里只管“选哪个音”，实际合成仍走画布与数字人页，不另接一套 API 配置。",
+      type: "frame",
+      // 同 workshop：不在 story-fs HOST 名单，同源 iframe 本帧直弹 picker（授权落 vroot: 域，与设置页同记录）
+      url: "../voices/index.html?v=" + VERSION + "&host=studio",
+      state: "在线",
     },
     {
       id: "story",
@@ -196,10 +184,10 @@
   }
 
   function renderBar(workspace) {
-    // 画布/设置/剧情导演台自带整页标题栏，外壳这一行是重复信息：整行收起，
-    // 舞台区用 flex:1 自动占满，其它 tab（姿势库/音色库占位区）保持原样。
+    // 画布/设置/剧情导演台/工坊/音色库自带整页标题栏，外壳这一行是重复信息：整行收起，
+    // 舞台区用 flex:1 自动占满，其它 tab（姿势库）保持原样。
     // story/数字人 顶栏自带「返回 + 首页」，重载走 Ctrl+R，与 settings 同口径。
-    if (studioBar) studioBar.hidden = ["canvas", "settings", "story", "tasks", "human", "workshop"].includes(workspace.id);
+    if (studioBar) studioBar.hidden = ["canvas", "settings", "story", "tasks", "human", "workshop", "voices"].includes(workspace.id);
     barKicker.textContent = workspace.kicker;
     barTitle.textContent = workspace.label;
     barDesc.textContent = workspace.tagline;

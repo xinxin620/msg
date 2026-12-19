@@ -3,13 +3,13 @@
 > 域记忆。AGENTS.md 路由到此，再进 `studio/assets/studio.js`、`tasks/assets/task-jobs.js` 头注释。键位见 `docs/keys.md`。
 
 ## 定位
-零依赖外壳（IIFE 无构建）。frame 实时页八：`canvas`/`assets`/`workshop`/`story`/`human`(motion)/`game`/`settings`/`tasks`；`soon` 占位一：`voices`。**只做外壳+路由**：不代理 API 配置、不复制资产索引、不重实现工作流——能力在 `canvas/`、`gallery/`、`story/`、`server.py`。导演台见 `docs/story.md`；「设置」是画布弹窗整页化（`canvas/settings.html`），配置与画布同源，外壳不另存。
+零依赖外壳（IIFE 无构建）。frame 九页：`canvas`/`assets`/`workshop`/`voices`/`story`/`human`/`game`/`settings`/`tasks`（`soon` 无现役）。**只做外壳+路由**：不代理 API 配置、不复制资产索引、不重实现工作流——能力在 `canvas/`、`gallery/`、`story/`、`server.py`。导演台见 `docs/story.md`；音色库见 `docs/voices.md`；「设置」＝画布弹窗整页化（`canvas/settings.html`），配置与画布同源。
 
 ## 外壳
 | 件 | 要点 |
 | --- | --- |
 | `studio.js` | `WORKSPACES` 唯一注册表（`frame` 带 `url`/`tabs`；`soon` 只渲染规划说明）。`buildUrl()` 只重写 `assets`，其余 frame 的 `url` 自带版本参数。旧存储存过已删 id → `findWorkspace` 回落首项 |
-| `renderBar()` | 切 `canvas`/`settings`/`story`/`tasks`/`human`/`workshop` 时整行收起外壳工具条（六页各有整页顶栏，重复信息）；`.studio-bar[hidden]{display:none}` 必需（自身 `display:flex` 会盖掉 `hidden`） |
+| `renderBar()` | 切 `canvas`/`settings`/`story`/`tasks`/`human`/`workshop`/`voices` 时整行收起外壳工具条（各有整页顶栏，重复信息）；`.studio-bar[hidden]{display:none}` 必需（自身 `display:flex` 会盖掉 `hidden`） |
 | `studio.css` | `--rail-width:216px`；`.rail-item` 常驻 1px 边框（hover 加深、激活 `--primary`+底色），默认只显标题、激活才显 `.item-body small`，状态徽标靠右。**边界线别用 `transparent`**（只剩 hover 可见＝踩过的坑），靠颜色区分 |
 | `index.html` | 静态骨架（`#railList`/`#stageFrame`/工具条/`#soonTemplate`）+ 版本守卫自动重定向 |
 | `ensureFrame()`/`activate()` | 每工作区只建一次 iframe，切走隐藏不销毁（保留工作流与已载索引），「重载」才强刷；当前工作区写 studio 状态键（见 `docs/keys.md`），hash `#canvas`/`#assets` 深链 |
@@ -26,7 +26,7 @@
 - 出图：`IMG.generateImageComfy({refs})`（refs 逐张 upload 本机→`applyRefImages`，无槽报错引导换流）/ `IMG.generateImage`（**API 后端无参考图通道**，UI 置灰说明）；卡内逐张串行提交，ComfyUI 每张各自走池（多机并行、单机排队＝预期，无假进度）。
 - 落盘：`<wroot:sub>/出图/<主题>/<卡id>/img-N.png + 记录.md`；`sub=effectiveSubdir("workshop")` 必读勿硬编码；同卡重跑 `nextImageName` 取下一空名不覆盖。未授根＝照常出图、仅页内预览+下载。
 - takeover：comfy 选项行全局勾选默认开，落盘成功后删 ComfyUI 输出目录原件（契约见 `docs/story-image.md`）；`comfySource` 只存内存槽，未授根/落盘失败绝不触发。
-- 卡片索引＝localStorage（≤80 卡）；**参考图 blob 落 IndexedDB**（库 `manshiguang-workshop-refs`/store `blobs`，LS 只存 `{name,rid}`，boot 按 rid 回填＝重开免重传；删槽/删卡即删，boot 后孤儿清扫）；结果回显优先内存 blob，缺则 `readBlob` 现取。
+- 卡片索引＝localStorage（≤80 卡）；**参考图 blob 落 IndexedDB**（库 `manshiguang-workshop-refs`/store `blobs`，LS 只存 `{name,rid}`，boot 按 rid 回填免重传；删槽/卡即删＋孤儿清扫）；结果回显优先内存 blob，缺则 `readBlob` 现取。
 - 重试双轨：卡上「重试未成张」直接跑；队列页 `requestRetry` → 本页逐卡 `takeRetries(card.id)` 消费（boot+visibility）。停止＝owner 页 ctrl.abort + 台账 `requestStop` 位（跨 frame）。
 - 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 才隐发送钮→workshop 下 ➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
 

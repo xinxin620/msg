@@ -1,0 +1,942 @@
+// 音色库视图层：音色卡网格 + 三协议试听编排 + voices 根落盘 + 任务台账接线。
+// 链路复用：合成 __MS_VOICE_TTS__（协议层，配置只读自画布同键）、落盘 __MS_STORY_FS__（vroot: 域）、
+// 台账 __MS_TASK_JOBS__（module:"voice"）、卡片模型 __MS_VOICE_CARDS__。
+// 硬边界：本页不另存 API 配置（增改去 设置→API 设置）；拒绝一律 throw Error(中文) 上卡，不静默成功。
+(() => {
+  "use strict";
+
+  const D = () => window.__MS_VOICE_CARDS__;
+  const FS = () => window.__MS_STORY_FS__;
+  const T = () => window.__MS_VOICE_TTS__;
+  const JOBS = () => window.__MS_TASK_JOBS__;
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const body = $("#wsBody");
+  const toastEl = $("#wsToast");
+  const groupPills = $("#groupPills");
+
+  // 预设音色清单：MiniMax 无「列音色」端点，口径抄画布 voice-inspector 的 18 条（中英各半）。
+  const PRESET_VOICES = [
+    { value: "Chinese (Mandarin)_Reliable_Executive", label: "可靠总裁（男）" },
+    { value: "Chinese (Mandarin)_Unrestrained_Young_Man", label: "不羁少年（男）" },
+    { value: "Chinese (Mandarin)_Gentleman", label: "温润绅士（男）" },
+    { value: "Chinese (Mandarin)_Southern_Young_Man", label: "南方青年（男）" },
+    { value: "Chinese (Mandarin)_Male_Announcer", label: "男播报员（男）" },
+    { value: "Chinese (Mandarin)_Pure-hearted_Boy", label: "纯真少年（男）" },
+    { value: "Chinese (Mandarin)_Mature_Woman", label: "成熟姐姐（女）" },
+    { value: "Chinese (Mandarin)_Kind-hearted_Antie", label: "亲切阿姨（女）" },
+    { value: "Chinese (Mandarin)_Warm_Bestie", label: "温暖闺蜜（女）" },
+    { value: "Chinese (Mandarin)_Sweet_Lady", label: "甜美女声（女）" },
+    { value: "Chinese (Mandarin)_Radio_Host", label: "电台主持（女）" },
+    { value: "Chinese (Mandarin)_Warm_Girl", label: "暖心女孩（女）" },
+    { value: "English_expressive_narrator", label: "Expressive Narrator（男）" },
+    { value: "English_magnetic_voiced_man", label: "Magnetic Male（男）" },
+    { value: "English_Trustworth_Man", label: "Trustworthy Man（男）" },
+    { value: "English_radiant_girl", label: "Radiant Girl（女）" },
+    { value: "English_compelling_lady1", label: "Compelling Lady（女）" },
+    { value: "English_CalmWoman", label: "Calm Woman（女）" },
+  ];
+  const DEFAULT_MODELS = ["speech-2.8-hd", "speech-2.8-turbo", "speech-2.6-hd", "speech-2.6-turbo"];
+  const AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|aac|flac|opus)$/i;
+
+  const state = {
+    cards: [],
+    group: "__all__",
+    search: "",
+    size: "standard",
+    sub: "",            // voices 根塌陷快照（effectiveSubdir）
+    root: { granted: false, name: "" },
+    profiles: [],       // 语音 API 配置卡（只读）
+    activeId: "",
+    remoteVoices: null, // 端点列缓存（null＝没拉/拉不了）
+    remoteLoading: false,
+  };
+  const running = new Map(); // cardId -> { ctrl, jobIds:Set }
+  let beatTimer = null;
+  let toastTimer = null;
+
+  function toast(text, bad) {
+    toastEl.textContent = text;
+    toastEl.hidden = false;
+    toastEl.classList.toggle("is-bad", !!bad);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3200);
+  }
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = String(text);
+    return node;
+  }
+  function svgIcon(id) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "icon");
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "#" + id);
+    svg.appendChild(use);
+    return svg;
+  }
+  const stop = (fn) => (event) => { event.stopPropagation(); fn(event); };
+  const findCard = (id) => state.cards.find((c) => c.id === id) || null;
+  function saveIndex() { D().persistCards(state.cards); }
+  function touch(card) { card.updatedAt = Date.now(); saveIndex(); }
+
+  /* ===== 顶栏：存储根（vroot: 域） ===== */
+  async function refreshRoot() {
+    const F = FS();
+    try {
+      const rec = await F.getRootRecord("voices");
+      const granted = rec?.handle ? await F.hasRoot("voices") : false;
+      state.root = { granted, name: rec?.name || "" };
+      state.sub = rec?.handle ? await F.effectiveSubdir("voices") : "音色库";
+    } catch (_) { state.root = { granted: false, name: "" }; }
+    const chip = $("#rootChip");
+    const txt = $("#rootChipText");
+    if (state.root.granted) {
+      chip.className = "root-chip is-ok";
+      const tail = state.sub ? `\\${state.sub}\\音色\\…` : "\\音色\\…";
+      txt.textContent = `存储根「${state.root.name || "已授权"}」${tail}`;
+      chip.title = "试听样本与记录落本目录；换根请到 设置→常用";
+    } else {
+      chip.className = "root-chip is-warn";
+      txt.textContent = "存储根未授权 · 样本仅页内试听/下载（去 设置→常用 授权「音色库」）";
+      chip.title = "在 设置 → 常用 → 音色库存储目录 完成一次授权";
+    }
+  }
+
+  /* ===== 语音配置（只读自画布同键） ===== */
+  function refreshProfiles() {
+    const r = T().readProfiles();
+    state.profiles = r.profiles;
+    state.activeId = r.activeId;
+    // 卡上失效选择回落：配置被删→清空；无 profileId→用 active
+    for (const c of state.cards) {
+      if (c.profileId && !state.profiles.some((p) => p.id === c.profileId)) c.profileId = "";
+    }
+    saveIndex();
+    render();
+  }
+
+  /* ===== 分组行（搜索常驻，只重建药丸） ===== */
+  function renderGroups() {
+    const groups = D().groupsOf(state.cards);
+    groupPills.replaceChildren();
+    const mk = (key, label) => {
+      const n = key === "__all__" ? state.cards.length
+        : key === "__none__" ? state.cards.filter((c) => !c.group).length
+        : state.cards.filter((c) => c.group === label).length;
+      const btn = el("button", "topic-pill" + (state.group === key ? " is-active" : ""));
+      btn.type = "button";
+      btn.append(label);
+      btn.appendChild(el("span", "pill-n", String(n)));
+      btn.addEventListener("click", () => { state.group = key; render(); });
+      return btn;
+    };
+    groupPills.appendChild(mk("__all__", "全部"));
+    groups.forEach((g) => groupPills.appendChild(mk(g, g)));
+    if (state.cards.some((c) => !c.group)) groupPills.appendChild(mk("__none__", D().UNCLASSIFIED));
+  }
+  $("#searchInput").addEventListener("input", (e) => { state.search = e.target.value; render(); });
+
+  /* ===== 网格渲染（整块重建＋存/回填 scrollTop；单卡局部刷新走 patchCard） ===== */
+  function render() {
+    const keep = document.scrollingElement.scrollTop;
+    renderGroups();
+    syncGroupDatalist();
+    const list = D().sortCards(D().filterCards(state.cards, state.group).filter((c) => D().matchSearch(c, state.search)));
+    body.replaceChildren();
+    const grid = el("div", "ws-grid grid-" + state.size);
+    const q = state.search.trim();
+    if (!list.length) {
+      const empty = el("div", "ws-empty");
+      empty.appendChild(svgIcon(q ? "s-icon-search" : "s-icon-voice"));
+      empty.appendChild(el("strong", null, q ? `没有含「${q}」的音色卡` : (state.cards.length ? "该分组下还没有音色卡" : "还没有音色卡")));
+      empty.appendChild(el("p", null, q ? "换个关键词，或清空搜索框看全部。" : (state.cards.length ? "换个分组看看，或点右上 ＋ 新建。" : "点右上 ＋ 新建第一张：选音色、写试听文本，每点一次试听出一段并自动存盘。")));
+      grid.appendChild(empty);
+    }
+    list.forEach((card) => grid.appendChild(makeCard(card)));
+    body.appendChild(grid);
+    document.scrollingElement.scrollTop = keep;
+  }
+  function patchCard(card) {
+    const node = body.querySelector(`[data-card="${CSS.escape(card.id)}"]`);
+    if (!node) { render(); return; }
+    const keep = document.scrollingElement.scrollTop;
+    node.replaceWith(makeCard(card));
+    document.scrollingElement.scrollTop = keep;
+  }
+
+  /* ===== 单卡 DOM ===== */
+  function makeCard(card) {
+    const root = el("div", `ws-card is-${card.status}`);
+    root.dataset.card = card.id;
+
+    // 头：状态点 + 音色名 + 徽标 + 删除
+    const top = el("div", "pc-top");
+    top.appendChild(el("span", "status-dot"));
+    const title = el("input", "pc-title");
+    title.type = "text";
+    title.value = card.title || "";
+    title.placeholder = "音色名（留空自动取音色 ID）";
+    title.addEventListener("change", () => { card.title = title.value.trim(); touch(card); });
+    top.appendChild(title);
+    const done = D().countDone(card);
+    const total = D().countTotal(card);
+    top.appendChild(el("span", "pc-badge" + (card.status === "failed" || card.status === "stopped" ? " is-warn" : (card.status === "running" || card.status === "queued" ? " is-live" : "")),
+      D().STATUS_TEXT[card.status] + (total ? ` ${done}/${total}` : "")));
+    if (card.starred) {
+      const star = el("span", "pc-badge", "已定稿");
+      star.title = "有正式样本：「" + card.starred + "」";
+      star.style.cssText = "border-color:#e3cfa8;color:var(--gold);background:rgba(178,107,0,.06)";
+      top.appendChild(star);
+    }
+    const del = el("button", "pc-del");
+    del.type = "button";
+    del.title = "删除卡片";
+    del.appendChild(svgIcon("s-icon-trash"));
+    del.addEventListener("click", stop(() => removeCard(card)));
+    top.appendChild(del);
+    root.appendChild(top);
+
+    // 音色 ID：点开选择弹层
+    const vBtn = el("button", "pc-voicebtn");
+    vBtn.type = "button";
+    vBtn.title = "选择音色（预设 / 端点列表 / 手输）";
+    vBtn.appendChild(el("span", "pb-label", "音色"));
+    vBtn.appendChild(el("span", "pb-text" + (card.voiceId ? "" : " is-empty"), presetLabel(card.voiceId) || card.voiceId || "选择音色…"));
+    vBtn.appendChild(svgIcon("s-icon-expand"));
+    vBtn.addEventListener("click", stop(() => openVoiceModal(card)));
+    root.appendChild(vBtn);
+
+    // 试听文本按钮
+    const pBtn = el("button", "pc-promptbtn");
+    pBtn.type = "button";
+    pBtn.title = "编辑试听文本";
+    pBtn.appendChild(el("span", "pb-label", "试听词"));
+    const cur = String(card.sampleText || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0];
+    pBtn.appendChild(el("span", "pb-text" + (cur ? "" : " is-empty"), cur || "写一句试听词…"));
+    pBtn.appendChild(svgIcon("s-icon-expand"));
+    pBtn.addEventListener("click", stop(() => openSampleModal(card)));
+    root.appendChild(pBtn);
+
+    // 参考音频（克隆留档）行
+    const refs = el("div", "pc-refs");
+    (card.refs || []).forEach((ref, i) => {
+      const chip = el("button", "res-play");
+      chip.type = "button";
+      chip.title = ref.name;
+      chip.appendChild(svgIcon("s-icon-play"));
+      chip.appendChild(el("span", null, (ref.name || "参考音频").slice(0, 10)));
+      chip.addEventListener("click", stop(() => playRef(chip, card, i)));
+      refs.appendChild(chip);
+      const x = el("button", "res-x");
+      x.type = "button"; x.title = "移除";
+      x.appendChild(svgIcon("s-icon-close"));
+      x.addEventListener("click", stop(() => { const [gone] = card.refs.splice(i, 1); if (gone) refBlobDelete(gone.rid); touch(card); patchCard(card); }));
+      refs.appendChild(x);
+    });
+    const addBtn = el("button", "ref-add");
+    addBtn.type = "button";
+    addBtn.title = "上传参考音频（mp3/wav/… ≤10MB，留档与后续克隆用）";
+    addBtn.appendChild(svgIcon("s-icon-plus"));
+    addBtn.disabled = (card.refs || []).length >= D().MAX_REFS;
+    addBtn.addEventListener("click", stop(() => pickRefAudio(card)));
+    refs.appendChild(addBtn);
+    root.appendChild(refs);
+
+    // 选项行：分组 / 配置卡 / 模型 / 语速
+    const opts = el("div", "pc-opts");
+    const group = el("input", "pc-group-input");
+    group.type = "text"; group.value = card.group || ""; group.placeholder = "分组（可空）";
+    group.setAttribute("list", "ws-group-datalist");
+    group.style.cssText = "font:inherit;font-size:12.5px;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:5px 8px;width:100px";
+    group.addEventListener("change", () => { card.group = D().safeGroup(group.value); touch(card); renderGroups(); });
+    opts.appendChild(group);
+
+    const pSel = el("select");
+    const pph = el("option", null, state.profiles.length ? "当前启用配置" : "未配置语音 API");
+    pph.value = ""; pSel.appendChild(pph);
+    state.profiles.forEach((p) => {
+      const op = el("option", null, (p.name || p.id) + (p.id === state.activeId ? "（启用）" : ""));
+      op.value = p.id; if (card.profileId === p.id) op.selected = true; pSel.appendChild(op);
+    });
+    pSel.title = "只读自 设置→API 设置；「当前启用配置」跟随启用卡切换";
+    pSel.addEventListener("change", () => { card.profileId = pSel.value; card.model = ""; touch(card); patchCard(card); });
+    opts.appendChild(pSel);
+
+    const profile = state.profiles.find((p) => p.id === (card.profileId || state.activeId)) || null;
+    const models = modelChoices(profile);
+    const mSel = el("select");
+    const mph = el("option", null, "默认模型"); mph.value = ""; mSel.appendChild(mph);
+    models.forEach((m) => { const op = el("option", null, m); op.value = m; if (card.model === m) op.selected = true; mSel.appendChild(op); });
+    mSel.addEventListener("change", () => { card.model = mSel.value; touch(card); });
+    opts.appendChild(mSel);
+
+    const spd = el("input");
+    spd.type = "text"; spd.value = card.speed === "" ? "" : String(card.speed); spd.placeholder = "语速1";
+    spd.title = "语速（空＝1.0）"; spd.style.cssText = "font:inherit;font-size:12.5px;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:5px 8px;width:58px";
+    spd.addEventListener("change", () => { const v = spd.value.trim(); card.speed = v === "" ? "" : (isNaN(Number(v)) ? "" : v); touch(card); });
+    opts.appendChild(spd);
+    if (!state.profiles.length) opts.appendChild(el("span", "opt-label", "先到 设置→API 设置 配语音"));
+    root.appendChild(opts);
+
+    // 动作行
+    const acts = el("div", "pc-actions");
+    const isLive = card.status === "running" || card.status === "queued";
+    const gen = el("button", "btn-gen");
+    gen.type = "button";
+    gen.textContent = card.status === "draft" ? "试听" : card.status === "done" ? "再试一版" : "重试";
+    if (isLive) { gen.disabled = true; gen.textContent = "合成中…"; }
+    else if (!card.voiceId) { gen.disabled = true; gen.title = "先选音色"; }
+    else if (!card.sampleText.trim()) { gen.disabled = true; gen.title = "先写试听词"; }
+    else if (!state.profiles.length) { gen.disabled = true; gen.title = "先到 设置→API 设置 配语音"; }
+    gen.addEventListener("click", stop(() => runCard(card)));
+    acts.appendChild(gen);
+    if (isLive) {
+      const stopBtn = el("button", "btn-ghost", "停止");
+      stopBtn.type = "button";
+      stopBtn.addEventListener("click", stop(() => requestStopCard(card)));
+      acts.appendChild(stopBtn);
+      acts.appendChild(el("span", "pc-stage", card.stageNote || "合成中…"));
+    }
+    root.appendChild(acts);
+    if (card.error && !isLive) root.appendChild(el("p", "pc-err", card.error));
+
+    // 样本槽行
+    if (total) {
+      const res = el("div", "pc-results");
+      card.clips.forEach((im, i) => {
+        const cell = el("button", "res-play " + (im.status === "done" ? (card.starred === im.file ? "is-starred" : "") : im.status === "failed" ? "is-failed" : "is-pending"));
+        cell.type = "button";
+        cell.title = [im.file, im.error, im.params && "当次参数：" + paramsText(im.params)].filter(Boolean).join(" — ") || D().STATUS_TEXT[card.status];
+        if (im.status === "done") {
+          cell.appendChild(svgIcon("s-icon-play"));
+          if (card.starred === im.file) cell.appendChild(svgIcon("s-icon-star"));
+          cell.appendChild(el("span", null, "#" + (i + 1)));
+        } else if (im.status === "failed") { cell.appendChild(svgIcon("s-icon-warn")); cell.appendChild(el("span", null, "失败")); }
+        else { cell.appendChild(el("span", null, "…")); }
+        cell.addEventListener("click", () => { if (im.status === "done") toggleClipPlay(cell, card, i); });
+        res.appendChild(cell);
+        if (im.status !== "pending" && !isLive) {
+          const rx = el("button", "res-x");
+          rx.type = "button"; rx.title = im.status === "done" ? "从卡片移除（磁盘文件保留）" : "删除这个失败记录";
+          rx.appendChild(svgIcon("s-icon-close"));
+          rx.addEventListener("click", stop(() => removeClipSlot(card, i)));
+          res.appendChild(rx);
+        }
+      });
+      const openBtn = el("button", "btn-ghost", "详情");
+      openBtn.type = "button";
+      openBtn.style.cssText = "padding:5px 12px;font-size:12.5px";
+      openBtn.addEventListener("click", stop(() => openDetail(card)));
+      res.appendChild(openBtn);
+      root.appendChild(res);
+    }
+    return root;
+  }
+  function removeClipSlot(card, i) {
+    const im = card.clips[i];
+    if (im && card.starred === im.file) card.starred = "";
+    if (im && im.blob) URL.revokeObjectURL(im.url || "");
+    card.clips.splice(i, 1);
+    if (!card.clips.length && (card.status === "failed" || card.status === "stopped")) { card.status = "draft"; card.error = ""; }
+    touch(card); patchCard(card);
+  }
+  function presetLabel(value) {
+    const hit = PRESET_VOICES.find((v) => v.value === value);
+    return hit ? hit.label : "";
+  }
+  function modelChoices(profile) {
+    if (profile) {
+      const sel = (Array.isArray(profile.selectedModels) ? profile.selectedModels : []).filter(Boolean);
+      if (sel.length) return sel;
+      const cat = (Array.isArray(profile.modelCatalog) ? profile.modelCatalog : []).filter((m) => /tts|speech|voice|audio|minimax/i.test(m));
+      if (cat.length) return cat.slice(0, 40);
+    }
+    return DEFAULT_MODELS;
+  }
+  function paramsText(p) {
+    return [`模型 ${p.model || "默认"}`, `语速 ${p.speed || 1}`, `音调 ${p.pitch || 0}`, `音量 ${p.vol || 1}`, `格式 ${p.format || "?"}`].join(" · ");
+  }
+
+  /* ===== 播放（卡上钮 = 单曲互斥；详情内原生 <audio>） ===== */
+  let playing = { url: "", node: null };
+  function stopClipPlay() {
+    if (playing.node) { playing.node.pause(); }
+    playing = { url: "", node: null };
+    document.querySelectorAll(".res-play.is-auditioning").forEach((n) => n.classList.remove("is-auditioning"));
+  }
+  async function clipUrl(card, i) {
+    const im = card.clips[i];
+    if (!im || im.status !== "done") return "";
+    if (im.url) return im.url;
+    if (im.blob) { im.url = URL.createObjectURL(im.blob); return im.url; }
+    return diskClipUrl(card, im);
+  }
+  async function toggleClipPlay(btn, card, i) {
+    const url = await clipUrl(card, i);
+    if (!url) { toast("这段音频不在本机（未落盘且页面已重开），请重新试听", true); return; }
+    if (playing.node && playing.url === url) { stopClipPlay(); return; }
+    stopClipPlay();
+    const audio = new Audio(url);
+    playing = { url, node: audio };
+    btn.classList.add("is-auditioning");
+    audio.addEventListener("ended", () => { if (playing.node === audio) stopClipPlay(); });
+    audio.play().catch((error) => { stopClipPlay(); toast(`无法播放：${error?.message || error}`, true); });
+  }
+  async function playRef(btn, card, i) {
+    const ref = card.refs[i];
+    if (!ref) return;
+    if (!ref.blob) {
+      const blob = await refBlobGet(ref.rid);
+      if (!blob) { toast("参考音频不在本机（重开未回填，请重新上传）", true); return; }
+      ref.blob = blob; ref.url = URL.createObjectURL(blob);
+    }
+    if (playing.node && playing.url === ref.url) { stopClipPlay(); return; }
+    stopClipPlay();
+    const audio = new Audio(ref.url);
+    playing = { url: ref.url, node: audio };
+    audio.addEventListener("ended", () => { if (playing.node === audio) stopClipPlay(); });
+    audio.play().catch((error) => toast(`无法播放：${error?.message || error}`, true));
+  }
+  document.addEventListener("click", (e) => { if (!e.target.closest(".res-play")) stopClipPlay(); });
+
+  /* ===== 参考音频：本地上传 → IndexedDB（rid 回填，同工坊口径） ===== */
+  const REF_DB = "manshiguang-voice-refs", REF_STORE = "blobs";
+  let refDbPromise = null;
+  function refDb() {
+    if (!refDbPromise) {
+      refDbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open(REF_DB, 1);
+        req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(REF_STORE)) req.result.createObjectStore(REF_STORE); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error("IndexedDB 打开失败"));
+      });
+    }
+    return refDbPromise;
+  }
+  async function refBlobPut(rid, blob) {
+    const db = await refDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(REF_STORE, "readwrite");
+      tx.objectStore(REF_STORE).put(blob, rid);
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+    });
+  }
+  async function refBlobGet(rid) {
+    if (!rid) return null;
+    try {
+      const db = await refDb();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(REF_STORE, "readonly");
+        const r = tx.objectStore(REF_STORE).get(rid);
+        r.onsuccess = () => resolve(r.result || null); r.onerror = () => reject(r.error);
+      });
+    } catch (_) { return null; }
+  }
+  async function refBlobDelete(rid) {
+    if (!rid) return;
+    try {
+      const db = await refDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(REF_STORE, "readwrite");
+        tx.objectStore(REF_STORE).delete(rid);
+        tx.oncomplete = resolve; tx.onerror = resolve;
+      });
+    } catch (_) {}
+  }
+  async function hydrateRefs() {
+    const jobs = [];
+    state.cards.forEach((card) => (card.refs || []).forEach((ref) => {
+      if (!ref.blob && ref.rid) jobs.push(refBlobGet(ref.rid).then((blob) => { if (blob) ref.blob = blob; }));
+    }));
+    await Promise.all(jobs);
+    render();
+  }
+  async function sweepOrphanRefs() {
+    const alive = new Set();
+    state.cards.forEach((c) => (c.refs || []).forEach((r) => r.rid && alive.add(r.rid)));
+    const db = await refDb();
+    const keys = await new Promise((resolve, reject) => {
+      const tx = db.transaction(REF_STORE, "readonly");
+      const r = tx.objectStore(REF_STORE).getAllKeys();
+      r.onsuccess = () => resolve(r.result || []); r.onerror = () => reject(r.error);
+    });
+    await Promise.all(keys.filter((k) => !alive.has(k)).map((k) => refBlobDelete(String(k))));
+  }
+  function pickRefAudio(card) {
+    const input = el("input");
+    input.type = "file"; input.accept = "audio/*";
+    input.addEventListener("change", async () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (!AUDIO_EXT_RE.test(file.name)) { toast("参考音频需为 mp3/wav/ogg/m4a/aac/flac/opus", true); return; }
+      if (file.size > 10 * 1024 * 1024) { toast("参考音频超过 10MB", true); return; }
+      const rid = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+      const blob = file.slice(0, file.size, file.type || "audio/mpeg");
+      try { await refBlobPut(rid, blob); } catch (error) { toast(`参考音频保存失败：${error?.message || error}`, true); return; }
+      card.refs.push({ name: file.name, rid, size: file.size, blob });
+      touch(card); patchCard(card);
+    });
+    input.click();
+  }
+
+  /* ===== 音色选择弹层 ===== */
+  const voiceModal = $("#voiceModal");
+  let voiceCard = null;
+  let voiceSrc = "preset";
+  function setVoiceSrc(src) {
+    voiceSrc = src;
+    voiceModal.querySelectorAll("#voiceSource button").forEach((b) => b.classList.toggle("is-active", b.dataset.src === src));
+    if (src === "remote" && !state.remoteLoading && state.remoteVoices === null) void loadRemoteVoices();
+    paintVoiceBody();
+  }
+  voiceModal.querySelectorAll("#voiceSource button").forEach((b) => b.addEventListener("click", () => setVoiceSrc(b.dataset.src)));
+  function openVoiceModal(card) {
+    voiceCard = card;
+    $("#voiceTitle").textContent = "选择音色 · " + (card.title || D().autoTitle(card));
+    voiceModal.hidden = false;
+    setVoiceSrc(card.voiceId && !PRESET_VOICES.some((v) => v.value === card.voiceId) ? "manual" : "preset");
+  }
+  function paintVoiceBody() {
+    const host = $("#voiceBody");
+    host.replaceChildren();
+    if (!voiceCard) return;
+    if (voiceSrc === "manual") {
+      const row = el("div", "manual-row");
+      const inp = el("input");
+      inp.type = "text"; inp.value = voiceCard.voiceId || "";
+      inp.placeholder = "TTS 音色 ID（如 male-qn-qingse / alloy / ElevenLabs voice_id）";
+      const ok = el("button", "ghost-btn", "应用");
+      ok.type = "button";
+      const apply = () => {
+        const v = inp.value.trim();
+        if (!v) { toast("音色 ID 不能为空", true); return; }
+        voiceCard.voiceId = v; touch(voiceCard); patchCard(voiceCard);
+        voiceModal.hidden = true; voiceCard = null;
+        toast("已应用音色 ID");
+      };
+      ok.addEventListener("click", apply);
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
+      row.append(inp, ok);
+      host.appendChild(row);
+      host.appendChild(el("p", "voice-empty", "手输的 ID 会原样送当前协议；MiniMax 系统音色与 Gemini/OpenAI 音色名互不通用，协议层拿不准时回落该协议默认音色。"));
+      window.setTimeout(() => inp.focus(), 50);
+      return;
+    }
+    if (voiceSrc === "remote") {
+      if (state.remoteLoading) { host.appendChild(el("p", "voice-empty", "正在读取端点音色列表…")); return; }
+      if (!state.remoteVoices || !state.remoteVoices.length) {
+        host.appendChild(el("p", "voice-empty", "当前语音配置没有可用的「列音色」端点（仅 ElevenLabs/OpenAI 风格接口返回）。"));
+        const btn = el("button", "ghost-btn", "重新尝试读取");
+        btn.type = "button";
+        btn.addEventListener("click", () => void loadRemoteVoices());
+        host.appendChild(btn);
+        return;
+      }
+      const grid = el("div", "voice-grid");
+      state.remoteVoices.forEach((v) => grid.appendChild(voiceItem(v.id, v.name || v.id)));
+      host.appendChild(grid);
+      return;
+    }
+    // preset：搜索 + 分组（男/女/英）
+    const search = el("input", "voice-search");
+    search.type = "search"; search.placeholder = "搜预设音色…";
+    const list = el("div", "voice-grid");
+    const paint = () => {
+      const q = search.value.trim().toLowerCase();
+      list.replaceChildren();
+      PRESET_VOICES.filter((v) => !q || v.label.toLowerCase().includes(q) || v.value.toLowerCase().includes(q))
+        .forEach((v) => list.appendChild(voiceItem(v.value, v.label)));
+      if (!list.children.length) list.appendChild(el("p", "voice-empty", "没有匹配的预设。"));
+    };
+    search.addEventListener("input", paint);
+    host.append(search, list);
+    paint();
+  }
+  function voiceItem(value, label) {
+    const b = el("button", "voice-item" + (voiceCard && voiceCard.voiceId === value ? " is-active" : ""));
+    b.type = "button";
+    b.appendChild(el("span", "vi-name", label));
+    b.appendChild(el("span", "vi-id", value));
+    b.addEventListener("click", () => {
+      if (!voiceCard) return;
+      voiceCard.voiceId = value; touch(voiceCard); patchCard(voiceCard);
+      voiceModal.hidden = true; voiceCard = null;
+      toast("已选音色：" + label);
+    });
+    return b;
+  }
+  async function loadRemoteVoices() {
+    state.remoteLoading = true;
+    paintVoiceBody();
+    try {
+      state.remoteVoices = await T().listRemoteVoices(voiceCard?.profileId || state.activeId);
+    } catch (_) {
+      state.remoteVoices = [];
+    }
+    state.remoteLoading = false;
+    if (!voiceModal.hidden) paintVoiceBody();
+  }
+  $("#voiceClose").addEventListener("click", () => { voiceModal.hidden = true; voiceCard = null; });
+
+  /* ===== 试听文本弹层（常驻节点只绑一次，写当前卡） ===== */
+  const sampleModal = $("#sampleModal");
+  let sampleCard = null;
+  $("#sampleArea").addEventListener("input", () => {
+    if (sampleCard) { sampleCard.sampleText = $("#sampleArea").value; try { localStorage.setItem(D().DEFAULT_TEXT_KEY, sampleCard.sampleText); } catch (_) {} touch(sampleCard); }
+  });
+  function openSampleModal(card) {
+    sampleCard = card;
+    $("#sampleTitle").textContent = "试听文本 · " + (card.title || D().autoTitle(card));
+    $("#sampleArea").value = card.sampleText || "";
+    sampleModal.hidden = false;
+  }
+  $("#sampleClose").addEventListener("click", () => {
+    sampleModal.hidden = true;
+    const card = sampleCard; sampleCard = null;
+    if (card) { touch(card); patchCard(card); }
+  });
+  $("#sampleCopy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("#sampleArea").value); toast("已复制试听文本"); }
+    catch (_) { toast("复制失败，请手动全选复制", true); }
+  });
+  sampleModal.addEventListener("click", (e) => {
+    if (e.target !== sampleModal) return;
+    sampleModal.hidden = true;
+    const card = sampleCard; sampleCard = null;
+    if (card) { touch(card); patchCard(card); }
+  });
+
+  /* ===== 页内确认弹层 ===== */
+  const confirmModal = $("#confirmModal");
+  let confirmResolve = null;
+  function askConfirm(title, text, yesLabel) {
+    return new Promise((resolve) => {
+      $("#confirmTitle").textContent = title;
+      $("#confirmText").textContent = text;
+      $("#confirmYes").textContent = yesLabel || "删除";
+      confirmResolve = resolve;
+      confirmModal.hidden = false;
+    });
+  }
+  function settleConfirm(ok) {
+    confirmModal.hidden = true;
+    const fn = confirmResolve; confirmResolve = null;
+    if (fn) fn(ok);
+  }
+  $("#confirmYes").addEventListener("click", () => settleConfirm(true));
+  $("#confirmNo").addEventListener("click", () => settleConfirm(false));
+  confirmModal.addEventListener("click", (e) => { if (e.target === confirmModal) settleConfirm(false); });
+
+  /* ===== 生成链路 ===== */
+  async function runCard(card) {
+    if (running.has(card.id)) return;
+    const ctrl = new AbortController();
+    running.set(card.id, { ctrl, jobIds: new Set() });
+    startBeat();
+    const slotIndex = card.clips.push({ status: "pending", file: "", saved: false, error: "", format: "mp3", params: null, text: String(card.sampleText || "").trim() }) - 1;
+    const jobId = await beginJob(card, slotIndex);
+    running.get(card.id).jobIds.add(jobId);
+    const J = JOBS();
+    card.status = "running"; card.error = ""; card.stageNote = "合成中…";
+    touch(card); patchCard(card);
+    const im = card.clips[slotIndex];
+    try {
+      J.stage(jobId, "run", card.model || "默认模型");
+      const profile = state.profiles.find((p) => p.id === (card.profileId || state.activeId)) || null;
+      const res = await T().synthesize({
+        profileId: card.profileId || "", model: card.model || "", voice: card.voiceId || "",
+        text: card.sampleText,
+        speed: card.speed === "" ? 1 : Number(card.speed),
+        vol: card.vol === "" ? 1 : Number(card.vol),
+        pitch: card.pitch === "" ? 0 : Number(card.pitch),
+        sampleRate: card.sampleRate === "" ? 24000 : Number(card.sampleRate),
+        signal: ctrl.signal,
+      });
+      const taken = (card.clips || []).map((c) => c.file);
+      im.format = res.format;
+      im.file = D().nextClipName(taken, "voice", D().extFromFormat(res.format));
+      im.blob = res.blob;
+      im.url = URL.createObjectURL(res.blob);
+      im.status = "done";
+      im.params = { model: card.model || (profile && profile.voiceModel) || "默认", voice: card.voiceId, speed: card.speed || "1", vol: card.vol || "1", pitch: card.pitch || "0", format: res.format };
+      if (!card.starred) card.starred = im.file; // 首版默认转正样本，后续手动换
+      if (state.root.granted) {
+        J.stage(jobId, "save");
+        try { await writeClip(card, im); } catch (error) { im.saveError = error?.message || String(error); }
+      }
+      J.finish(jobId, { file: im.file, note: `voice:${card.voiceId}` });
+      await writeRecord(card).catch(() => {});
+    } catch (error) {
+      if (ctrl.signal.aborted) {
+        im.status = "stopped"; card.status = "stopped";
+        J.stopped(jobId, "手动停止");
+      } else {
+        im.status = "failed"; im.error = error?.message || String(error);
+        card.status = "failed"; card.error = im.error;
+        J.fail(jobId, error);
+      }
+      if (!card.clips.some((c) => c.status === "done")) card.starred = "";
+    } finally {
+      running.delete(card.id);
+      card.stageNote = "";
+      touch(card); patchCard(card);
+      if (!running.size) stopBeat();
+    }
+  }
+  async function beginJob(card, segNo) {
+    const J = JOBS();
+    const title = card.title || D().autoTitle(card);
+    const open = J.findOpen("voice", card.id, segNo);
+    if (open && (open.status === "queued" || open.status === "running")) { J.reopen(open.id); return open.id; }
+    return J.start({
+      module: "voice", work: card.id, segNo,
+      label: `${title} #${segNo + 1}`, status: "queued",
+      meta: { backend: "TTS", wf: card.voiceId || "", file: "" },
+    });
+  }
+  function requestStopCard(card) {
+    const entry = running.get(card.id);
+    if (!entry) return;
+    entry.jobIds.forEach((id) => JOBS().requestStop(id));
+    entry.ctrl.abort();
+  }
+  function startBeat() {
+    if (beatTimer) return;
+    beatTimer = setInterval(() => {
+      running.forEach((entry) => entry.jobIds.forEach((id) => JOBS().beat(id)));
+    }, 2000);
+  }
+  function stopBeat() { if (beatTimer) { clearInterval(beatTimer); beatTimer = null; } }
+
+  /* ===== 落盘（vroot: 域） ===== */
+  function diskRel(card, name) { return D().cardDirRel(state.sub, card) + "/" + name; }
+  async function writeClip(card, im) {
+    const F = FS();
+    const blob = im.blob || (im.url ? await (await fetch(im.url)).blob() : null);
+    if (!blob) throw new Error("音频不在内存");
+    await F.writeBinary(F.rootRelToken("", "voices"), diskRel(card, im.file), blob, blob.type || "audio/mpeg");
+    im.saved = true;
+  }
+  async function writeRecord(card) {
+    if (!state.root.granted) return;
+    const F = FS();
+    const lines = [
+      `# ${card.title || D().autoTitle(card)}`,
+      `- 分组：${card.group || D().UNCLASSIFIED}`,
+      `- 时间：${new Date(card.updatedAt).toLocaleString("zh-CN")}`,
+      `- 音色 ID：${card.voiceId}`,
+      `- 模型：${card.model || "配置默认"}`,
+      `- 正式样本：${card.starred || "（未定）"}`,
+      `- 参考音频：${(card.refs || []).map((r) => r.name).join("、") || "无"}`,
+      "", "## 试听文本", "", String(card.sampleText || "").trim(), "",
+      "## 样本", "",
+      ...(card.clips || []).map((im) => `- ${im.file || "（未落盘）"} · ${im.status}${im.file === card.starred ? " · 正式样本" : ""}${im.params ? " · " + paramsText(im.params) : ""}${im.error ? " · " + im.error : ""}`),
+    ];
+    await F.writeText(F.rootRelToken("", "voices"), diskRel(card, "音色.md"), lines.join("\n"));
+  }
+  async function diskClipUrl(card, im) {
+    if (!im.file || !state.root.granted) return "";
+    try {
+      const F = FS();
+      const blob = await F.readBlob(F.rootRelToken("", "voices"), diskRel(card, im.file));
+      im.blob = blob;
+      im.url = URL.createObjectURL(blob);
+      return im.url;
+    } catch (_) { return ""; }
+  }
+  async function downloadClip(im) {
+    let blob = im.blob;
+    if (!blob && im.url) { try { blob = await (await fetch(im.url)).blob(); } catch (_) {} }
+    if (!blob && detailCard) blob = await diskClipBlob(detailCard, im);
+    if (!blob) { toast("这段音频不在本机（未落盘且页面已重开），请重新试听", true); return; }
+    const a = el("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = im.file || "voice.mp3";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  async function diskClipBlob(card, im) {
+    if (!im.file || !state.root.granted) return null;
+    try { return await FS().readBlob(FS().rootRelToken("", "voices"), diskRel(card, im.file)); } catch (_) { return null; }
+  }
+
+  /* ===== 详情弹层：逐段原生播放器 + 星标正式样本 ===== */
+  const detailModal = $("#detailModal");
+  let detailCard = null;
+  async function openDetail(card) {
+    stopClipPlay(); // 别让卡上胶囊与详情原生控件双声
+    detailCard = card;
+    $("#detailTitle").textContent = (card.title || D().autoTitle(card)) + " · 试听记录";
+    $("#detailMeta").textContent = `音色 ${card.voiceId || "未选"}｜${card.model || "默认模型"}｜配置 ${(state.profiles.find((p) => p.id === (card.profileId || state.activeId)) || {}).name || "当前启用"}｜正式样本 ${card.starred || "（未定）"}`;
+    const list = $("#detailList");
+    list.replaceChildren();
+    card.clips.forEach((im, i) => {
+      const row = el("div", "clip-row" + (card.starred === im.file ? " is-starred" : ""));
+      const head = el("div", "clip-head");
+      head.appendChild(el("span", "grow", im.file || `#${i + 1} ${im.status}`));
+      if (card.starred === im.file) { const s = el("span", "clip-star"); s.title = "正式样本"; s.appendChild(svgIcon("s-icon-star")); head.appendChild(s); }
+      row.appendChild(head);
+      if (im.status === "done") {
+        const audio = el("audio", "clip-audio");
+        audio.controls = true; audio.preload = "none";
+        row.appendChild(audio);
+        void clipUrl(card, i).then((url) => { if (url) audio.src = url; else audio.replaceWith(el("p", "clip-params", "音频不在本机（未落盘且内存已清），重新试听可得。")); });
+      } else if (im.status === "failed" && im.error) row.appendChild(el("p", "clip-params", im.error));
+      if (im.params) row.appendChild(el("p", "clip-params", paramsText(im.params)));
+      if (im.text) row.appendChild(el("p", "clip-text", im.text));
+      const acts = el("div", "clip-actions");
+      if (im.status === "done") {
+        const star = el("button", "ghost-btn", card.starred === im.file ? "取消正式" : "设为正式样本");
+        star.type = "button";
+        star.addEventListener("click", async () => {
+          card.starred = card.starred === im.file ? "" : im.file;
+          touch(card); patchCard(card); openDetail(card);
+          await writeRecord(card).catch(() => {});
+        });
+        acts.appendChild(star);
+        const dl = el("button", "ghost-btn", "下载");
+        dl.type = "button"; dl.addEventListener("click", () => downloadClip(im));
+        acts.appendChild(dl);
+        if (!im.saved && state.root.granted && im.blob) {
+          const sv = el("button", "ghost-btn", "存盘");
+          sv.type = "button";
+          sv.addEventListener("click", async () => {
+            try { await writeClip(card, im); touch(card); patchCard(card); sv.textContent = "已存"; sv.disabled = true; await writeRecord(card).catch(() => {}); }
+            catch (error) { toast(`落盘失败：${error?.message || error}`, true); }
+          });
+          acts.appendChild(sv);
+        }
+        if (im.text && im.text !== (card.sampleText || "").trim()) {
+          const reuse = el("button", "ghost-btn", "用这词");
+          reuse.type = "button"; reuse.title = "把当次试听文本写回卡片";
+          reuse.addEventListener("click", () => {
+            card.sampleText = im.text; touch(card); patchCard(card);
+            detailModal.hidden = true; detailCard = null;
+            openSampleModal(card);
+          });
+          acts.appendChild(reuse);
+        }
+      }
+      row.appendChild(acts);
+      list.appendChild(row);
+    });
+    $("#detailSaveAll").hidden = !(state.root.granted && card.clips.some((im) => im.status === "done" && !im.saved));
+    detailModal.hidden = false;
+  }
+  $("#detailClose").addEventListener("click", () => { detailModal.hidden = true; detailCard = null; });
+  $("#detailSaveAll").addEventListener("click", async () => {
+    const card = detailCard;
+    if (!card) return;
+    for (const im of card.clips) {
+      if (im.status === "done" && !im.saved) {
+        try { await writeClip(card, im); } catch (error) { toast(`「${im.file}」落盘失败：${error?.message || error}`, true); }
+      }
+    }
+    touch(card); patchCard(card); openDetail(card);
+    await writeRecord(card).catch(() => {});
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!confirmModal.hidden) settleConfirm(false);
+    else if (!sampleModal.hidden) { sampleModal.hidden = true; const c = sampleCard; sampleCard = null; if (c) { touch(c); patchCard(c); } }
+    else if (!detailModal.hidden) { detailModal.hidden = true; detailCard = null; }
+    else if (!voiceModal.hidden) { voiceModal.hidden = true; voiceCard = null; }
+  });
+  [detailModal, voiceModal].forEach((m) => m.addEventListener("click", (e) => {
+    if (e.target !== m) return;
+    m.hidden = true;
+    if (m === detailModal) detailCard = null;
+    else voiceCard = null;
+  }));
+
+  /* ===== 卡片增删 ===== */
+  async function removeCard(card) {
+    const entry = running.get(card.id);
+    if (entry) { entry.jobIds.forEach((id) => JOBS().stopped(id, "删卡终止")); entry.ctrl.abort(); running.delete(card.id); if (!running.size) stopBeat(); }
+    const ok = await askConfirm("删除音色卡", `删除音色「${card.title || D().autoTitle(card)}」？已落盘的样本保留在存储根，只删本页记录。`, "删除");
+    if (!ok) return;
+    (card.refs || []).forEach((r) => refBlobDelete(r.rid));
+    state.cards = state.cards.filter((c) => c.id !== card.id);
+    saveIndex(); render();
+  }
+  function newCard() {
+    const card = D().normalize(D().newCard());
+    card.group = (() => { try { return localStorage.getItem(D().GROUP_KEY) || ""; } catch (_) { return ""; } })();
+    try { card.sampleText = localStorage.getItem(D().DEFAULT_TEXT_KEY) || ""; } catch (_) {}
+    state.cards.unshift(card);
+    saveIndex(); render();
+    openVoiceModal(card); // 新卡先定音色
+  }
+  $("#newBtn").addEventListener("click", () => newCard());
+  $("#refreshBtn").addEventListener("click", () => { refreshRoot().then(refreshProfiles); state.remoteVoices = null; toast("已刷新"); });
+
+  /* ===== 尺寸档 ===== */
+  function setupSize() {
+    let saved = "standard";
+    try { saved = localStorage.getItem(D().SIZE_KEY) || "standard"; } catch (_) {}
+    state.size = ["compact", "standard", "large"].includes(saved) ? saved : "standard";
+    document.querySelectorAll(".grid-size-btn").forEach((b) => {
+      b.classList.toggle("is-active", b.dataset.size === state.size);
+      b.addEventListener("click", () => {
+        state.size = b.dataset.size;
+        try { localStorage.setItem(D().SIZE_KEY, state.size); } catch (_) {}
+        document.querySelectorAll(".grid-size-btn").forEach((x) => x.classList.toggle("is-active", x === b));
+        render();
+      });
+    });
+  }
+  document.addEventListener("change", (e) => {
+    if (e.target instanceof HTMLInputElement && e.target.classList.contains("pc-group-input")) {
+      try { localStorage.setItem(D().GROUP_KEY, e.target.value.trim()); } catch (_) {}
+    }
+  }, true);
+  const groupDatalist = el("datalist"); groupDatalist.id = "ws-group-datalist"; document.body.appendChild(groupDatalist);
+  function syncGroupDatalist() {
+    groupDatalist.replaceChildren();
+    D().groupsOf(state.cards).forEach((g) => { const op = el("option"); op.value = g; groupDatalist.appendChild(op); });
+  }
+
+  /* ===== 配置热更：语音配置 / 任务键 storage 事件 ===== */
+  let configDebounce = null;
+  window.addEventListener("storage", (event) => {
+    if (!event.key) return;
+    if (event.key === T().VOICE_PROFILES_KEY || event.key === "manshiguang:canvas-api-profiles" || event.key.startsWith("manshiguang:task-jobs")) {
+      clearTimeout(configDebounce);
+      configDebounce = setTimeout(() => { refreshRoot().then(refreshProfiles); }, 200);
+    }
+  });
+
+  /* ===== 队列页重试消费 + 断点回落 ===== */
+  function drainRetries() {
+    const J = JOBS();
+    if (!J) return;
+    state.cards.forEach((card) => {
+      let hits = [];
+      try { hits = J.takeRetries(card.id); } catch (_) { return; }
+      if (hits.length && !running.has(card.id)) window.setTimeout(() => runCard(card), 300);
+    });
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) drainRetries(); });
+
+  /* ===== boot ===== */
+  (async function boot() {
+    setupSize();
+    state.cards = D().loadCards().map((c) => {
+      // 重开页：上轮 running/queued 回落 stopped（owner 已死，台账读侧同口径判「已中断」）
+      if (c.status === "running" || c.status === "queued") { c.status = "stopped"; c.error = c.error || "页面重载，任务已中断"; }
+      (c.clips || []).forEach((im) => { if (im.status === "pending") im.status = "stopped"; });
+      return c;
+    });
+    saveIndex();
+    render();
+    await refreshProfiles();
+    await hydrateRefs();
+    await sweepOrphanRefs().catch(() => {});
+    await refreshRoot();
+    refreshProfiles();
+    drainRetries();
+  })().catch((error) => toast(`音色库初始化失败：${error?.message || error}`, true));
+})();

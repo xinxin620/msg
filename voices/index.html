@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <meta name="description" content="漫时光音色库：一个音色一张卡，试听文本一键合成多版音频，正式样本落自己的存储根，导演台/画布从这里取音。" />
+    <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
+    <title>音色库 · 漫时光</title>
+    <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
+    <link rel="stylesheet" href="assets/voices.css?v=20261219-1" />
+    <script>
+      (() => {
+        const currentVersion = "20261219-1";
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("v") === currentVersion) return;
+        url.searchParams.set("v", currentVersion);
+        window.location.replace(url.href);
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="voice" id="voice">
+      <header class="ws-top">
+        <div class="top-copy">
+          <p class="top-kicker">VOICE LIBRARY</p>
+          <h1 class="top-title">音色库</h1>
+        </div>
+        <div class="root-chip" id="rootChip" title="音色样本的存储目录">
+          <svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg>
+          <span id="rootChipText">正在读取存储根…</span>
+        </div>
+        <div class="top-tools">
+          <div class="grid-size-bar" role="group" aria-label="卡片尺寸">
+            <button type="button" class="grid-size-btn" data-size="compact">紧凑</button>
+            <button type="button" class="grid-size-btn is-active" data-size="standard">标准</button>
+            <button type="button" class="grid-size-btn" data-size="large">放大</button>
+          </div>
+          <button type="button" class="top-btn" id="newBtn" title="新建音色卡">
+            <svg class="icon" aria-hidden="true"><use href="#s-icon-plus"></use></svg>
+          </button>
+          <button type="button" class="top-btn" id="refreshBtn" title="刷新语音配置与音色列表">
+            <svg class="icon" aria-hidden="true"><use href="#s-icon-refresh"></use></svg>
+          </button>
+          <a class="top-btn" href="../index.html?v=20261212-2" title="返回首页">
+            <svg class="icon" aria-hidden="true"><use href="#s-icon-home"></use></svg>
+          </a>
+        </div>
+      </header>
+
+      <div class="topic-bar" id="groupBar">
+        <label class="topic-search">
+          <svg class="icon" aria-hidden="true"><use href="#s-icon-search"></use></svg>
+          <input type="search" id="searchInput" placeholder="搜音色名 / ID / 文本…" aria-label="按名称搜索卡片" />
+        </label>
+        <div class="topic-pills" id="groupPills" role="tablist" aria-label="分组筛选"></div>
+      </div>
+
+      <main class="ws-body" id="wsBody" aria-live="polite"></main>
+      <div class="ws-toast" id="wsToast" hidden></div>
+    </div>
+
+    <!-- 试听文本弹层：大编辑区（新建卡直接开此层落笔） -->
+    <div class="ws-modal" id="sampleModal" hidden>
+      <div class="modal-panel prompt-panel">
+        <div class="modal-head">
+          <strong id="sampleTitle">试听文本</strong>
+          <p class="modal-note">每次点「试听」都用这里当前的文本合成一段，多版结果累积在卡内对比。</p>
+          <div class="modal-actions">
+            <button type="button" class="ghost-btn" id="sampleCopy">复制</button>
+            <button type="button" class="ghost-btn" id="sampleClose">完成</button>
+          </div>
+        </div>
+        <textarea class="prompt-area" id="sampleArea" placeholder="写一句试听词（多行可）…"></textarea>
+      </div>
+    </div>
+
+    <!-- 音色选择弹层：预设清单 / API 端点列 / 手输 -->
+    <div class="ws-modal" id="voiceModal" hidden>
+      <div class="modal-panel voice-panel">
+        <div class="modal-head">
+          <strong id="voiceTitle">选择音色</strong>
+          <p class="modal-note">MiniMax 无「列音色」端点：预设按当前模型可用音色收拢；端点列仅 ElevenLabs/OpenAI 风格接口有返回。</p>
+          <div class="modal-actions">
+            <div class="seg" id="voiceSource" role="group">
+              <button type="button" class="is-active" data-src="preset">预设音色</button>
+              <button type="button" data-src="remote">端点列表</button>
+              <button type="button" data-src="manual">手输</button>
+            </div>
+            <button type="button" class="ghost-btn" id="voiceClose">关闭</button>
+          </div>
+        </div>
+        <div class="voice-body" id="voiceBody"></div>
+      </div>
+    </div>
+
+    <!-- 试听详情：逐段播放 + 参数快照 + 下载/存盘/设为正式样本 -->
+    <div class="ws-modal" id="detailModal" hidden>
+      <div class="modal-panel detail-panel">
+        <div class="modal-head">
+          <strong id="detailTitle">试听记录</strong>
+          <div class="modal-actions">
+            <button type="button" class="ghost-btn" id="detailSaveAll" hidden>全部存盘</button>
+            <button type="button" class="ghost-btn" id="detailClose">关闭</button>
+          </div>
+        </div>
+        <div class="detail-list" id="detailList"></div>
+        <p class="detail-meta" id="detailMeta"></p>
+      </div>
+    </div>
+
+    <!-- 页内确认弹层（原生 confirm 会被 iframe/「禁止再创建对话框」静默吞） -->
+    <div class="ws-modal confirm-modal" id="confirmModal" hidden>
+      <div class="modal-panel confirm-panel">
+        <div class="modal-head"><strong id="confirmTitle">确认</strong></div>
+        <p class="confirm-text" id="confirmText"></p>
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" id="confirmNo">取消</button>
+          <button type="button" class="ghost-btn is-danger" id="confirmYes">删除</button>
+        </div>
+      </div>
+    </div>
+
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="s-icon-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" /></symbol>
+      <symbol id="s-icon-home" viewBox="0 0 24 24"><path d="M3 12l9-8 9 8" /><path d="M5 12v7h14v-7" /></symbol>
+      <symbol id="s-icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="s-icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></symbol>
+      <symbol id="s-icon-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></symbol>
+      <symbol id="s-icon-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14" /></symbol>
+      <symbol id="s-icon-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8Z" /></symbol>
+      <symbol id="s-icon-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" /></symbol>
+      <symbol id="s-icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
+      <symbol id="s-icon-voice" viewBox="0 0 24 24"><rect x="9.5" y="2.5" width="5" height="11" rx="2.5" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M9 21.5h6" /></symbol>
+      <symbol id="s-icon-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" /></symbol>
+      <symbol id="s-icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-3.6-3.6" /></symbol>
+      <symbol id="s-icon-warn" viewBox="0 0 24 24"><path d="M12 9v5M12 17h.01M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></symbol>
+      <symbol id="s-icon-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9Z" /></symbol>
+    </svg>
+
+    <!-- 链路复用：落盘 story-fs（vroot: 域）+ 台账 task-jobs（module:"voice"）；
+         协议层 voice-tts.js 自持三协议，不载画布补丁（那份靠劫持 bundle fetch 生效）。 -->
+    <script src="../story/assets/story-fs.js?v=20261217-3"></script>
+    <script src="../tasks/assets/task-jobs.js?v=20261219-1"></script>
+    <script src="assets/voice-tts.js?v=20261219-1"></script>
+    <script src="assets/voice-card-data.js?v=20261219-1"></script>
+    <script src="assets/voices.js?v=20261219-1" defer></script>
+  </body>
+</html>
