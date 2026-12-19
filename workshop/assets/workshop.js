@@ -422,9 +422,9 @@
   function paintParams(card, host, groups, seed, fieldsList) {
     const prevAll = host.querySelector(".wp-all");
     const prevPins = host.querySelector(".wp-pins");
-    const allOpen = prevAll ? prevAll.open : true;
+    const allOpen = prevAll ? prevAll.open : false; // 全部参数默认折叠
     const justPin = host.dataset.justPin === "1";
-    const pinsOpen = justPin || (prevPins ? prevPins.open : false); // 新置顶必展开；否则记住上次折叠态
+    const pinsOpen = justPin || (prevPins ? prevPins.open : true); // 常用默认展开；新置顶必展开；否则记住上次折叠态
     const repaint = () => paintParams(card, host, groups, seed, fieldsList);
     host.replaceChildren();
     if (groups.length) {
