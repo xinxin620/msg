@@ -93,7 +93,8 @@
     if (seg.from != null && seg.to != null) inject.push(`- 时间：${seg.from}-${seg.to}`);
     if (seg.words) inject.push(`- 本段词：${String(seg.words).replace(/\s+/g, " ").trim()}`);
     // 动作迁移：本段驱动视频（drive/ 下的文件名）。不落段.md 就刷新即丢，绝不靠内存态。
-    if (seg.drive) inject.push(`- 驱动：${String(seg.drive).replace(/\s+/g, "_").trim()}`);
+    // 文件名原样写：浏览器下载名常带空格，压成下划线会让重载后名字对不上盘上文件（旧版 bug）。
+    if (seg.drive) inject.push(`- 驱动：${String(seg.drive).trim()}`);
     if (!inject.length) return base;
     const at = lines.findIndex((l) => /^###\s/.test(l));
     const cut = at < 0 ? lines.length : at;
@@ -388,6 +389,13 @@
     try {
       const dv = await fs.listDir(token, `${base}/${DRIVE_DIR}`);
       out.driveFiles = dv.files.filter((f) => new RegExp("\\.(" + VID_EXT_ALT + ")$", "i").test(f.name)).map((f) => f.name);
+      // 旧版把段.md 里的驱动名空格压成下划线，盘上仍是原名 → 空格/下划线互认纠回，保存后即固化
+      const norm = (s) => String(s).replace(/\s+/g, "_");
+      for (const seg of out.segs) {
+        if (!seg.drive || out.driveFiles.includes(seg.drive)) continue;
+        const hit = out.driveFiles.find((f) => norm(f) === norm(seg.drive));
+        if (hit) seg.drive = hit;
+      }
     } catch (e) { if (!(e && e.name === "NotFoundError")) throw e; }
 
     return out;
