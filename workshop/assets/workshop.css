@@ -278,11 +278,11 @@ button { color: inherit; }
 .params-body .ws-group-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .params-body .ws-group {
   font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 5px 13px; border-radius: 9px;
-  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-soft);
+  border: 1px solid rgba(33, 113, 204, 0.45); background: rgba(33, 113, 204, 0.08); color: var(--secondary);
 }
 .params-body .ws-group.is-off { border-color: var(--border); background: var(--bg-soft); color: var(--muted); font-weight: 400; }
-.params-body .ws-group:hover { border-color: var(--primary); color: var(--text); }
-.params-body .ws-group-reset { padding: 4px 10px; font-size: 11px; opacity: 0.75; }
+.params-body .ws-group:hover { border-color: var(--secondary); color: var(--secondary); }
+.params-body .ws-group-reset { padding: 4px 10px; font-size: 11px; opacity: 0.75; border-color: var(--border-strong); background: var(--surface); color: var(--text-soft); }
 .params-body .ws-auth { display: inline-flex; align-items: center; gap: 6px; width: fit-content; cursor: pointer; font-size: 12.5px; color: var(--text-soft); }
 
 .prompt-panel { width: min(860px, 96vw); }
