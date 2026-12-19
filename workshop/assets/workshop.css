@@ -277,7 +277,9 @@ button { color: inherit; }
 /* 不封顶不内滚：88px 小滚框把末行剪一半，读起来就是「被遮挡」；网格已整体可滚，提示词全文展示。 */
 .cell-prompt { margin: 0; padding: 7px 10px; font-size: 12px; line-height: 1.5; color: var(--muted-deep); background: var(--surface); border-top: 1px dashed var(--border); white-space: pre-wrap; word-break: break-word; }
 .detail-cell .cell-foot .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.detail-meta { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; max-height: 120px; overflow: auto; }
+/* flex:0 0 auto 必给：列向 flex 的收缩量按 shrink×基准高 分摊，网格基准大＝meta 只挨刀几十 px，
+   两行的 meta 被压到剩半行＝「底部这行被遮挡」。让网格独扛收缩（自身 overflow:auto）。 */
+.detail-meta { margin: 0; flex: 0 0 auto; font-size: 12.5px; color: var(--muted); line-height: 1.6; max-height: 120px; overflow: auto; }
 
 .params-panel { width: min(760px, 96vw); }
 /* 参数弹层顶部：分组开关（导演台同款两行式）+ 以传入素材为准 */
