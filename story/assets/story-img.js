@@ -686,7 +686,8 @@
   }
 
   // 「勾选的」ComfyUI 工作流里，哪些是**生图/图像编辑**的：逐个读+转 API 格式，按末端节点分类。
-  // 保留＝有图片输出末端（SaveImage/PreviewImage 或类名同含 image+save/preview/show/display）
+  // 保留＝有图片输出末端（SaveImage/PreviewImage 或类名同含图片格式词+save/preview/show/display——
+  // DT_SaveJPG 这类第三方存图节点不含 image 字面，只认 image 会整批漏掉）
   // 且没有视频合成末端（有视频末端＝视频流，哪怕中间挂了 PreviewImage 也不算）。
   // 读不到/转换失败的工作流保留（判不出≠不是出图；误删比多显更伤——下拉「展示不全」就是这么来的）。
   // 先拿在线清单对账剔掉 ComfyUI 已删文件（勾选清单存本地不随删，原文还可能缓存命中，读不报错照样留名单）；
@@ -697,7 +698,7 @@
     const base = normalizeComfyUrl(profile.baseUrl);
     const checked = comfyCheckedWorkflows(profile);
     const IMAGE_SINK_RE = /^(SaveImage|PreviewImage)$/i;
-    const IMAGE_NAME_RE = /image/i;
+    const IMAGE_NAME_RE = /jpe?g|png|webp|bmp|image|img/i;
     const SINK_VERB_RE = /save|preview|show|display|export/i;
     const VIDEO_SINK_RE = /^(VHS_VideoCombine|SaveVideo|CreateVideo|VideoCombine|EasyVideoSave|SaveAnimatedWEBP|SaveAnimatedPNG|SaveVideoWebM)$/i;
     const VIDEO_NAME_RE = /video|webm|mp4|gif|frame/i;

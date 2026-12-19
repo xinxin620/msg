@@ -38,7 +38,7 @@
 - 视频确认台的模型下拉没有分辨率概念，保持裸名——**别把图片那套规格标签套过去**。
 
 ## 确认台出图后端（ComfyUI）
-- 工作流候选进下拉＝**生图/图像编辑**判定（`comfyImageWorkflows`）：先过在线清单（`comfyWorkflowList`）剔掉 ComfyUI 已删文件（勾选清单是本地的不随删，原文还可能缓存命中，故读前先对账）；再要求有图片输出末端（SaveImage/PreviewImage，或类名同含 image + save/preview/show/display）**且无视频合成末端**——中间挂 PreviewImage 的视频流照样隐藏；单文件读失败/判不出保留（误删比多显更伤），但在线清单整体拉不到（断网）时对账跳过＝全保留不误删。
+- 工作流候选进下拉＝**生图/图像编辑**判定（`comfyImageWorkflows`）：先过在线清单（`comfyWorkflowList`）剔掉已删文件（勾选清单是本地的不随删，原文还可能缓存命中）；再要求有图片输出末端（SaveImage/PreviewImage，或类名同含图片格式词 jpg/png/webp/image + save/preview/show/display——第三方节点如 DT_SaveJPG 不带 image 字面，只认 image 会整批漏）**且无视频合成末端**；读失败/判不出保留（误删比多显更伤），断网时对账跳过＝全保留。
 - 注入提示词照搬画布的节点判定（正向提示词正则/系统槽/combo），**不另写一套**，否则与画布行为漂移。取图走 `/__comfy/` 代理（带选机 key 头），提交→轮询 history→取 view 第一张输出。
 - 两后端共用同一套落盘／保留历史／批量／停止；`generateOne` 只做后端分发。**别在某一后端分支里单独改落盘语义。**
 - 并发只在 ComfyUI 后端开池，**图片/视频 API 后端保持串行**（中转限流与计费）。单卡失败不中断整批；顶部「停止」一次 abort 全停（signal 要贯穿 sleep）。选机与换机容错全在画布池模块（见 `docs/canvas.md`）。
