@@ -689,6 +689,8 @@
   // 保留＝有图片输出末端（SaveImage/PreviewImage 或类名同含 image+save/preview/show/display）
   // 且没有视频合成末端（有视频末端＝视频流，哪怕中间挂了 PreviewImage 也不算）。
   // 读不到/转换失败的工作流保留（判不出≠不是出图；误删比多显更伤——下拉「展示不全」就是这么来的）。
+  // 先拿在线清单对账剔掉 ComfyUI 已删文件（勾选清单存本地不随删，原文还可能缓存命中，读不报错照样留名单）；
+  // 清单拉不到（断网）＝跳过对账全保留，不误删。
   async function comfyImageWorkflows(profile) {
     const helper = COMFY_HELPER();
     if (!helper) return [];
@@ -699,11 +701,16 @@
     const SINK_VERB_RE = /save|preview|show|display|export/i;
     const VIDEO_SINK_RE = /^(VHS_VideoCombine|SaveVideo|CreateVideo|VideoCombine|EasyVideoSave|SaveAnimatedWEBP|SaveAnimatedPNG|SaveVideoWebM)$/i;
     const VIDEO_NAME_RE = /video|webm|mp4|gif|frame/i;
+    let livePaths = null;
+    try { livePaths = new Set((await comfyWorkflowList(profile)).map((w) => w.path)); }
+    catch (_) { livePaths = null; }
     const out = [];
     for (const wf of checked) {
+      // 对账放在读之前：删掉的文件原文可能还停在 wfRawCache，读不报错照样留名单
+      if (livePaths && !livePaths.has(wf.path)) continue;
       let prompt = null;
       try { prompt = await comfyReadWorkflow(base, profile.apiKey, wf.path); }
-      catch (_) { out.push(wf); continue; } // 读不到：判不出＝别误删，保留
+      catch (_) { out.push(wf); continue; } // 断网/读败：判不出＝别误删，保留
       const classTypes = Object.values(prompt || {}).map((n) => String(n?.class_type || ""));
       const hasImage = classTypes.some((c) => IMAGE_SINK_RE.test(c) || (IMAGE_NAME_RE.test(c) && SINK_VERB_RE.test(c)));
       const hasVideo = classTypes.some((c) => VIDEO_SINK_RE.test(c) || (VIDEO_NAME_RE.test(c) && SINK_VERB_RE.test(c)));
