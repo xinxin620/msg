@@ -76,6 +76,7 @@
 - `addProject()` 两段式：未授根第一次点＝直接授权；已授根＝`prompt` 填名（`safeProjectName` 滤非法字符）→ 同名卡复用 → `ensureRootSubdir(层名/<名>)`（塌陷态 `<名>`；零系统框）→ 挂根 token 卡。
 - motion（数字人页）：`mroot:` 两层「项目→作品」：作品路径＝`projPath`＝"项目/作品" 进 `workRel` 漏斗；前缀层（`motionPrefixFor` 快照）直接子夹内含 `作品.md`＝散作品归虚拟「未归类」，否则＝项目夹（`项目.md` 占位落盘）。
   旧 `webdir:`/`root:` 卡 `flat` 单层、恒带 `数字人/` 不误塌；扫描 `DATA.scanLayout`，收纳 `moveWork`＝复制后删源；视图 projects|works|work，**页内无换根按钮**（入口＝设置→常用）。
+  作品列表顶部按「分支」chip 筛选（全部/MV/讲解/脱口秀/动作迁移/未选分支），只列当前项目实际存在的档；筛选态存内存，换项目即复位。
 - **已授根后列表只认本域根卡**：`loadProjects` 在 hasRoot 时按 `domainOfToken` 过滤，旧 `webdir:` 卡与别域根卡隐藏；撤销根授权即回双轨视图。
 
 ## 剧集目录结构

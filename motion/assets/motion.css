@@ -127,6 +127,7 @@ p.hint { margin: 0 0 12px; }
 .sb-hint { color: var(--muted); font-size: 12.5px; }
 .sb-btn { padding: 9px 16px; font-size: 13px; }
 .proj-crumb { align-items: center; gap: 12px; margin-bottom: 4px; }
+.branch-bar { margin: 2px 0 14px; }
 .proj-title { margin: 0; font-size: 18px; font-weight: 600; }
 .adopt-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .adopt-panel > .hint { flex: 1 1 100%; margin: 0; }

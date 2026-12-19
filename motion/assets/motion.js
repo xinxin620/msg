@@ -56,6 +56,7 @@
     proj: "",               // 当前项目层名（""＝未归类＝前缀根下散作品；仅 mroot: 有意义）
     layout: { projects: [], loose: [] }, // 项目层扫描缓存 {projects:[{name,works}],loose:[作品名]}
     works: [],              // [{name, meta, segCount, counts, error}]
+    branchFilter: "",       // 作品列表分支筛选（""＝全部；值＝作品.md 的「分支」中文值）
     listError: "",
     noAuth: false,          // listWorks 判定授权未批（不弹框，按钮点了才弹）
     loading: false,
@@ -180,6 +181,7 @@
     }
   }
   const BRANCH_CN = { mv: "MV", presenter: "讲解", standup: "脱口秀", transfer: "动作迁移" };
+  const NO_BRANCH = "（未选）"; // 作品列表筛选：还没配分支的作品
   function branchNameCn(id) { return BRANCH_CN[id] || "MV"; }
   function branchIdFromCn(cn) { return { MV: "mv", 讲解: "presenter", 脱口秀: "standup", 动作迁移: "transfer" }[String(cn || "").trim()] || "mv"; }
   // 动作迁移分支：没有音轨就没有气口可切、没有音频切片可喂，切段按秒、出片喂驱动视频。
@@ -408,6 +410,7 @@
 
   function openProj(name) {
     state.proj = name;
+    state.branchFilter = ""; // 换项目：旧筛选对新项目多半无意义
     try { localStorage.setItem(LS.proj, name); } catch (_) {}
     state.view = "works";
     syncTabs();
@@ -643,9 +646,32 @@
       return;
     }
 
-    body.appendChild(sec(null, "作品", `${state.works.length} 个`));
+    // 分支筛选：默认全部；当前项目没有该分支作品的档位不出现
+    const branchKeys = [""];
+    for (const cn of Object.values(BRANCH_CN)) if (state.works.some((w) => w.meta["分支"] === cn)) branchKeys.push(cn);
+    if (state.works.some((w) => !w.meta["分支"])) branchKeys.push(NO_BRANCH);
+    if (!branchKeys.includes(state.branchFilter)) state.branchFilter = ""; // 该档作品已删空→回全部
+    const shown = state.works.filter((w) => !state.branchFilter || (w.meta["分支"] || NO_BRANCH) === state.branchFilter);
+    const fbar = el("div", "row branch-bar");
+    for (const k of branchKeys) {
+      const label = k === "" ? "全部" : k === NO_BRANCH ? "未选分支" : k;
+      fbar.appendChild(btn("chip" + (state.branchFilter === k ? " is-on" : ""), label, () => {
+        if (state.branchFilter === k) return;
+        state.branchFilter = k;
+        const keepTop = body.scrollTop;
+        renderWorks();
+        body.scrollTop = keepTop;
+      }));
+    }
+    body.appendChild(fbar);
+
+    if (!shown.length) {
+      body.appendChild(el("p", "hint", `没有「${state.branchFilter === NO_BRANCH ? "未选分支" : state.branchFilter}」的作品。`));
+      return;
+    }
+    body.appendChild(sec(null, "作品", `${shown.length} 个`));
     const grid = el("div", "work-grid");
-    for (const w of state.works) {
+    for (const w of shown) {
       const card = el("button", "work-card");
       card.type = "button";
       card.appendChild(el("div", "w-name", w.name));
