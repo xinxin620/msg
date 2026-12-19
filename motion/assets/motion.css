@@ -335,7 +335,7 @@ details summary:hover { color: var(--text); }
 .seg-ta { width: 100%; min-height: 150px; font-family: var(--font-mono); font-size: 13px; }
 .seg-ta.small { min-height: 80px; }
 .seg-side { display: flex; flex-direction: column; gap: 10px; }
-.seg-side video { width: 100%; border-radius: var(--radius-sm); background: #000; max-height: 300px; }
+.seg-side video { display: block; margin-inline: auto; max-width: 100%; max-height: 300px; border-radius: var(--radius-sm); background: #000; }
 .ver-row { display: flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; }
 .ver-row select { font: inherit; font-size: 12.5px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 3px 8px; background: var(--surface); max-width: 100%; }
 .gen-note { font-size: 12.5px; color: var(--text-soft); min-height: 18px; }
@@ -373,7 +373,7 @@ details summary:hover { color: var(--text); }
 .dname { font-size: 12.5px; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
 .dnone { font-size: 12.5px; color: var(--danger); font-weight: 600; }
 .drive-box { display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--border-strong); padding-top: 10px; }
-.drive-box video { width: 100%; border-radius: var(--radius-sm); background: #000; max-height: 200px; }
+.drive-box video { display: block; margin-inline: auto; max-width: 100%; max-height: 200px; border-radius: var(--radius-sm); background: #000; }
 .badge.st-缺驱动 { color: var(--danger); background: rgba(229, 77, 66, 0.1); }
 .badge.st-缺驱动::before { background: var(--danger); }
 
@@ -391,7 +391,7 @@ details summary:hover { color: var(--text); }
 .rail-preview { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; display: flex; flex-direction: column; gap: 9px; }
 .rail-cap { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; min-width: 0; }
 .rail-cap > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
-.rail-video { width: 100%; border-radius: var(--radius-sm); background: #000; max-height: 260px; }
+.rail-video { display: block; margin-inline: auto; max-width: 100%; max-height: 260px; border-radius: var(--radius-sm); background: #000; }
 .rail-log { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
 .rail-log-h { font: 600 11px/1 var(--font-latin); letter-spacing: 0.12em; color: var(--muted-deep); margin-bottom: 7px; }
 .rail-log-i { margin: 0 0 4px; font-size: 12px; color: var(--text-soft); font-family: var(--font-mono); overflow-wrap: anywhere; }
