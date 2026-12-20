@@ -156,6 +156,26 @@
     if (fn) b.addEventListener("click", fn);
     return b;
   }
+  // 预览播放器：原生控制条 + 中央大播放钮（暂停时显示，点击起播）
+  function videoBox(cls, muted) {
+    const box = el("div", "vbox");
+    const vd = document.createElement("video");
+    vd.controls = true;
+    if (muted) vd.muted = true;
+    if (cls) vd.className = cls;
+    const ov = el("button", "vplay");
+    ov.type = "button";
+    ov.setAttribute("aria-label", "播放");
+    ov.appendChild(el("span", "vplay-ico"));
+    const show = () => box.classList.remove("playing");
+    vd.addEventListener("play", () => box.classList.add("playing"));
+    vd.addEventListener("pause", show);
+    vd.addEventListener("ended", show);
+    ov.addEventListener("click", () => vd.play());
+    box.appendChild(vd);
+    box.appendChild(ov);
+    return { box, vd };
+  }
   function filePick(label, accept, onFile, multi) {
     const wrap = el("label", "btn-ghost btn-mini file-pick");
     wrap.appendChild(el("span", null, label));
@@ -970,11 +990,9 @@
       cap.appendChild(el("span", "seg-time", `${MAP.fmtSec(seg.from)}–${MAP.fmtSec(seg.to)}s`));
       preview.appendChild(cap);
       if (vinfo.file) {
-        const vd = document.createElement("video");
-        vd.controls = true;
-        vd.className = "rail-video";
-        preview.appendChild(vd);
-        attachClip(seg, vinfo.file, vd);
+        const vb = videoBox("rail-video", false);
+        preview.appendChild(vb.box);
+        attachClip(seg, vinfo.file, vb.vd);
         const vr = el("div", "row");
         vr.appendChild(el("span", "hint", vinfo.pinned ? `已钉 ${vinfo.file}` : `最新 ${vinfo.file}`));
         if (vinfo.versions.length > 1) {
@@ -991,10 +1009,9 @@
         }
         preview.appendChild(vr);
       } else if (isTransfer() && seg.drive) {
-        const vd = document.createElement("video");
-        vd.controls = true; vd.muted = true; vd.className = "rail-video";
-        preview.appendChild(vd);
-        attachDrive(seg, vd);
+        const vb = videoBox("rail-video", true);
+        preview.appendChild(vb.box);
+        attachDrive(seg, vb.vd);
         preview.appendChild(el("p", "hint", `驱动 ${seg.drive}（还没出成片）`));
       } else {
         preview.appendChild(el("p", "gen-note", "这段还没出过片。"));
@@ -2293,11 +2310,9 @@
       const dw = el("div", "drive-box");
       dw.appendChild(el("span", "hint", "本段驱动视频"));
       if (seg.drive) {
-        const dv = document.createElement("video");
-        dv.controls = true;
-        dv.muted = true;
-        dw.appendChild(dv);
-        attachDrive(seg, dv);
+        const vb = videoBox("", true);
+        dw.appendChild(vb.box);
+        attachDrive(seg, vb.vd);
         const dr = el("div", "row");
         dr.appendChild(el("span", "dname", seg.drive));
         dr.appendChild(filePick("换一条", "video/*", (f) => replaceDrive(seg, f).catch((e) => toast(errText(e), true))));
@@ -2328,10 +2343,9 @@
     const vinfo = (cur.videos && cur.videos[seg.id]) || { file: "", versions: [] };
     if (vinfo.file) {
       const vw = el("div");
-      const vd = document.createElement("video");
-      vd.controls = true;
-      vw.appendChild(vd);
-      attachClip(seg, vinfo.file, vd);
+      const vb = videoBox("", false);
+      vw.appendChild(vb.box);
+      attachClip(seg, vinfo.file, vb.vd);
       const vr = el("div", "ver-row");
       vr.appendChild(el("span", null, vinfo.pinned ? `已钉 ${vinfo.file}` : `最新 ${vinfo.file}（未钉版）`));
       if (vinfo.versions.length > 1) {
@@ -2367,7 +2381,7 @@
       state.driveClips[seg.id] = { file: seg.drive, url };
       vd.src = url;
     } catch (e) {
-      vd.replaceWith(el("p", "gen-note bad", "驱动视频读不到（文件可能被手删了）：" + errText(e)));
+      vd.closest(".vbox").replaceWith(el("p", "gen-note bad", "驱动视频读不到（文件可能被手删了）：" + errText(e)));
     }
   }
 
@@ -2381,7 +2395,7 @@
       state.clips[seg.id] = { file, url };
       vd.src = url;
     } catch (e) {
-      vd.replaceWith(el("p", "gen-note bad", "预览读不到：" + errText(e)));
+      (vd.closest(".vbox") || vd).replaceWith(el("p", "gen-note bad", "预览读不到：" + errText(e)));
     }
   }
   function note2(seg, cls, text) {
