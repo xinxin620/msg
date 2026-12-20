@@ -1919,8 +1919,17 @@
   }
   let pinsWasOpen = true;  // 常用区折叠态（置顶动作强制展开一次）
   let allWasOpen = false;  // 全部参数默认折叠
-  function openWfModal() {
+  async function openWfModal() {
     wfModal.hidden = false;
+    // 模板页可能在本页内存态之后改过关组记录（storage 事件漏接时）→ 开弹层先对账再重取
+    if (state.wf) {
+      let rec = null;
+      try { rec = JSON.parse(localStorage.getItem(LS.off) || "{}")[state.wf]; } catch (_) {}
+      if (Array.isArray(rec) && JSON.stringify(rec) !== JSON.stringify(state.offGroups)) {
+        state.offGroups = rec;
+        await loadWfFields();
+      }
+    }
     paintWfSheet();
   }
   function closeWfModal() { wfModal.hidden = true; }
@@ -2122,6 +2131,19 @@
   }
   const wfCloseBtn = document.getElementById("wfClose");
   const wfClearBtn = document.getElementById("wfClear");
+  // 跨页即时同步：模板页点分组开关/「以传入素材为准」写共享键时触发本页 storage 事件（写入方自身不触发）
+  // → 按新记录重取字段。否则两边各揣一份内存态，会出现「数字人 103 项、模板页 101 项」这种对不上。
+  window.addEventListener("storage", async (e) => {
+    if (e.key === LS.auth) { state.auth = e.newValue !== "0"; if (!wfModal.hidden) paintWfSheet(); return; }
+    if (e.key !== LS.off || !state.wf) return;
+    let store = {};
+    try { store = JSON.parse(e.newValue || "{}"); } catch (_) { return; }
+    const off = Array.isArray(store[state.wf]) ? store[state.wf] : null;
+    if (!off || JSON.stringify(off) === JSON.stringify(state.offGroups)) return;
+    state.offGroups = off;
+    await loadWfFields();
+    if (!wfModal.hidden) paintWfSheet();
+  });
   if (wfCloseBtn) wfCloseBtn.addEventListener("click", closeWfModal);
   if (wfClearBtn) wfClearBtn.addEventListener("click", () => { // 只回参数默认，分组开关不动（工坊 paramsClear 同口径）
     state.wfEdits = {};

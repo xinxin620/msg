@@ -216,6 +216,20 @@
     } catch (err) { toast(`重取字段失败：${errText(err)}`, true); }
     render();
   }
+  /* 跨页即时同步：本页缓存的是拉取那一刻的关组状态，数字人那边点过开关不重取就会「103 vs 101」对不上。
+     同源另一页写共享键时 storage 事件到达本页 → 按新记录重取字段重绘（写入方本页不触发，无重复拉取）。 */
+  window.addEventListener("storage", (e) => {
+    if (e.key === MOTION_LS.auth) { state.auth = e.newValue !== "0"; render(); return; }
+    if (e.key !== MOTION_LS.off) return;
+    let store = {};
+    try { store = JSON.parse(e.newValue || "{}"); } catch (_) { return; }
+    for (const p of Object.keys(state.fields)) {
+      const off = Array.isArray(store[p]) ? store[p] : null;
+      if (!off || JSON.stringify(off) === JSON.stringify(state.fields[p].off)) continue;
+      state.fields[p].off = off;
+      IMG.comfyWorkflowFields(p, off).then((list) => { state.fields[p].list = list; render(); }).catch(() => render());
+    }
+  });
   const isIn = (list, f) => list.some((x) => x.nodeId === f.nodeId && x.key === f.key);
   let pinsWasOpen = true; // 常用区折叠态（重绘后保持，motion 弹层同口径）
   let allWasOpen = false; // 全部参数默认折叠
@@ -224,6 +238,13 @@
     wrap.appendChild(el("h3", "side-title", `参数白名单 · ${mode.label || "本模式"}`));
     if (!mode.path) { wrap.appendChild(el("p", "tpl-empty", "先给本模式选工作流。")); return wrap; }
     const cached = state.fields[mode.path];
+    if (cached) { // 别的页（数字人）改过关组状态且本页没收到 storage 事件（如对方是刷新后写的）→ 进区即对账
+      const rec = readOffStore()[mode.path];
+      if (Array.isArray(rec) && JSON.stringify(rec) !== JSON.stringify(cached.off)) {
+        cached.off = rec;
+        IMG.comfyWorkflowFields(mode.path, rec).then((list) => { cached.list = list; render(); }).catch(() => render());
+      }
+    }
     if (!cached) {
       wrap.appendChild(btn("btn-ghost btn-mini", "读取该工作流的字段", async (e) => {
         e.target.disabled = true;
