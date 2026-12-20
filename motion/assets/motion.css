@@ -379,11 +379,11 @@ details summary:hover { color: var(--text); }
 .seg-refs .ref-pick.is-on { border-color: var(--secondary); background: rgba(33, 113, 204, 0.1); color: var(--secondary); }
 .seg-refs .ref-pick.is-on::before { background: var(--secondary); }
 .drive-box video { display: block; margin-inline: auto; max-width: 100%; max-height: 200px; border-radius: var(--radius-sm); background: #000; }
-/* 预览播放器：中央大播放钮（暂停显示，播放中隐藏） */
+/* 预览播放器：空闲暂停只显中央大钮；播放/悬停时大钮让位给原生控制条 */
 .vbox { position: relative; display: inline-block; margin-inline: auto; max-width: 100%; line-height: 0; }
-.vplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 54px; height: 54px; border: 0; border-radius: 50%; background: rgba(15, 18, 26, 0.55); cursor: pointer; display: grid; place-items: center; transition: background 0.15s ease, transform 0.15s ease; }
+.vplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 54px; height: 54px; border: 0; border-radius: 50%; background: rgba(15, 18, 26, 0.55); cursor: pointer; display: none; place-items: center; transition: background 0.15s ease, transform 0.15s ease; }
+.vbox.idle .vplay { display: grid; }
 .vplay:hover { background: rgba(15, 18, 26, 0.78); transform: translate(-50%, -50%) scale(1.07); }
-.vbox.playing .vplay { display: none; }
 .vplay-ico { width: 0; height: 0; border-style: solid; border-width: 10px 0 10px 17px; border-color: transparent transparent transparent #fff; margin-left: 4px; }
 .badge.st-缺驱动 { color: var(--danger); background: rgba(229, 77, 66, 0.1); }
 .badge.st-缺驱动::before { background: var(--danger); }
