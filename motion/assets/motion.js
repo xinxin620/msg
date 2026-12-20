@@ -156,7 +156,7 @@
     if (fn) b.addEventListener("click", fn);
     return b;
   }
-  // 预览播放器：中央大播放钮与原生控制条互斥——空闲暂停只显大钮，播放或鼠标悬停才显原生条（避免两个播放键重复）
+  // 预览播放器：暂停只显中央大钮（点视频任意处即播），播放中才显原生控制条——小播放键永不露脸
   function videoBox(cls, muted) {
     const box = el("div", "vbox idle");
     const vd = document.createElement("video");
@@ -167,17 +167,14 @@
     ov.type = "button";
     ov.setAttribute("aria-label", "播放");
     ov.appendChild(el("span", "vplay-ico"));
-    let hovering = false;
     const sync = () => {
-      const idle = vd.paused && !hovering;
-      box.classList.toggle("idle", idle);
-      vd.controls = !idle;
+      box.classList.toggle("idle", vd.paused);
+      vd.controls = !vd.paused;
     };
     vd.addEventListener("play", sync);
     vd.addEventListener("pause", sync);
     vd.addEventListener("ended", sync);
-    box.addEventListener("mouseenter", () => { hovering = true; sync(); });
-    box.addEventListener("mouseleave", () => { hovering = false; sync(); });
+    vd.addEventListener("click", () => { if (vd.paused) vd.play(); });
     ov.addEventListener("click", () => vd.play());
     box.appendChild(vd);
     box.appendChild(ov);
