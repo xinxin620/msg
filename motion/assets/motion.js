@@ -88,6 +88,7 @@
     open: new Set(),        // 展开的段卡
     clips: {},              // 段 ID -> {file, url}
     driveClips: {},         // 段 ID -> 驱动视频预览 objectURL（与成片分开缓存）
+    refThumbs: {},          // 参考图名 -> 缩略图 objectURL（""＝读盘中）
     wf: "",
     wfSel: "",              // 选择器 token：`tpl:<id>@<n>`＝虚拟模板，裸 path＝原始工作流（LS.wf 存它）
     wfTpl: null,            // 模板命中态 { tpl, modeIdx, mode, path }（原始工作流＝null）
@@ -771,6 +772,7 @@
   async function openWork(name) {
     for (const c of Object.values(state.clips)) if (c.url) URL.revokeObjectURL(c.url);
     for (const c of Object.values(state.driveClips)) if (c.url) URL.revokeObjectURL(c.url);
+    for (const u of Object.values(state.refThumbs)) if (u) URL.revokeObjectURL(u);
     const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, name);
     state.cur = { name, ...scan };
     state.view = "work";
@@ -814,11 +816,13 @@
     // 队列页「重试」登记的意图：打开本作品时自动勾上对应段
     consumeRetries();
 
+    state.refThumbs = {};
     try {
       const l = await FS.listDir(state.token, workRel(name, DATA.REFS_DIR));
       state.refs = l.files
         .filter((f) => /\.(png|jpe?g|webp)$/i.test(f.name))
         .map((f) => ({ name: f.name, path: workRel(name, `${DATA.REFS_DIR}/${f.name}`) }));
+      applyRefOrder();
     } catch (_) { /* 没目录＝没参考图 */ }
 
     // 段.md 写了「- 驱动：x.mp4」但 drive/ 里没这文件＝被手删/改名，标出来别让它假装能出片
@@ -876,6 +880,11 @@
   async function flushSegs() {
     try { await FS.writeText(state.token, workRel(state.cur.name, DATA.SEG_FILE), DATA.serializeSegFile(currentSegs(), RENDER)); }
     catch (e) { toast(`段.md 即时写入失败：${errText(e)}`, true); }
+  }
+  // 参考图序这类 meta 改动：立刻进 作品.md，刷新不丢顺序（saveAll 同函数，幂等）
+  async function flushWorkMeta() {
+    try { await FS.writeText(state.token, workRel(state.cur.name, DATA.WORK_FILE), DATA.serializeWorkMeta(state.cur.meta)); }
+    catch (e) { toast(`作品.md 即时写入失败：${errText(e)}`, true); }
   }
   function currentSegs() { return (state.cur && state.cur.segs) || []; }
 
@@ -1456,11 +1465,9 @@
     const cRow = el("div", "row");
     cRow.appendChild(el("span", null, meta["场景参考"] || "未选"));
     cRow.appendChild(filePick("选场景图", "image/*", async (file) => {
-      const name = safeName(file.name);
-      await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.REFS_DIR}/${name}`), file, file.type || "image/png");
-      meta["场景参考"] = name;
-      await reloadRefs();
-      markDirty(); render();
+      await importRefFiles([file]);
+      meta["场景参考"] = safeName(file.name);
+      markDirty(); render(); await flushWorkMeta();
     }));
     if (meta["场景参考"]) {
       cRow.appendChild(btn("btn-ghost btn-mini", "清除", () => {
@@ -1484,7 +1491,7 @@
     return wrap;
   }
 
-  // refs/ 重扫（角色参考图 + 场景参考都在这目录）
+  // refs/ 重扫（角色参考图 + 场景参考都在这目录）；扫完按「参考图序」排，喂图与显示同序
   async function reloadRefs() {
     try {
       const l = await FS.listDir(state.token, workRel(state.cur.name, DATA.REFS_DIR));
@@ -1492,6 +1499,49 @@
         .filter((f) => /\.(png|jpe?g|webp)$/i.test(f.name))
         .map((f) => ({ name: f.name, path: workRel(state.cur.name, `${DATA.REFS_DIR}/${f.name}`) }));
     } catch (_) { state.refs = []; }
+    applyRefOrder();
+  }
+  function refOrderNames() {
+    return String((state.cur && state.cur.meta["参考图序"]) || "").split("|").filter(Boolean);
+  }
+  function applyRefOrder() {
+    const ord = refOrderNames();
+    if (!ord.length) return;
+    const by = new Map(state.refs.map((r) => [r.name, r]));
+    const head = ord.map((n) => by.get(n)).filter(Boolean);
+    const rest = state.refs.filter((r) => !ord.includes(r.name));
+    state.refs = [...head, ...rest];
+  }
+  // 导入参考图统一入口：落盘→新名按选择顺序追加到「参考图序」尾（同名重导原位覆盖）→重扫
+  async function importRefFiles(files) {
+    const names = [];
+    for (const f of files) {
+      const name = safeName(f.name);
+      await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.REFS_DIR}/${name}`), f, f.type || "image/png");
+      if (!names.includes(name)) names.push(name);
+    }
+    const ord = refOrderNames().filter((n) => !names.includes(n));
+    state.cur.meta["参考图序"] = [...ord, ...names].join("|");
+    await reloadRefs();
+    return names;
+  }
+  function dropRefFromOrder(name) {
+    const ord = refOrderNames().filter((n) => n !== name);
+    if (state.cur) state.cur.meta["参考图序"] = ord.join("|");
+    const u = state.refThumbs[name];
+    if (u) URL.revokeObjectURL(u);
+    delete state.refThumbs[name];
+  }
+  function refThumbUrl(r) {
+    if (!(r.name in state.refThumbs)) {
+      state.refThumbs[r.name] = "";
+      FS.readBlob(state.token, r.path).then((b) => {
+        const u = URL.createObjectURL(b);
+        state.refThumbs[r.name] = u;
+        for (const im of body.querySelectorAll(`img[data-ref="${CSS.escape(r.name)}"]`)) im.src = u;
+      }).catch(() => { /* 读不到留占位 */ });
+    }
+    return state.refThumbs[r.name];
   }
 
   // 本段实际喂的参考图：段设了「参考图」＝只用这些（可换图不改全局），没设＝随全局 refs/ 全喂
@@ -1806,30 +1856,36 @@
     }
 
     const refBox = el("div", "ref-strip");
-    refBox.appendChild(el("span", "hint", `角色参考图（${state.refs.length}，出片时喂图片槽；段卡里可给单段另设）：`));
+    refBox.appendChild(el("span", "hint", `角色参考图（${state.refs.length}，出片时按序号喂图片槽；段卡里可给单段另设）：`));
     refBox.appendChild(filePick("导入参考图", "image/*", async (files) => {
-      for (const f of files) {
-        await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.REFS_DIR}/${safeName(f.name)}`), f, f.type || "image/png");
-      }
-      const l = await FS.listDir(state.token, workRel(state.cur.name, DATA.REFS_DIR));
-      state.refs = l.files
-        .filter((x) => /\.(png|jpe?g|webp)$/i.test(x.name))
-        .map((x) => ({ name: x.name, path: workRel(state.cur.name, `${DATA.REFS_DIR}/${x.name}`) }));
-      toast(`已导入 ${files.length} 张到 ${DATA.REFS_DIR}/`);
+      await importRefFiles(files);
+      await flushWorkMeta();
+      toast(`已导入 ${files.length} 张到 ${DATA.REFS_DIR}/（按选择顺序）`);
       render();
     }, true));
-    for (const r of state.refs) {
-      const chip = el("span", "badge ref-chip", r.name);
+    state.refs.forEach((r, i) => {
+      const chip = el("span", "badge ref-chip");
+      const th = el("img", "ref-th");
+      th.alt = r.name;
+      th.dataset.ref = r.name;
+      th.src = refThumbUrl(r) || "";
+      chip.appendChild(th);
+      chip.appendChild(el("i", "ref-no", String(i + 1)));
+      chip.appendChild(el("span", "ref-nm", r.name));
       const x = el("button", "ref-x", "×");
       x.type = "button";
       x.addEventListener("click", async () => {
         try { await FS.removeFile(state.token, r.path); } catch (_) { /* 已被手删 */ }
+        dropRefFromOrder(r.name);
         state.refs = state.refs.filter((v) => v.path !== r.path);
+        markDirty();
         render();
+        await flushWorkMeta();
       });
       chip.appendChild(x);
+      chip.title = `喂图顺序 ${i + 1}：${r.name}`;
       refBox.appendChild(chip);
-    }
+    });
     box.appendChild(refBox);
     wrap.appendChild(box);
     return wrap;
@@ -2298,10 +2354,17 @@
     const hitN = segRefItems(seg).length;
     rw.appendChild(el("span", "hint" + (setN && hitN < setN ? " warn" : ""), state.busy.has(seg.id) ? "" : setN ? `本段只用 ${hitN} 张${hitN < setN ? "（有设定项已被删）" : ""}` : `未设＝随全局 ${state.refs.length} 张`));
     const rrow = el("div", "ref-strip");
-    for (const r of state.refs) {
+    state.refs.forEach((r, i) => {
       const on = !!(seg.refs && seg.refs.includes(r.name));
-      const chip = el("button", "badge ref-pick" + (on ? " is-on" : ""), r.name);
+      const chip = el("button", "badge ref-pick" + (on ? " is-on" : ""));
       chip.type = "button";
+      const th = el("img", "ref-th");
+      th.alt = r.name;
+      th.dataset.ref = r.name;
+      th.src = refThumbUrl(r) || "";
+      chip.appendChild(th);
+      chip.appendChild(el("i", "ref-no", String(i + 1)));
+      chip.appendChild(el("span", "ref-nm", r.name));
       chip.title = on ? "本段用这张（再点取消）" : "点一下＝本段改用这张";
       chip.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -2312,15 +2375,12 @@
         markDirty(); render(); flushSegs();
       });
       rrow.appendChild(chip);
-    }
+    });
     if (!state.refs.length) rrow.appendChild(el("span", "hint", "refs/ 还没有图，先到「出片设置」导入，或："));
     rrow.appendChild(filePick("导入并选中", "image/*", async (files) => {
-      for (const f of files) {
-        await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.REFS_DIR}/${safeName(f.name)}`), f, f.type || "image/png");
-      }
-      await reloadRefs();
-      seg.refs = [...new Set([...(seg.refs || []), ...files.map((f) => safeName(f.name))])];
-      markDirty(); render(); await flushSegs();
+      const names = await importRefFiles(files);
+      seg.refs = [...new Set([...(seg.refs || []), ...names])];
+      markDirty(); render(); await flushSegs(); await flushWorkMeta();
     }, true));
     if (seg.refs && seg.refs.length) {
       rrow.appendChild(btn("btn-ghost btn-mini", "清除本段设定", (e) => {
