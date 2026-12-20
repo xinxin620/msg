@@ -60,7 +60,7 @@
       if (cfg.ready) state.wfList = await IMG.comfyWorkflowList(cfg.profile);
       else state.err = state.err || (cfg.missing[0] || "ComfyUI 未就绪");
     } catch (e) { state.err = state.err || `工作流列表读取失败：${errText(e)}`; }
-    if (!state.sel.t && state.list.length) state.sel = { t: 0, m: 0 };
+    if (state.sel.t < 0 && state.list.length) state.sel = { t: 0, m: 0 };
   }
   function errText(e) { return (e && e.message) || String(e); }
 
@@ -144,7 +144,44 @@
     body.appendChild(main);
   }
 
-  /* ---- 白名单：现场拉字段勾选；顺序即面板顺序 ---- */
+  /* ---- 白名单：现场拉字段勾选；顺序即面板顺序；网格与图片工坊「全部参数」同口径 ---- */
+  function fieldControl(f) { // 只读展示工作流默认值（模板只配白名单，不改参数值）
+    const box = el("div", "wp-param");
+    const v = f.value;
+    if (f.kind === "combo" && f.options) {
+      const sel = el("select", "wp-input");
+      f.options.forEach((o) => { const op = el("option"); op.value = String(o); op.textContent = String(o); sel.appendChild(op); });
+      sel.value = String(v ?? "");
+      sel.disabled = true;
+      box.appendChild(sel);
+    } else if (f.kind === "range") {
+      const rng = el("input", "wp-rng"); rng.type = "range"; rng.disabled = true;
+      const num = el("input", "wp-input wp-num"); num.type = "number"; num.step = "any"; num.disabled = true;
+      if (f.min != null) { rng.min = String(f.min); num.min = String(f.min); }
+      if (f.max != null) { rng.max = String(f.max); num.max = String(f.max); }
+      if (f.step != null) rng.step = String(f.step);
+      rng.value = String(v ?? ""); num.value = v == null ? "" : String(v);
+      box.append(rng, num);
+    } else if (f.kind === "bool") {
+      const c2 = document.createElement("input"); c2.type = "checkbox"; c2.className = "wp-check"; c2.checked = !!v; c2.disabled = true;
+      box.appendChild(c2);
+    } else if (f.kind === "text") {
+      const inp = el("input", "wp-input"); inp.type = "text"; inp.value = String(v ?? ""); inp.disabled = true;
+      box.appendChild(inp);
+    } else {
+      const num = el("input", "wp-input"); num.type = "number"; num.step = "any"; num.disabled = true;
+      if (f.min != null) num.min = String(f.min);
+      if (f.max != null) num.max = String(f.max);
+      num.value = v == null ? "" : String(v);
+      box.appendChild(num);
+      if (f.seed) {
+        const rnd = el("button", "wp-rand", "随机");
+        rnd.type = "button"; rnd.disabled = true;
+        box.appendChild(rnd);
+      }
+    }
+    return box;
+  }
   function renderWhitelist(t, mode) {
     const wrap = el("div", "tpl-wl");
     wrap.appendChild(el("h3", "side-title", `参数白名单 · ${mode.label || "本模式"}`));
@@ -165,44 +202,60 @@
       return wrap;
     }
     const byId = new Map(cached.map((f) => [`${f.nodeId}:${f.key}`, f]));
-    const picked = mode.fields.filter((s) => byId.has(`${s.nodeId}:${s.key}`));
+    const picked = mode.fields.map((s, idx) => ({ s, idx, f: byId.get(`${s.nodeId}:${s.key}`) })).filter((x) => x.f);
     const rest = cached.filter((f) => !mode.fields.some((s) => s.nodeId === f.nodeId && s.key === f.key));
-    const has = (f) => mode.fields.some((s) => s.nodeId === f.nodeId && s.key === f.key);
 
-    const table = el("div", "wl-table");
-    picked.forEach((s, i) => {
-      const f = byId.get(`${s.nodeId}:${s.key}`);
-      const row = el("div", "wl-row is-on");
-      const lab = el("input", "ti-wl-label"); lab.value = s.label || f.label; lab.placeholder = f.label;
-      lab.addEventListener("input", () => { s.label = lab.value; markDirty(); });
-      row.append(
-        btn("wl-act", "✓", () => { mode.fields = mode.fields.filter((x) => !(x.nodeId === s.nodeId && x.key === s.key)); markDirty(); render(); }, "取消勾选（移出白名单）"),
-        lab,
-        el("code", "wl-id", `${f.classType} #${f.nodeId} · ${f.key}`),
-        el("span", "wl-kind", f.kind),
-        btn("wl-act", "↑", () => { if (i > 0) { [mode.fields[i - 1], mode.fields[i]] = [mode.fields[i], mode.fields[i - 1]]; markDirty(); render(); } }, "上移"),
-        btn("wl-act", "↓", () => { if (i < picked.length - 1) { [mode.fields[i + 1], mode.fields[i]] = [mode.fields[i], mode.fields[i + 1]]; markDirty(); render(); } }, "下移"),
-      );
-      table.appendChild(row);
-    });
-    for (const f of rest) {
-      const row = el("div", "wl-row");
-      row.append(
-        btn("wl-act", "＋", () => { mode.fields.push({ nodeId: f.nodeId, key: f.key, label: f.label }); markDirty(); render(); }, "加入白名单"),
-        el("span", "wl-name", f.label),
-        el("code", "wl-id", `${f.classType} #${f.nodeId} · ${f.key}`),
-        el("span", "wl-kind", f.kind),
-        el("span", "wl-val", String(f.value ?? "")),
-      );
-      table.appendChild(row);
-    }
-    wrap.appendChild(el("p", "tpl-hint", mode.fields.length
-      ? `已选 ${mode.fields.length} 项：数字人/工坊参数弹层只露这些（顺序即面板顺序）。`
-      : "未勾选任何项＝参数弹层沿用全字段（现状）。"));
+    wrap.appendChild(el("p", "tpl-hint",
+      `共 ${cached.length} 项，已选 ${mode.fields.length} 项：数字人/工坊参数弹层只露已选（顺序即面板顺序；不勾＝沿用全字段）。`));
     if (mode.fields.some((s) => !byId.has(`${s.nodeId}:${s.key}`))) {
       wrap.appendChild(el("p", "tpl-warn", "有旧白名单项在当前字段列表里已不存在（工作流改过），保存时会保留，注意核对。"));
     }
-    wrap.appendChild(table);
+    const grid = el("div", "wp-row");
+    const meta = (f) => {
+      const m = el("div", "wl-meta");
+      m.append(el("code", "wl-id", `${f.classType} #${f.nodeId} · ${f.key}`), el("span", "wl-kind", f.kind));
+      return m;
+    };
+    picked.forEach(({ s, idx, f }) => {
+      const c = el("div", "wp-cell is-on");
+      const cap = el("div", "wp-cap");
+      const lab = el("input", "ti-wl-label"); lab.value = s.label || f.label; lab.placeholder = f.label;
+      lab.title = "点此改展示名（数字人/工坊弹层里显示的名字）";
+      lab.addEventListener("input", () => { s.label = lab.value; markDirty(); });
+      const act = el("span", "wp-cap-act");
+      const up = btn("wp-move", "◀", () => {
+        const j = mode.fields.indexOf(s);
+        if (j > 0) { [mode.fields[j - 1], mode.fields[j]] = [mode.fields[j], mode.fields[j - 1]]; markDirty(); render(); }
+      }, "上移（弹层里更靠前）");
+      up.disabled = idx <= 0;
+      const down = btn("wp-move", "▶", () => {
+        const j = mode.fields.indexOf(s);
+        if (j >= 0 && j < mode.fields.length - 1) { [mode.fields[j + 1], mode.fields[j]] = [mode.fields[j], mode.fields[j + 1]]; markDirty(); render(); }
+      }, "下移");
+      down.disabled = idx >= mode.fields.length - 1;
+      act.append(up, down,
+        btn("wp-pin is-on", "★", () => {
+          mode.fields = mode.fields.filter((x) => !(x.nodeId === s.nodeId && x.key === s.key));
+          markDirty(); render();
+        }, "已选：点击移出白名单（弹层不再显示）"));
+      cap.append(lab, act);
+      c.append(cap, fieldControl(f), meta(f));
+      grid.appendChild(c);
+    });
+    for (const f of rest) {
+      const c = el("div", "wp-cell");
+      const cap = el("div", "wp-cap");
+      cap.appendChild(el("span", "wp-label", f.label));
+      const act = el("span", "wp-cap-act");
+      act.appendChild(btn("wp-pin", "☆ 显示", () => {
+        mode.fields.push({ nodeId: f.nodeId, key: f.key, label: f.label });
+        markDirty(); render();
+      }, "加入白名单（数字人/工坊参数弹层显示此项）"));
+      cap.appendChild(act);
+      c.append(cap, fieldControl(f), meta(f));
+      grid.appendChild(c);
+    }
+    wrap.appendChild(grid);
     return wrap;
   }
 
