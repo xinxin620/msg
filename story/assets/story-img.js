@@ -1361,6 +1361,51 @@
     return comfyConfig().ready;
   }
 
+  /* ---- 工作流虚拟模板（data/wf-templates.json，templates 页维护）----
+     选择器 token：`tpl:<模板id>@<模式序号>`＝模板模式（解析成真实工作流 path），裸 path＝原始工作流。
+     offGroups/wfparams/pins 一律按解析后的真实 path 分桶，天然实现「按模式记忆参数」。 */
+  let wfTplCache = null; // { list, at }；force 绕过
+  async function wfTemplates(force) {
+    if (!force && wfTplCache && Date.now() - wfTplCache.at < 60 * 1000) return wfTplCache.list;
+    let list = [];
+    try {
+      const resp = await fetch("../data/wf-templates.json", { cache: "no-store" });
+      if (resp.ok) {
+        const parsed = JSON.parse(await resp.text());
+        if (Array.isArray(parsed)) {
+          list = parsed.filter((t) => t && t.id && Array.isArray(t.modes))
+            .map((t) => ({ ...t, modes: t.modes.filter((m) => m && m.path) }));
+        }
+      }
+    } catch (_) { /* 文件缺失/未重启 server＝没模板 */ }
+    wfTplCache = { list, at: Date.now() };
+    return list;
+  }
+  function wfTplToken(id, modeIdx) { return `tpl:${id}@${modeIdx}`; }
+  // token → { tpl, modeIdx, mode, path }；非模板 token 或模板/模式已被删 → null（调用方回落裸 path）
+  function wfTplResolve(list, token) {
+    if (!token || !token.startsWith("tpl:")) return null;
+    const [id, idxRaw] = token.slice(4).split("@");
+    const tpl = (list || []).find((t) => t.id === id);
+    const modeIdx = Number(idxRaw);
+    const mode = tpl && tpl.modes[modeIdx];
+    return tpl && mode ? { tpl, modeIdx, mode, path: mode.path } : null;
+  }
+  // 白名单过滤：fields 空＝不收窄原样返回；否则按 nodeId+key 交集，顺序与中文名以 schema 为准。
+  // 返回 { list, missing }：missing＝schema 声明了但当前字段列表没有的项（工作流改了/组被关），UI 提示用。
+  function wfTplFilterFields(fields, schemaFields) {
+    if (!Array.isArray(schemaFields) || !schemaFields.length) return { list: fields, missing: [] };
+    const byId = new Map(fields.map((f) => [`${f.nodeId}:${f.key}`, f]));
+    const list = [];
+    const missing = [];
+    for (const s of schemaFields) {
+      const f = byId.get(`${s.nodeId}:${s.key}`);
+      if (f) list.push(s.label ? { ...f, label: s.label } : f);
+      else missing.push(`${s.label || s.key}（节点 ${s.nodeId}）`);
+    }
+    return { list, missing };
+  }
+
   window.__MS_STORY_IMG__ = {
     imageConfig, generateImage, resultToBlob, familyOf,
     // 图片 API 中转 / 模型（只读画布配置，供确认台切换，不写回）
@@ -1372,5 +1417,7 @@
     comfyWorkflowFields, capWfParam, capWfEdits, comfySecondsField,
     comfyReadWorkflow, comfyWorkflowGroups, comfyObjectInfo,
     applyRefImages, applyRefAudios, hasAudioInput, hasImageInput, applyRefVideos, hasVideoInput, applyDtMediaState, clearBakedTemplates,
+    // 工作流虚拟模板（data/wf-templates.json）
+    wfTemplates, wfTplToken, wfTplResolve, wfTplFilterFields,
   };
 })();

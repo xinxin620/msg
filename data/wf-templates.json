@@ -1,0 +1,19 @@
+[
+  {
+    "id": "action-transfer",
+    "name": "动作迁移",
+    "kind": "video",
+    "modes": [
+      {
+        "label": "单段 · 小脸修复",
+        "path": "自己常用/视频/a-动作迁移①-scail2+小脸修复 .json",
+        "fields": []
+      },
+      {
+        "label": "较长视频 · 上下文滑窗",
+        "path": "自己常用/视频/a-动作迁移②-scail2（适合较长视频）.json",
+        "fields": []
+      }
+    ]
+  }
+]

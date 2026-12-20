@@ -28,6 +28,7 @@
     sub: "",            // workshop 根塌陷快照（effectiveSubdir），拼路径用
     root: { granted: false, name: "" },
     comfy: { ready: false, missing: [], workflows: [], loading: false },
+    wfTpls: [],           // data/wf-templates.json（image 类进工坊下拉；卡上 wfSel 现解，不落卡副本）
     api: { transits: [], profileId: "" },
     slotProbe: new Map(), // workflowPath -> 有无参考图槽（null=未探/探败）
   };
@@ -113,6 +114,7 @@
 
   async function refreshBackends() {
     const I = IMG();
+    try { state.wfTpls = await I.wfTemplates(); } catch (_) { state.wfTpls = []; }
     const cfg = I.comfyConfig();
     state.comfy.ready = !!cfg.ready;
     state.comfy.missing = cfg.missing || [];
@@ -131,7 +133,11 @@
     } catch (_) { state.api.transits = []; }
     // 卡上的失效选择回落：工作流被取消勾选→清空；中转被删→回落 active
     for (const c of state.cards) {
-      if (c.backend === "comfy" && c.workflowPath && state.comfy.ready &&
+      // 模板卡（wfSel=tpl:…）失效判定走模板本身，不比对勾选清单；模板被删→清回落
+      if (c.wfSel && c.wfSel.startsWith("tpl:") && !IMG().wfTplResolve(state.wfTpls, c.wfSel)) {
+        c.wfSel = ""; c.workflowPath = "";
+      }
+      if (c.backend === "comfy" && c.workflowPath && !c.wfSel && state.comfy.ready &&
           !state.comfy.workflows.some((w) => w.path === c.workflowPath)) c.workflowPath = "";
       if (!c.workflowPath && c.backend === "comfy" && state.comfy.workflows.length) c.workflowPath = state.comfy.workflows[0].path;
       if (c.backend === "api" && c.profileId && !state.api.transits.some((t) => t.id === c.profileId)) c.profileId = "";
@@ -276,15 +282,33 @@
 
     if (card.backend === "comfy") {
       const wfSel = el("select");
-      const ph = el("option", null, state.comfy.loading ? "工作流读取中…" : (state.comfy.ready ? (state.comfy.workflows.length ? "选择工作流…" : "没有已勾选的出图工作流") : "ComfyUI 未就绪"));
+      const ph = el("option", null, state.comfy.loading ? "工作流读取中…" : (state.comfy.ready ? (state.comfy.workflows.length || state.wfTpls.length ? "选择工作流…" : "没有已勾选的出图工作流") : "ComfyUI 未就绪"));
       ph.value = ""; wfSel.appendChild(ph);
+      const tpls = state.wfTpls.filter((t) => t.kind === "image" && t.modes.length); // 工坊只列 image 类模板
+      if (tpls.length) {
+        const og = document.createElement("optgroup"); og.label = "模板";
+        tpls.forEach((t) => t.modes.forEach((m, i) => {
+          const op = el("option", null, `${t.name} · ${m.label || `模式${i + 1}`}`);
+          op.value = IMG().wfTplToken(t.id, i); og.appendChild(op);
+        }));
+        wfSel.appendChild(og);
+      }
       state.comfy.workflows.forEach((w) => {
         const op = el("option", null, w.name); op.value = w.path;
-        if (card.workflowPath === w.path) op.selected = true;
         wfSel.appendChild(op);
       });
+      wfSel.value = card.wfSel || card.workflowPath || "";
+      if (wfSel.value !== (card.wfSel || "")) { // 选项已失效（模板删/取消勾选）→ 清回落
+        card.wfSel = ""; card.workflowPath = ""; touch(card);
+        wfSel.value = "";
+      }
       wfSel.disabled = !state.comfy.ready;
-      wfSel.addEventListener("change", () => { card.workflowPath = wfSel.value; card.edits = {}; card.offGroups = []; card.offSeeded = false; touch(card); patchCard(card); });
+      wfSel.addEventListener("change", () => {
+        card.wfSel = wfSel.value;
+        const hit = IMG().wfTplResolve(state.wfTpls, wfSel.value);
+        card.workflowPath = hit ? hit.path : wfSel.value;
+        card.edits = {}; card.offGroups = []; card.offSeeded = false; touch(card); patchCard(card);
+      });
       opts.appendChild(wfSel);
       // 全局开关（非按卡）：图落盘成功后删 ComfyUI 输出目录原件，防双份·不可还原
       const toLabel = el("label", "opt-label ws-takeover");
@@ -429,8 +453,11 @@
       // 首次开层先按文件旁路态播种关组清单（导演台 resolveOffGroups 同口径）：空 offGroups convert 会把已静音组错误救活。
       // 仅成功取到分组才置 offSeeded；取不到留待下次（含生成路径）重试。播种后再取字段，字段集与生成口径一致。
       if (!card.offSeeded && seed) { card.offGroups = seed.slice(); card.offSeeded = true; touch(card); }
-      const fieldsList = await I.comfyWorkflowFields(card.workflowPath, card.offGroups || []);
-      paintParams(card, host, groups, seed, fieldsList);
+      const all = await I.comfyWorkflowFields(card.workflowPath, card.offGroups || []);
+      // 白名单收窄：模板模式配了 fields 才过滤（空＝沿用全字段），同数字人口径
+      const hit = I.wfTplResolve(state.wfTpls, card.wfSel || "");
+      const { list: fieldsList, missing } = hit ? I.wfTplFilterFields(all, hit.mode.fields) : { list: all, missing: [] };
+      paintParams(card, host, groups, seed, fieldsList, missing);
     } catch (error) {
       host.replaceChildren();
       host.appendChild(el("span", "pc-err", `参数读取失败：${error?.message || error}`));
@@ -448,14 +475,17 @@
   }
 
   // 纯重绘（不重取字段）：置顶/改值/调序只走这里；分组开关改字段集才走 loadParamsInto
-  function paintParams(card, host, groups, seed, fieldsList) {
+  function paintParams(card, host, groups, seed, fieldsList, missing) {
     const prevAll = host.querySelector(".wp-all");
     const prevPins = host.querySelector(".wp-pins");
     const allOpen = prevAll ? prevAll.open : false; // 全部参数默认折叠
     const justPin = host.dataset.justPin === "1";
     const pinsOpen = justPin || (prevPins ? prevPins.open : true); // 常用默认展开；新置顶必展开；否则记住上次折叠态
-    const repaint = () => paintParams(card, host, groups, seed, fieldsList);
+    const repaint = () => paintParams(card, host, groups, seed, fieldsList, missing);
     host.replaceChildren();
+    if (missing && missing.length) {
+      host.appendChild(el("p", "opt-label", `白名单里 ${missing.length} 项当前不可见：${missing.join("、")}（多为所在分组已关闭或工作流已改）`));
+    }
     if (groups.length) {
       const row = el("div", "ws-groups");
       row.appendChild(el("span", "opt-label", "分组开关（关掉的组不参与生成）"));

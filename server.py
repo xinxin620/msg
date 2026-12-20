@@ -67,7 +67,7 @@ MEDIA_INDEX_MAX_FILES = 4000
 
 # 数据管理：POST /__data/ 写回站点数据；只认白名单文件、必须为合法 JSON。
 DATA_PREFIX = "/__data/"
-DATA_ALLOWED_FILES = {"anime.json", "schedule.json", "websites.json", "community.json"}
+DATA_ALLOWED_FILES = {"anime.json", "schedule.json", "websites.json", "community.json", "wf-templates.json"}
 DATA_DIR = BASE_DIR / "data"
 DATA_MAX_BODY_BYTES = 2 * 1024 * 1024
 MEDIA_INDEX_MAX_DEPTH = 6

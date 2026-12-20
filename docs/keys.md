@@ -49,7 +49,7 @@
 | `story:video-*` | `story.js` | 视频链路参数：`backend`/`api`/`resolution`/`params`/`unit-duration`/`comfy-workflow`/`comfy-params`/`comfy-offgroups`/`comfy-authoritative`/`comfy-takeover` |
 | `story:image-wf-elapsed` / `story:video-wf-elapsed` | `story.js` | 工作流耗时缓存 |
 | `story:manual-assets` | `story.js` | 手加资产（带前缀，按项目扩展） |
-| `motion:wf` · `offgroups` · `wfparams` · `wf-pins` · `auth` · `skeleton` · `project` · `proj` · `grid` | `motion.js` | 工作流参数（弹层对齐工坊）；`wf-pins`＝常用参数置顶（按工作流共享），`auth`＝「以传入素材为准」开关；`project`＝当前存储 token，`proj`＝根内项目层名（`""`＝未归类），`grid`＝项目网格尺寸档 |
+| `motion:wf` · `offgroups` · `wfparams` · `wf-pins` · `auth` · `skeleton` · `project` · `proj` · `grid` | `motion.js` | 工作流参数（弹层对齐工坊）；`wf`＝选择器 token（`tpl:<id>@<模式序>` 或裸路径，模板表 `data/wf-templates.json`）；其余三项按解析后真实路径分桶；`auth`＝「以传入素材为准」；`project`＝存储 token，`proj`＝项目层名，`grid`＝网格档 |
 
 ## 工作台 / 任务 / 素材库 / 小游戏
 | 键 | 属主源文件 | 用途 |
@@ -61,7 +61,8 @@
 | `manshiguang:task-jobs` | `task-jobs.js` | 任务冷数据 |
 | `manshiguang:task-jobs:beat` / `:stop` / `:retry` / `:comfy` | `task-jobs.js` | 心跳 / 停止 / 重试 / ComfyUI 会话 |
 | `manshiguang:gallery:size` / `gallery:size:<HOST>` | `gallery.js` | 嵌入尺寸（旧全站键保留兼容；HOST 含 workshop） |
-| `manshiguang:workshop:cards` / `:size` / `:topic` / `:wf-pins` / `:comfy-takeover` | `workshop-data.js`（pins/takeover 在 `workshop.js`） | 卡片索引（≤80，淘汰最老 ended）/ 档位 / 上次主题 / 参数常用置顶（按工作流）/ 存后删除原文件开关 |
+| `manshiguang:workshop:cards` / `:size` / `:topic` / `:wf-pins` / `:comfy-takeover` | `workshop-data.js`（pins/takeover 在 `workshop.js`） | 卡片索引（≤80，淘汰最老 ended；卡含 `wfSel` 模板 token 与解析后 `workflowPath`）/ 档位 / 上次主题 / 参数常用置顶（按工作流）/ 存后删除原文件开关 |
+| 文件 `data/wf-templates.json` | `story-img.js`（读）· `templates/assets/templates.js`（写，POST `/__data/`） | 工作流虚拟模板表：`[{id,name,kind,modes:[{label,path,fields:[{nodeId,key,label}]}]}]` |
 | `manshiguang:voice:cards` / `:size` / `:group` / `:default-text` | `voice-card-data.js` | 音色卡索引（≤80）/ 档位 / 上次分组 / 试听文本默认值 |
 | IDB 库 `manshiguang-voice-refs` / store `blobs` | `voices.js` | 音色参考音频 blob（LS 只存 `{name,rid}`，boot 按 rid 回填；孤儿清扫） |
 | `manshiguang:game-backview-leaderboard` / `-best` / `-self` | `game.js` | 战绩榜 / 最佳 / 本人 |

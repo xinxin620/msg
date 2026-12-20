@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261219-1";
+  const VERSION = "20261220-4";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -93,6 +93,16 @@
       icon: "icon-task",
       type: "frame",
       url: "../tasks/index.html?v=" + VERSION + "&host=studio",
+      state: "在线",
+    },
+    {
+      id: "templates",
+      label: "工作流模板",
+      tagline: "同类工作流整合成卡，配参数白名单",
+      kicker: "WF TEMPLATES",
+      icon: "icon-tpl",
+      type: "frame",
+      url: "../templates/index.html?v=" + VERSION + "&host=studio",
       state: "在线",
     },
     {

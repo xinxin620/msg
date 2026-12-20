@@ -89,6 +89,10 @@
     clips: {},              // 段 ID -> {file, url}
     driveClips: {},         // 段 ID -> 驱动视频预览 objectURL（与成片分开缓存）
     wf: "",
+    wfSel: "",              // 选择器 token：`tpl:<id>@<n>`＝虚拟模板，裸 path＝原始工作流（LS.wf 存它）
+    wfTpl: null,            // 模板命中态 { tpl, modeIdx, mode, path }（原始工作流＝null）
+    wfTpls: [],             // data/wf-templates.json 缓存
+    wfMissing: [],          // 白名单声明了但字段列表没有的项（工作流改了/组被关）
     wfList: [],
     offGroups: [],
     groups: [],
@@ -773,12 +777,7 @@
     tabWork.textContent = baseName(name);
     syncTabs();
 
-    if (state.wfList.length) {
-      try {
-        const saved = localStorage.getItem(LS.wf) || "";
-        if (saved && state.wfList.some((w) => w.path === saved)) state.wf = saved;
-      } catch (_) {}
-    }
+    try { applyWfSel(localStorage.getItem(LS.wf) || ""); } catch (_) {}
     if (state.wf) {
       try {
         state.offGroups = await resolveOffGroups(state.wf);
@@ -1703,20 +1702,32 @@
 
     const fields = el("div", "fields");
     const wfF = el("div", "field");
-    wfF.appendChild(el("label", null, "视频工作流（画布 ComfyUI 设置里勾选过的）"));
+    wfF.appendChild(el("label", null, "视频工作流（模板置顶；原始＝画布 ComfyUI 设置里勾选过的）"));
     const wfSel = document.createElement("select");
-    const ph = el("option", null, state.wfList.length ? "（选工作流）" : "（画布里没勾选任何出视频的工作流）");
+    const ph = el("option", null, state.wfList.length || state.wfTpls.length ? "（选工作流）" : "（画布里没勾选任何出视频的工作流）");
     ph.value = "";
     wfSel.appendChild(ph);
+    const tpls = state.wfTpls.filter((t) => t.kind !== "image" && t.modes.length); // video 类模板（kind 缺省按 video）
+    if (tpls.length) {
+      const og = document.createElement("optgroup");
+      og.label = "模板";
+      for (const t of tpls) for (let i = 0; i < t.modes.length; i++) {
+        const o = el("option", null, `${t.name} · ${t.modes[i].label || `模式${i + 1}`}`);
+        o.value = IMG.wfTplToken(t.id, i);
+        og.appendChild(o);
+      }
+      wfSel.appendChild(og);
+    }
     for (const w of state.wfList) {
       const o = el("option", null, w.name);
       o.value = w.path;
-      if (w.path === state.wf) o.selected = true;
       wfSel.appendChild(o);
     }
+    wfSel.value = state.wfSel;
+    if (wfSel.value !== state.wfSel) { applyWfSel(""); wfSel.value = ""; } // 选项已失效（模板删/取消勾选）
     wfSel.addEventListener("change", async () => {
-      state.wf = wfSel.value;
-      try { localStorage.setItem(LS.wf, state.wf); } catch (_) {}
+      applyWfSel(wfSel.value);
+      try { localStorage.setItem(LS.wf, state.wfSel); } catch (_) {}
       try {
         state.offGroups = state.wf ? await resolveOffGroups(state.wf) : [];
       } catch (e) { toast(errText(e), true); state.offGroups = []; }
@@ -1829,11 +1840,27 @@
     }
     return store[path];
   }
+  /* ---- 工作流虚拟模板选择（data/wf-templates.json，templates 页维护）----
+     token＝`tpl:<id>@<n>` 或裸 path；state.wf 恒为解析后的真实 path，
+     offGroups/wfparams/pins 按真实 path 分桶不变 → 天然「按模式记忆参数」。 */
+  function applyWfSel(token) {
+    const hit = token && IMG ? IMG.wfTplResolve(state.wfTpls, token) : null;
+    if (token && token.startsWith("tpl:") && !hit) token = "";       // 模板/模式已被删 → 回落未选
+    if (!hit && token && !state.wfList.some((w) => w.path === token)) token = ""; // 原始路径已失效（取消勾选）
+    state.wfSel = token;
+    state.wfTpl = hit;
+    state.wf = hit ? hit.path : token;
+    state.wfMissing = [];
+  }
+
   async function loadWfFields() {
     if (!state.wf || !IMG) { state.wfFields = []; state.groups = []; state.wfErr = ""; return; }
     try {
       const [fsList, gm] = await Promise.all([IMG.comfyWorkflowFields(state.wf, state.offGroups), IMG.comfyWorkflowGroups(state.wf)]);
-      state.wfFields = fsList; // 不截断：常用置顶解决「参数太多翻不动」，截断会让被截项无法覆写
+      // 白名单收窄：模板模式配了 fields 才过滤（空＝沿用全字段）；被关的组会连带隐藏其参数，missing 提示别当配置错
+      const filt = state.wfTpl ? IMG.wfTplFilterFields(fsList, state.wfTpl.mode.fields) : { list: fsList, missing: [] };
+      state.wfFields = filt.list; // 不截断：常用置顶解决「参数太多翻不动」，截断会让被截项无法覆写
+      state.wfMissing = filt.missing;
       state.groups = gm.groups;
       state.wfSeed = Array.isArray(gm.seed) ? gm.seed : [];
       state.wfErr = "";
@@ -1877,6 +1904,35 @@
     host.replaceChildren();
     if (!state.wf) { host.appendChild(el("span", "hint", "先选工作流。")); return; }
     if (state.wfErr) { host.appendChild(el("span", "err", "参数读取失败：" + state.wfErr)); return; }
+    if (state.wfTpl) {
+      const hit = state.wfTpl;
+      const trow = el("div", "row");
+      trow.appendChild(el("span", "hint", `模板「${hit.tpl.name}」`));
+      const mSel = document.createElement("select");
+      mSel.className = "wp-input";
+      hit.tpl.modes.forEach((m, i) => {
+        const o = el("option", null, m.label || `模式${i + 1}`);
+        o.value = String(i);
+        mSel.appendChild(o);
+      });
+      mSel.value = String(hit.modeIdx);
+      mSel.addEventListener("change", async () => {
+        applyWfSel(IMG.wfTplToken(hit.tpl.id, Number(mSel.value)));
+        try { localStorage.setItem(LS.wf, state.wfSel); } catch (_) {}
+        try { state.offGroups = await resolveOffGroups(state.wf); } // 切模式必重播种（各文件自带旁路态不同）
+        catch (e) { toast(errText(e), true); state.offGroups = []; }
+        await loadWfFields();
+        paintWfSheet();
+      });
+      trow.appendChild(mSel);
+      trow.appendChild(btn("btn-ghost btn-mini", "编辑本模板", () => {
+        window.open(`../templates/index.html?tpl=${encodeURIComponent(hit.tpl.id)}&wf=${encodeURIComponent(state.wf)}`, "_blank");
+      }, "打开工作流模板配置页（白名单/模式）"));
+      host.appendChild(trow);
+      if (state.wfMissing.length) {
+        host.appendChild(el("p", "hint", `白名单里 ${state.wfMissing.length} 项当前不可见：${state.wfMissing.join("、")}（多为所在分组已关闭或工作流已改）`));
+      }
+    }
     if (state.groups.length) {
       const row = el("div", "wf-groups");
       row.appendChild(el("span", "hint", "分组开关（关掉的组不参与生成）"));
@@ -2650,6 +2706,7 @@
     try { state.skeletonId = localStorage.getItem(LS.skeleton) || ""; } catch (_) {}
 
     // 工作流列表（画布 ComfyUI 配置同域可读；没配则空列表，出片时报「未就绪」中文错误）
+    if (IMG) { try { state.wfTpls = await IMG.wfTemplates(); } catch (_) {} }
     if (IMG && VID) {
       try {
         const cfg = IMG.comfyConfig();
