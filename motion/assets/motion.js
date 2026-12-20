@@ -849,6 +849,11 @@
   });
 
   function markDirty() { state.dirty = true; }
+  // 驱动/本段参考图这类「文件已落盘」的改动：段.md 紧跟写盘，刷新后段记录不丢（其余改动仍走保存按钮）
+  async function flushSegs() {
+    try { await FS.writeText(state.token, workRel(state.cur.name, DATA.SEG_FILE), DATA.serializeSegFile(currentSegs(), RENDER)); }
+    catch (e) { toast(`段.md 即时写入失败：${errText(e)}`, true); }
+  }
   function currentSegs() { return (state.cur && state.cur.segs) || []; }
 
   /* ---- 截取区间：段地图活在 [a,b] 截出来的时间线上，切片时把秒数加回 a ---- */
@@ -1071,6 +1076,7 @@
     state.pick = new Set(segs.map((s) => s.id));
     markDirty();
     render();
+    flushSegs();
     if (over.length) toast(`${over.length} 条时长不在 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒：${over.join("、")}——确认工作流吃得下`, true);
     else toast(`已导入 ${added} 条驱动视频，共 ${segs.length} 段`);
   }
@@ -1575,6 +1581,7 @@
     if (dur > MAP.SEG_MAX + 1e-9 || dur < MAP.SEG_MIN - 1e-9) toast(`新驱动 ${MAP.fmtSec(dur)}s，越出 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒（红），确认工作流吃得下`, true);
     markDirty();
     render();
+    await flushSegs();
   }
   // 摘掉＝删 drive/ 里那条 + 段从表里移除（没驱动的段留着只是个坑）；keepRow＝只清字段保留行
   async function removeDrive(seg, dropRow) {
@@ -1587,6 +1594,7 @@
     }
     markDirty();
     render();
+    await flushSegs();
   }
   function sumDeci() {
     return currentSegs().reduce((acc, s) => acc + MAP.toDeci(MAP.roundSec(s.to - s.from)), 0);
@@ -2200,7 +2208,7 @@
         if (on) seg.refs = seg.refs.filter((n) => n !== r.name);
         else seg.refs = [...seg.refs, r.name];
         if (!seg.refs.length) delete seg.refs;
-        markDirty(); render();
+        markDirty(); render(); flushSegs();
       });
       rrow.appendChild(chip);
     }
@@ -2211,12 +2219,12 @@
       }
       await reloadRefs();
       seg.refs = [...new Set([...(seg.refs || []), ...files.map((f) => safeName(f.name))])];
-      markDirty(); render();
+      markDirty(); render(); await flushSegs();
     }, true));
     if (seg.refs && seg.refs.length) {
       rrow.appendChild(btn("btn-ghost btn-mini", "清除本段设定", (e) => {
         e.stopPropagation();
-        delete seg.refs; markDirty(); render();
+        delete seg.refs; markDirty(); render(); flushSegs();
       }, "恢复随全局参考图"));
     }
     rw.appendChild(rrow);
@@ -2250,6 +2258,7 @@
           state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
           markDirty();
           render();
+          await flushSegs();
         }));
       }
       right.appendChild(dw);
