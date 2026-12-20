@@ -2404,7 +2404,7 @@
         dr.appendChild(filePick("换一条", "video/*", (f) => replaceDrive(seg, f).catch((e) => toast(errText(e), true))));
         dr.appendChild(btn("btn-ghost btn-mini", "摘掉", () => {
           if (!window.confirm(`摘掉 ${seg.id} 的驱动视频？该段变「缺驱动」，可再单独挂一条。`)) return;
-          removeDrive(seg, false).catch((e) => toast(errText(e), true));
+          removeDrive(seg).catch((e) => toast(errText(e), true));
         }));
         dw.appendChild(dr);
       } else {
@@ -2428,7 +2428,8 @@
 
     const vinfo = (cur.videos && cur.videos[seg.id]) || { file: "", versions: [] };
     if (vinfo.file) {
-      const vw = el("div");
+      const vw = el("div", "clip-box");
+      vw.appendChild(el("span", "hint", "本段成片"));
       const vb = videoBox("", false);
       vw.appendChild(vb.box);
       attachClip(seg, vinfo.file, vb.vd);
