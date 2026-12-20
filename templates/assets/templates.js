@@ -15,10 +15,11 @@
     list: [],            // 模板数组（编辑副本）
     sel: { t: -1, m: 0 },
     wfList: [],          // ComfyUI 全量工作流 {path,name}
-    fields: {},          // path -> { all, vis, off, seed }：all＝全字段，vis＝按当前关组可见（弹层默认露的那些），off＝关着的组名，seed＝文件自带
+    fields: {},          // path -> { list, off, seed, groups }：list＝当前开组可见字段（＝弹层露的那些），off＝关着的组名，seed＝文件自带
     busy: false,
     dirty: false,
     err: "",
+    auth: true,          // 「以传入素材为准」（motion:auth 同键同义，全局单值）
   };
 
   let toastTimer = null;
@@ -183,37 +184,41 @@
     }
     return box;
   }
-  /* 取字段：与数字人 loadWfFields 同口径（motion.js:1856）——先定该流「当前关着哪些组」再拉字段。
-     再带它拉字段。关掉的组不进 prompt，其参数在弹层里本就不露；本页把这类项收进「关闭分组」折叠区，
-     勾了也能在弹层里靠开组取到，避免「这里能勾、弹层看不见」。 */
-  // 分组开关优先用各页记忆的本地产物（同源 localStorage，键名见 docs/keys.md），没记录才回落文件自带态。
-  // 否则文件里默认静音、用户早已手动启用的组（尺寸/模型…）会被折进折叠区，看着像「参数丢了」。
-  // 工坊的关组存在卡片数据里（workshop.js:455），非 localStorage，这里取不到。
-  const OFF_LS_KEYS = [
-    "manshiguang:motion:offgroups",
-    "manshiguang:story:video-comfy-offgroups",
-    "manshiguang:story:confirm-comfy-offgroups",
-  ];
-  function localOff(path) {
-    for (const k of OFF_LS_KEYS) {
-      try {
-        const o = JSON.parse(localStorage.getItem(k) || "{}");
-        if (Array.isArray(o[path])) return o[path]; // 有记录就用（含空数组＝全开）
-      } catch (_) { /* 坏 JSON 当没记录 */ }
-    }
-    return null;
+  /* 取字段：与数字人 loadWfFields 同口径（motion.js:1856）——按「当前关着哪些组」拉可见字段。
+     关掉的组不进 prompt，其参数弹层不露，本页同样不露（点胶囊开组即回来）。
+     分组开关直接读写数字人那份 localStorage（motion resolveOffGroups/persistOff 同键同结构，见 docs/keys.md）：
+     没记录先按文件自带态播种回写，之后两边点开关都落同一份——双向同步。
+     工坊关组存卡片数据（workshop.js:455）不在此键；story 各键仅导演台自用，跨页以 motion 为准。 */
+  const MOTION_LS = { off: "manshiguang:motion:offgroups", auth: "manshiguang:motion:auth" };
+  function readOffStore() {
+    try { return JSON.parse(localStorage.getItem(MOTION_LS.off) || "{}"); } catch (_) { return {}; }
+  }
+  function writeOff(path, off) {
+    try {
+      const store = readOffStore();
+      store[path] = off;
+      localStorage.setItem(MOTION_LS.off, JSON.stringify(store));
+    } catch (_) { /* 存不上本次会话内仍生效 */ }
   }
   async function loadFields(path) {
     const g = await IMG.comfyWorkflowGroups(path);
     const seed = Array.isArray(g.seed) ? g.seed : [];
-    const off = localOff(path) || seed;
-    const vis = await IMG.comfyWorkflowFields(path, off);
-    let all = vis;
-    if (off.length) all = await IMG.comfyWorkflowFields(path, []); // 只有存在旁路组才多拉一次全量
-    return { all, vis, off, seed, groups: g.groups || [] };
+    const store = readOffStore();
+    let off = Array.isArray(store[path]) ? store[path] : null;
+    if (!off) { off = seed; writeOff(path, off); } // 播种回写＝motion resolveOffGroups 同口径
+    const list = await IMG.comfyWorkflowFields(path, off);
+    return { list, off, seed, groups: g.groups || [] };
+  }
+  async function applyOff(path, off) { // 点分组胶囊：写回同一份记录，重取字段再整页重绘
+    writeOff(path, off);
+    try {
+      state.fields[path] = { ...(state.fields[path] || {}), off, list: await IMG.comfyWorkflowFields(path, off) };
+    } catch (err) { toast(`重取字段失败：${errText(err)}`, true); }
+    render();
   }
   const isIn = (list, f) => list.some((x) => x.nodeId === f.nodeId && x.key === f.key);
-  let bypassWasOpen = false; // 「旁路组里的字段」折叠态（重绘后保持）
+  let pinsWasOpen = true; // 常用区折叠态（重绘后保持，motion 弹层同口径）
+  let allWasOpen = false; // 全部参数默认折叠
   function renderWhitelist(t, mode) {
     const wrap = el("div", "tpl-wl");
     wrap.appendChild(el("h3", "side-title", `参数白名单 · ${mode.label || "本模式"}`));
@@ -229,86 +234,106 @@
           e.target.disabled = false;
           toast(`读字段失败：${errText(err)}`, true);
         }
-      }, "与数字人「全部参数」同口径：分组开关沿用数字人/导演台记忆的本地产物，没记录才按工作流文件自带态"));
+      }, "与数字人「全部参数」同口径：分组开关与「以传入素材为准」直接读写数字人记忆的本地产物，两边同步"));
       if (mode.fields.length) wrap.appendChild(el("p", "tpl-warn", `已存 ${mode.fields.length} 项白名单（未拉取字段核对）。`));
       return wrap;
     }
-    const visSet = new Set(cached.vis.map((f) => `${f.nodeId}:${f.key}`));
-    const byId = new Map(cached.all.map((f) => [`${f.nodeId}:${f.key}`, f]));
-    const picked = mode.fields.map((s, idx) => ({ s, idx, f: byId.get(`${s.nodeId}:${s.key}`) })).filter((x) => x.f);
-    const rest = cached.vis.filter((f) => !isIn(mode.fields, f));
-    const bypassed = cached.all.filter((f) => !visSet.has(`${f.nodeId}:${f.key}`) && !isIn(mode.fields, f));
+    if (cached.groups.length) {
+      const grow = el("div", "wf-groups");
+      grow.appendChild(el("span", "tpl-hint", "分组开关（关掉的组不参与生成，其参数不露；与数字人弹层双向同步）"));
+      const pills = el("div", "chip-row");
+      for (const g of cached.groups) {
+        const on = !cached.off.includes(g);
+        pills.appendChild(btn("chip" + (on ? " is-on" : ""), (on ? "启用 " : "关闭 ") + g, () => {
+          applyOff(mode.path, on ? [...cached.off, g] : cached.off.filter((x) => x !== g));
+        }, on ? "点击关闭该分组（组内节点本次生成不执行）" : "点击重新启用该分组"));
+      }
+      pills.appendChild(btn("chip", "重置", () => applyOff(mode.path, cached.seed.slice()), "恢复该工作流文件自带的分组启用/旁路状态"));
+      grow.appendChild(pills);
+      wrap.appendChild(grow);
+    }
+    const auth = el("label", "auth-line");
+    auth.title = "开：清掉工作流自带的多余图片/音频/视频节点与烧死的文本模板，只认本次实际传入的素材。关：完全按工作流原样生成。";
+    const chk = document.createElement("input");
+    chk.type = "checkbox"; chk.checked = state.auth;
+    chk.addEventListener("change", () => {
+      state.auth = chk.checked;
+      try { localStorage.setItem(MOTION_LS.auth, state.auth ? "1" : "0"); } catch (_) {}
+    });
+    auth.append(chk, el("b", null, "以传入素材为准"), el("span", null, "清理工作流自带媒体/文本模板"));
+    wrap.appendChild(auth);
 
     wrap.appendChild(el("p", "tpl-hint",
-      `弹层可见 ${cached.vis.length} 项（共 ${cached.all.length} 项），已选 ${mode.fields.length} 项：`
-      + "数字人/工坊参数弹层只露已选（顺序即面板顺序；不勾＝沿用全字段）。"));
-    if (mode.fields.some((s) => !byId.has(`${s.nodeId}:${s.key}`))) {
-      wrap.appendChild(el("p", "tpl-warn", "有旧白名单项在当前字段列表里已不存在（工作流改过），保存时会保留，注意核对。"));
+      `共 ${cached.list.length} 项` + (cached.off.length ? `，已关 ${cached.off.length} 组` : "")
+      + `，已选 ${mode.fields.length} 项：数字人/工坊参数弹层只露已选（顺序即面板顺序；不勾＝沿用全字段）。`));
+    const gone = mode.fields.filter((s) => !isIn(cached.list, s));
+    if (gone.length) {
+      wrap.appendChild(el("p", "tpl-warn", `白名单里 ${gone.length} 项当前不可见：${gone.map((s) => s.label || s.key).join("、")}（多为所在分组已关闭，开组即回来；保存时保留）。`));
     }
-    if (mode.fields.some((s) => !visSet.has(`${s.nodeId}:${s.key}`) && byId.has(`${s.nodeId}:${s.key}`))) {
-      wrap.appendChild(el("p", "tpl-warn", "有已选项落在当前关闭的分组里：弹层要先把那个分组打开才会露出来。"));
-    }
-    const grid = el("div", "wp-row");
     const meta = (f) => {
       const m = el("div", "wl-meta");
       m.append(el("code", "wl-id", `${f.classType} #${f.nodeId} · ${f.key}`), el("span", "wl-kind", f.kind));
       return m;
     };
-    const offCell = (host, f) => { // 未选项格（可见区与旁路区共用）
-      const c = el("div", "wp-cell");
+    const cell = (f) => { // 已选＝is-on（可改名/调序/移出）；未选＝☆ 显示加入。两区共用
+      const i = mode.fields.findIndex((x) => x.nodeId === f.nodeId && x.key === f.key);
+      const c = el("div", "wp-cell" + (i >= 0 ? " is-on" : ""));
       const cap = el("div", "wp-cap");
-      cap.appendChild(el("span", "wp-label", f.label));
       const act = el("span", "wp-cap-act");
-      act.appendChild(btn("wp-pin", "☆ 显示", () => {
-        mode.fields.push({ nodeId: f.nodeId, key: f.key, label: f.label });
-        markDirty(); render();
-      }, "加入白名单（数字人/工坊参数弹层显示此项）"));
-      cap.appendChild(act);
-      c.append(cap, fieldControl(f), meta(f));
-      host.appendChild(c);
-    };
-    picked.forEach(({ s, idx, f }) => {
-      const hidden = !visSet.has(`${f.nodeId}:${f.key}`);
-      const c = el("div", "wp-cell is-on" + (hidden ? " is-off" : ""));
-      const cap = el("div", "wp-cap");
-      const lab = el("input", "ti-wl-label"); lab.value = s.label || f.label; lab.placeholder = f.label;
-      lab.title = "点此改展示名（数字人/工坊弹层里显示的名字）";
-      lab.addEventListener("input", () => { s.label = lab.value; markDirty(); });
-      const act = el("span", "wp-cap-act");
-      const up = btn("wp-move", "◀", () => {
-        const j = mode.fields.indexOf(s);
-        if (j > 0) { [mode.fields[j - 1], mode.fields[j]] = [mode.fields[j], mode.fields[j - 1]]; markDirty(); render(); }
-      }, "上移（弹层里更靠前）");
-      up.disabled = idx <= 0;
-      const down = btn("wp-move", "▶", () => {
-        const j = mode.fields.indexOf(s);
-        if (j >= 0 && j < mode.fields.length - 1) { [mode.fields[j + 1], mode.fields[j]] = [mode.fields[j], mode.fields[j + 1]]; markDirty(); render(); }
-      }, "下移");
-      down.disabled = idx >= mode.fields.length - 1;
-      act.append(up, down,
-        btn("wp-pin is-on", "★", () => {
-          mode.fields = mode.fields.filter((x) => !(x.nodeId === s.nodeId && x.key === s.key));
+      if (i >= 0) {
+        const s = mode.fields[i];
+        const lab = el("input", "ti-wl-label"); lab.value = s.label || f.label; lab.placeholder = f.label;
+        lab.title = "点此改展示名（数字人/工坊弹层里显示的名字）";
+        lab.addEventListener("input", () => { s.label = lab.value; markDirty(); });
+        const swap = (d) => {
+          const j = i + d;
+          if (j < 0 || j >= mode.fields.length) return;
+          [mode.fields[i], mode.fields[j]] = [mode.fields[j], mode.fields[i]];
+          markDirty(); render();
+        };
+        const up = btn("wp-move", "◀", () => swap(-1), "上移（弹层里更靠前）");
+        up.disabled = i <= 0;
+        const down = btn("wp-move", "▶", () => swap(1), "下移");
+        down.disabled = i >= mode.fields.length - 1;
+        act.append(up, down, btn("wp-pin is-on", "★", () => {
+          mode.fields.splice(i, 1);
           markDirty(); render();
         }, "已选：点击移出白名单（弹层不再显示）"));
-      cap.append(lab, act);
+        cap.append(lab, act);
+      } else {
+        cap.appendChild(el("span", "wp-label", f.label));
+        act.appendChild(btn("wp-pin", "☆ 显示", () => {
+          mode.fields.push({ nodeId: f.nodeId, key: f.key, label: f.label });
+          markDirty(); render();
+        }, "加入白名单（数字人/工坊参数弹层显示此项）"));
+        cap.appendChild(act);
+      }
       c.append(cap, fieldControl(f), meta(f));
-      if (hidden) c.appendChild(el("span", "wl-offtag", "所在分组当前是关闭的：弹层里先开组才露出"));
-      grid.appendChild(c);
-    });
-    for (const f of rest) offCell(grid, f);
-    wrap.appendChild(grid);
-    if (bypassed.length) {
-      const det = el("details", "wp-bypass");
-      det.appendChild(el("summary", null,
-        `关闭分组里的字段（${bypassed.length}）· 关掉的组不参与生成，弹层默认不露`
-        + (cached.off.length ? `｜已关分组：${cached.off.join("、")}（${localOff(mode.path) ? "沿用本地记忆" : "工作流文件自带"}）` : "")));
-      const bg = el("div", "wp-row");
-      for (const f of bypassed) offCell(bg, f);
-      det.appendChild(bg);
-      det.open = bypassWasOpen; // 勾选会整块重绘，折叠态自己记（motion 的 wp-all 同口径）
-      det.addEventListener("toggle", () => { bypassWasOpen = det.open; });
-      wrap.appendChild(det);
+      return c;
+    };
+    const picked = mode.fields
+      .map((s) => cached.list.find((f) => f.nodeId === s.nodeId && f.key === s.key))
+      .filter(Boolean);
+    if (picked.length) {
+      const dg = el("details", "wp-pins");
+      dg.appendChild(el("summary", null, `常用参数（${picked.length}）`));
+      const r = el("div", "wp-row");
+      picked.forEach((f) => r.appendChild(cell(f)));
+      dg.appendChild(r);
+      dg.open = pinsWasOpen;
+      dg.addEventListener("toggle", () => { pinsWasOpen = dg.open; });
+      wrap.appendChild(dg);
+    } else {
+      wrap.appendChild(el("p", "tpl-hint", "还没选参数：在「全部参数」点 ☆ 显示，置顶到常用参数。"));
     }
+    const det = el("details", "wp-all");
+    det.appendChild(el("summary", null, `全部参数（${cached.list.length}）`));
+    const grid = el("div", "wp-row");
+    cached.list.forEach((f) => grid.appendChild(cell(f)));
+    det.appendChild(grid);
+    det.open = allWasOpen; // 勾选会整块重绘，折叠态自己记
+    det.addEventListener("toggle", () => { allWasOpen = det.open; });
+    wrap.appendChild(det);
     return wrap;
   }
 
@@ -349,6 +374,7 @@
   /* ================= 启动 ================= */
   async function boot() {
     if (!IMG) { body.replaceChildren(el("p", "tpl-warn", "story-img.js 没加载，刷新试试。")); return; }
+    try { const a = localStorage.getItem(MOTION_LS.auth); if (a != null) state.auth = a !== "0"; } catch (_) {}
     await loadAll();
     const q = new URLSearchParams(location.search);
     const tplId = q.get("tpl");
