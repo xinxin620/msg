@@ -788,6 +788,9 @@
   const WF_MEDIA_LOADERS = {
     LoadImage: { kind: "image", field: "image" },
     LoadImageGoohai: { kind: "image", field: "image" },
+    // WhatDreamsCost MultiImageLoader（SCAIL2 动作迁移的参考图入口）：一个节点吃多张，
+    // image_paths 是换行分隔的文件名列表（节点内部按 \n split 再逐个解析相对 input 目录）。
+    MultiImageLoader: { kind: "image", field: "image_paths", lines: true },
     LoadAudio: { kind: "audio", field: "audio" },
     VHS_LoadVideo: { kind: "video", field: "video" },
     LoadVideo: { kind: "video", field: "file" },
@@ -839,6 +842,8 @@
     if (!types) return; // object_info 不可用：宁可保留脏加载节点，也不盲删（可能删掉必填首帧）
     const ids = Object.entries(promptObj || {})
       .filter(([, node]) => node && WF_MEDIA_LOADERS[node.class_type] && WF_MEDIA_LOADERS[node.class_type].kind === kind)
+      // 行列表节点（MultiImageLoader 吃多张）排前，keepCount 截断时优先保留它
+      .sort((a, b) => (WF_MEDIA_LOADERS[b[1].class_type].lines ? 1 : 0) - (WF_MEDIA_LOADERS[a[1].class_type].lines ? 1 : 0))
       .map(([id]) => id);
     const feedsRequired = (id) => {
       for (const [cid, node] of Object.entries(promptObj)) {
@@ -908,22 +913,35 @@
   // 提交必报「media_state - 素材文件不存在」。
   function applyRefImages(promptObj, uploaded, opts = {}) {
     const { authoritative = true, types = null } = opts;
-    const loadNodes = Object.entries(promptObj || {}).filter(([, n]) => WF_MEDIA_LOADERS[n?.class_type]?.kind === "image");
+    const imgNodes = Object.entries(promptObj || {}).filter(([, n]) => WF_MEDIA_LOADERS[n?.class_type]?.kind === "image");
+    // 行列表节点（MultiImageLoader）：一个节点吃全部图（image_paths 按 \n 拼多行）。
+    // 单文件节点沿用旧「一图一节点」；行节点先吃满，剩余进单文件节点/素材包。
+    const lineNodes = imgNodes.filter(([, n]) => WF_MEDIA_LOADERS[n.class_type].lines);
+    const loadNodes = imgNodes.filter(([, n]) => !WF_MEDIA_LOADERS[n.class_type].lines);
+    let rest = uploaded;
+    for (const [, node] of lineNodes) {
+      if (!rest.length) break;
+      const field = WF_MEDIA_LOADERS[node.class_type].field;
+      const joined = rest.map(refName).join("\n");
+      if (node.inputs && typeof node.inputs === "object") node.inputs[field] = joined;
+      else node.inputs = { [field]: joined };
+      rest = [];
+    }
     const hasBundle = Object.values(promptObj || {}).some((n) => n?.class_type === WF_DT_BUNDLE_CLASS);
-    const primaryCount = hasBundle ? Math.min(loadNodes.length, uploaded.length) : uploaded.length;
+    const primaryCount = hasBundle ? Math.min(loadNodes.length, rest.length) : rest.length;
     for (let i = 0; i < primaryCount; i++) {
       const target = loadNodes[Math.min(i, loadNodes.length - 1)];
       if (!target) continue;
       const [, node] = target;
       const field = WF_MEDIA_LOADERS[node.class_type].field;
-      if (node.inputs && typeof node.inputs === "object") node.inputs[field] = refName(uploaded[i]);
-      else node.inputs = { [field]: refName(uploaded[i]) };
+      if (node.inputs && typeof node.inputs === "object") node.inputs[field] = refName(rest[i]);
+      else node.inputs = { [field]: refName(rest[i]) };
     }
-    if (authoritative && loadNodes.length && uploaded.length < loadNodes.length) {
-      dropExtraLoaders(promptObj, "image", uploaded.length, types);
+    if (authoritative && loadNodes.length && rest.length < loadNodes.length) {
+      dropExtraLoaders(promptObj, "image", rest.length + lineNodes.length, types);
     }
-    const bundleWritten = hasBundle ? applyDtMediaState(promptObj, uploaded.slice(primaryCount), authoritative) : false;
-    if (loadNodes.length || bundleWritten) return true;
+    const bundleWritten = hasBundle ? applyDtMediaState(promptObj, rest.slice(primaryCount), authoritative) : false;
+    if (imgNodes.length || bundleWritten) return true;
     if (Object.values(promptObj || {}).some((n) => WF_MEDIA_BUNDLE_RE.test(String(n?.class_type || "")))) return true;
     return uploaded.length > 0;
   }
