@@ -1,5 +1,6 @@
 // 工作流模板配置页：编辑 data/wf-templates.json（虚拟模板卡＝多模式各指一个工作流 + 参数白名单）。
-// 数字人/工坊下拉读同一文件（story-img.wfTemplates）；本页现场调 comfyWorkflowFields 拉全字段供勾选，
+// 数字人/工坊下拉读同一文件（story-img.wfTemplates）；本页现场调 comfyWorkflowFields 拉字段供勾选，
+// 取字段口径照抄数字人 loadWfFields（见下 loadFields），两边露的项才一致。
 // 保存走 POST /__data/（server.py 白名单含 wf-templates.json，改过 server.py 需重启才收）。
 (() => {
   "use strict";
@@ -14,7 +15,7 @@
     list: [],            // 模板数组（编辑副本）
     sel: { t: -1, m: 0 },
     wfList: [],          // ComfyUI 全量工作流 {path,name}
-    fields: {},          // path -> 字段列表缓存（[] 表示还没拉）
+    fields: {},          // path -> { all, vis, off }：all＝全字段，vis＝按文件旁路态可见（弹层默认露的那些），off＝旁路组名
     busy: false,
     dirty: false,
     err: "",
@@ -182,6 +183,19 @@
     }
     return box;
   }
+  /* 取字段：与数字人 loadWfFields 同口径（motion.js:1856）——先按工作流文件自带旁路态播种 offGroups，
+     再带它拉字段。关掉的组不进 prompt，其参数在弹层里本就不露；本页把这类项收进「旁路组」折叠区，
+     勾了也能在弹层里靠开组取到，避免「这里能勾、弹层看不见」。 */
+  async function loadFields(path) {
+    const g = await IMG.comfyWorkflowGroups(path);
+    const off = Array.isArray(g.seed) ? g.seed : [];
+    const vis = await IMG.comfyWorkflowFields(path, off);
+    let all = vis;
+    if (off.length) all = await IMG.comfyWorkflowFields(path, []); // 只有存在旁路组才多拉一次全量
+    return { all, vis, off, groups: g.groups || [] };
+  }
+  const isIn = (list, f) => list.some((x) => x.nodeId === f.nodeId && x.key === f.key);
+  let bypassWasOpen = false; // 「旁路组里的字段」折叠态（重绘后保持）
   function renderWhitelist(t, mode) {
     const wrap = el("div", "tpl-wl");
     wrap.appendChild(el("h3", "side-title", `参数白名单 · ${mode.label || "本模式"}`));
@@ -191,24 +205,30 @@
       wrap.appendChild(btn("btn-ghost btn-mini", "读取该工作流的字段", async (e) => {
         e.target.disabled = true;
         try {
-          state.fields[mode.path] = await IMG.comfyWorkflowFields(mode.path, []);
+          state.fields[mode.path] = await loadFields(mode.path);
           render();
         } catch (err) {
           e.target.disabled = false;
           toast(`读字段失败：${errText(err)}`, true);
         }
-      }, "含被旁路组里的字段；数字人弹层里关掉某组时该组参数会暂时隐藏"));
+      }, "与数字人「全部参数」同口径：按工作流文件自带旁路态取字段（关掉的组不参与生成，其参数弹层里不露）"));
       if (mode.fields.length) wrap.appendChild(el("p", "tpl-warn", `已存 ${mode.fields.length} 项白名单（未拉取字段核对）。`));
       return wrap;
     }
-    const byId = new Map(cached.map((f) => [`${f.nodeId}:${f.key}`, f]));
+    const visSet = new Set(cached.vis.map((f) => `${f.nodeId}:${f.key}`));
+    const byId = new Map(cached.all.map((f) => [`${f.nodeId}:${f.key}`, f]));
     const picked = mode.fields.map((s, idx) => ({ s, idx, f: byId.get(`${s.nodeId}:${s.key}`) })).filter((x) => x.f);
-    const rest = cached.filter((f) => !mode.fields.some((s) => s.nodeId === f.nodeId && s.key === f.key));
+    const rest = cached.vis.filter((f) => !isIn(mode.fields, f));
+    const bypassed = cached.all.filter((f) => !visSet.has(`${f.nodeId}:${f.key}`) && !isIn(mode.fields, f));
 
     wrap.appendChild(el("p", "tpl-hint",
-      `共 ${cached.length} 项，已选 ${mode.fields.length} 项：数字人/工坊参数弹层只露已选（顺序即面板顺序；不勾＝沿用全字段）。`));
+      `弹层可见 ${cached.vis.length} 项（共 ${cached.all.length} 项），已选 ${mode.fields.length} 项：`
+      + "数字人/工坊参数弹层只露已选（顺序即面板顺序；不勾＝沿用全字段）。"));
     if (mode.fields.some((s) => !byId.has(`${s.nodeId}:${s.key}`))) {
       wrap.appendChild(el("p", "tpl-warn", "有旧白名单项在当前字段列表里已不存在（工作流改过），保存时会保留，注意核对。"));
+    }
+    if (mode.fields.some((s) => !visSet.has(`${s.nodeId}:${s.key}`) && byId.has(`${s.nodeId}:${s.key}`))) {
+      wrap.appendChild(el("p", "tpl-warn", "有已选项落在旁路组里：弹层要先把那个分组打开才会露出来。"));
     }
     const grid = el("div", "wp-row");
     const meta = (f) => {
@@ -216,8 +236,22 @@
       m.append(el("code", "wl-id", `${f.classType} #${f.nodeId} · ${f.key}`), el("span", "wl-kind", f.kind));
       return m;
     };
+    const offCell = (host, f) => { // 未选项格（可见区与旁路区共用）
+      const c = el("div", "wp-cell");
+      const cap = el("div", "wp-cap");
+      cap.appendChild(el("span", "wp-label", f.label));
+      const act = el("span", "wp-cap-act");
+      act.appendChild(btn("wp-pin", "☆ 显示", () => {
+        mode.fields.push({ nodeId: f.nodeId, key: f.key, label: f.label });
+        markDirty(); render();
+      }, "加入白名单（数字人/工坊参数弹层显示此项）"));
+      cap.appendChild(act);
+      c.append(cap, fieldControl(f), meta(f));
+      host.appendChild(c);
+    };
     picked.forEach(({ s, idx, f }) => {
-      const c = el("div", "wp-cell is-on");
+      const hidden = !visSet.has(`${f.nodeId}:${f.key}`);
+      const c = el("div", "wp-cell is-on" + (hidden ? " is-off" : ""));
       const cap = el("div", "wp-cap");
       const lab = el("input", "ti-wl-label"); lab.value = s.label || f.label; lab.placeholder = f.label;
       lab.title = "点此改展示名（数字人/工坊弹层里显示的名字）";
@@ -240,22 +274,23 @@
         }, "已选：点击移出白名单（弹层不再显示）"));
       cap.append(lab, act);
       c.append(cap, fieldControl(f), meta(f));
+      if (hidden) c.appendChild(el("span", "wl-offtag", "所在分组已旁路：弹层里先开组才露出"));
       grid.appendChild(c);
     });
-    for (const f of rest) {
-      const c = el("div", "wp-cell");
-      const cap = el("div", "wp-cap");
-      cap.appendChild(el("span", "wp-label", f.label));
-      const act = el("span", "wp-cap-act");
-      act.appendChild(btn("wp-pin", "☆ 显示", () => {
-        mode.fields.push({ nodeId: f.nodeId, key: f.key, label: f.label });
-        markDirty(); render();
-      }, "加入白名单（数字人/工坊参数弹层显示此项）"));
-      cap.appendChild(act);
-      c.append(cap, fieldControl(f), meta(f));
-      grid.appendChild(c);
-    }
+    for (const f of rest) offCell(grid, f);
     wrap.appendChild(grid);
+    if (bypassed.length) {
+      const det = el("details", "wp-bypass");
+      det.appendChild(el("summary", null,
+        `旁路组里的字段（${bypassed.length}）· 关掉的组不参与生成，弹层默认不露`
+        + (cached.off.length ? `｜已关分组：${cached.off.join("、")}` : "")));
+      const bg = el("div", "wp-row");
+      for (const f of bypassed) offCell(bg, f);
+      det.appendChild(bg);
+      det.open = bypassWasOpen; // 勾选会整块重绘，折叠态自己记（motion 的 wp-all 同口径）
+      det.addEventListener("toggle", () => { bypassWasOpen = det.open; });
+      wrap.appendChild(det);
+    }
     return wrap;
   }
 
@@ -310,7 +345,7 @@
     render();
     const mode = curMode();
     if (mode && mode.path && !state.fields[mode.path]) { // 从弹层「编辑本模板」跳来：直接备好字段列表
-      try { state.fields[mode.path] = await IMG.comfyWorkflowFields(mode.path, []); render(); } catch (_) { /* 手动点按钮重试 */ }
+      try { state.fields[mode.path] = await loadFields(mode.path); render(); } catch (_) { /* 手动点按钮重试 */ }
     }
   }
   boot().catch((e) => { body.replaceChildren(el("p", "tpl-warn", "初始化失败：" + errText(e))); });
