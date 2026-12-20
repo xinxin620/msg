@@ -15,7 +15,7 @@
     list: [],            // 模板数组（编辑副本）
     sel: { t: -1, m: 0 },
     wfList: [],          // ComfyUI 全量工作流 {path,name}
-    fields: {},          // path -> { all, vis, off }：all＝全字段，vis＝按文件旁路态可见（弹层默认露的那些），off＝旁路组名
+    fields: {},          // path -> { all, vis, off, seed }：all＝全字段，vis＝按当前关组可见（弹层默认露的那些），off＝关着的组名，seed＝文件自带
     busy: false,
     dirty: false,
     err: "",
@@ -183,16 +183,34 @@
     }
     return box;
   }
-  /* 取字段：与数字人 loadWfFields 同口径（motion.js:1856）——先按工作流文件自带旁路态播种 offGroups，
-     再带它拉字段。关掉的组不进 prompt，其参数在弹层里本就不露；本页把这类项收进「旁路组」折叠区，
+  /* 取字段：与数字人 loadWfFields 同口径（motion.js:1856）——先定该流「当前关着哪些组」再拉字段。
+     再带它拉字段。关掉的组不进 prompt，其参数在弹层里本就不露；本页把这类项收进「关闭分组」折叠区，
      勾了也能在弹层里靠开组取到，避免「这里能勾、弹层看不见」。 */
+  // 分组开关优先用各页记忆的本地产物（同源 localStorage，键名见 docs/keys.md），没记录才回落文件自带态。
+  // 否则文件里默认静音、用户早已手动启用的组（尺寸/模型…）会被折进折叠区，看着像「参数丢了」。
+  // 工坊的关组存在卡片数据里（workshop.js:455），非 localStorage，这里取不到。
+  const OFF_LS_KEYS = [
+    "manshiguang:motion:offgroups",
+    "manshiguang:story:video-comfy-offgroups",
+    "manshiguang:story:confirm-comfy-offgroups",
+  ];
+  function localOff(path) {
+    for (const k of OFF_LS_KEYS) {
+      try {
+        const o = JSON.parse(localStorage.getItem(k) || "{}");
+        if (Array.isArray(o[path])) return o[path]; // 有记录就用（含空数组＝全开）
+      } catch (_) { /* 坏 JSON 当没记录 */ }
+    }
+    return null;
+  }
   async function loadFields(path) {
     const g = await IMG.comfyWorkflowGroups(path);
-    const off = Array.isArray(g.seed) ? g.seed : [];
+    const seed = Array.isArray(g.seed) ? g.seed : [];
+    const off = localOff(path) || seed;
     const vis = await IMG.comfyWorkflowFields(path, off);
     let all = vis;
     if (off.length) all = await IMG.comfyWorkflowFields(path, []); // 只有存在旁路组才多拉一次全量
-    return { all, vis, off, groups: g.groups || [] };
+    return { all, vis, off, seed, groups: g.groups || [] };
   }
   const isIn = (list, f) => list.some((x) => x.nodeId === f.nodeId && x.key === f.key);
   let bypassWasOpen = false; // 「旁路组里的字段」折叠态（重绘后保持）
@@ -211,7 +229,7 @@
           e.target.disabled = false;
           toast(`读字段失败：${errText(err)}`, true);
         }
-      }, "与数字人「全部参数」同口径：按工作流文件自带旁路态取字段（关掉的组不参与生成，其参数弹层里不露）"));
+      }, "与数字人「全部参数」同口径：分组开关沿用数字人/导演台记忆的本地产物，没记录才按工作流文件自带态"));
       if (mode.fields.length) wrap.appendChild(el("p", "tpl-warn", `已存 ${mode.fields.length} 项白名单（未拉取字段核对）。`));
       return wrap;
     }
@@ -228,7 +246,7 @@
       wrap.appendChild(el("p", "tpl-warn", "有旧白名单项在当前字段列表里已不存在（工作流改过），保存时会保留，注意核对。"));
     }
     if (mode.fields.some((s) => !visSet.has(`${s.nodeId}:${s.key}`) && byId.has(`${s.nodeId}:${s.key}`))) {
-      wrap.appendChild(el("p", "tpl-warn", "有已选项落在旁路组里：弹层要先把那个分组打开才会露出来。"));
+      wrap.appendChild(el("p", "tpl-warn", "有已选项落在当前关闭的分组里：弹层要先把那个分组打开才会露出来。"));
     }
     const grid = el("div", "wp-row");
     const meta = (f) => {
@@ -274,7 +292,7 @@
         }, "已选：点击移出白名单（弹层不再显示）"));
       cap.append(lab, act);
       c.append(cap, fieldControl(f), meta(f));
-      if (hidden) c.appendChild(el("span", "wl-offtag", "所在分组已旁路：弹层里先开组才露出"));
+      if (hidden) c.appendChild(el("span", "wl-offtag", "所在分组当前是关闭的：弹层里先开组才露出"));
       grid.appendChild(c);
     });
     for (const f of rest) offCell(grid, f);
@@ -282,8 +300,8 @@
     if (bypassed.length) {
       const det = el("details", "wp-bypass");
       det.appendChild(el("summary", null,
-        `旁路组里的字段（${bypassed.length}）· 关掉的组不参与生成，弹层默认不露`
-        + (cached.off.length ? `｜已关分组：${cached.off.join("、")}` : "")));
+        `关闭分组里的字段（${bypassed.length}）· 关掉的组不参与生成，弹层默认不露`
+        + (cached.off.length ? `｜已关分组：${cached.off.join("、")}（${localOff(mode.path) ? "沿用本地记忆" : "工作流文件自带"}）` : "")));
       const bg = el("div", "wp-row");
       for (const f of bypassed) offCell(bg, f);
       det.appendChild(bg);
