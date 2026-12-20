@@ -80,10 +80,15 @@
       nodeCount: Number.isFinite(value.nodeCount) ? value.nodeCount : 0,
       fetchedAt: Number.isFinite(value.fetchedAt) ? value.fetchedAt : 0,
       baseUrl: typeof value.baseUrl === "string" ? value.baseUrl : "",
+      // 勾选条目上的「禁用」旁路（缺省＝启用）。禁用＝保留记录（免重新校验），
+      // 但不进画布节点/数字人/工坊/模板的下拉，也不参与逐个读取。
+      enabled: value.enabled !== false,
     };
   }
 
-  function selectedWorkflowsOf(profile) {
+  // 勾选清单原样（含「已禁用」条目）：仅存储重建（migrate）用它——禁用只藏可见性、不删记录，
+  // 否则下次 readComfyState 就把旁路抹了，用户想再启用还得重新勾选+校验。
+  function checkedEntriesOf(profile) {
     const list = Array.isArray(profile?.selectedWorkflows) ? profile.selectedWorkflows : [];
     const out = list.map(normalizeSelectedWorkflow).filter(Boolean);
     if (!out.length) {
@@ -91,6 +96,11 @@
       if (legacy) out.push(legacy);
     }
     return out;
+  }
+
+  // 勾选且启用的条目＝一切消费方的唯一入口（画布节点下拉、story 出图/出片、__MS_COMFY__ 广播）。
+  function selectedWorkflowsOf(profile) {
+    return checkedEntriesOf(profile).filter((item) => item.enabled);
   }
 
   function checkedPathsOf(profile) {
@@ -129,7 +139,7 @@
         name: typeof item.name === "string" && item.name.trim() ? item.name.trim() : (builtin ? builtin.name : item.id),
         baseUrl: typeof item.baseUrl === "string" ? item.baseUrl : (item.id === "local" ? "http://127.0.0.1:8188" : ""),
         apiKey: typeof item.apiKey === "string" ? item.apiKey : "",
-        selectedWorkflows: selectedWorkflowsOf(item),
+        selectedWorkflows: checkedEntriesOf(item), // 含禁用条目：migrate 若走 selectedWorkflowsOf，禁用记录会在下次读取时被静默丢弃
       });
     }
     // 内置两卡恒在（local 首位）：旧 comfyBackendId 钉定与旧置顶键都靠 id 稳定才不失效
@@ -346,7 +356,7 @@
     COMFY_KEY, PROXY_PREFIX, TIMEOUTS, BUILTIN,
     escapeHtml, normalizeComfyUrl, comfyUrlError, hostOf,
     readComfyState, writeComfyState, publish,
-    selectedWorkflowsOf, checkedPathsOf, headersOf, makeCloudId,
+    selectedWorkflowsOf, checkedEntriesOf, checkedPathsOf, headersOf, makeCloudId,
     profileById, activeProfile, poolMembers, poolSize, toMember,
     inflight, acquire, release, markCooling, isCooling, probeQueue,
     pickTarget, looksUnreachable, isConnectStatus,

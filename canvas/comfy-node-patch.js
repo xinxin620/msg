@@ -289,6 +289,7 @@
     // 勾选本就挂在单个 profile 上，由 profile 隔离即可。
     const list = Array.isArray(profile.selectedWorkflows) ? profile.selectedWorkflows : [];
     const paths = list
+      .filter(item => !item || typeof item !== "object" || item.enabled !== false) // 设置里「已禁用」的不进下拉
       .map(item => (typeof item === "string" ? item : item && item.path)).filter(Boolean);
     if (!paths.length && profile.selectedWorkflow && typeof profile.selectedWorkflow.path === "string") {
       paths.push(profile.selectedWorkflow.path);

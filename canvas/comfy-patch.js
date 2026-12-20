@@ -87,6 +87,7 @@
       nodeCount: Number.isFinite(value.nodeCount) ? value.nodeCount : 0,
       fetchedAt: Number.isFinite(value.fetchedAt) ? value.fetchedAt : 0,
       baseUrl: typeof value.baseUrl === "string" ? value.baseUrl : "",
+      enabled: value.enabled !== false,
     };
   }
 
@@ -132,9 +133,19 @@
       nodeCount: Number.isFinite(item.nodeCount) ? item.nodeCount : 0,
       fetchedAt: Date.now(),
       baseUrl: url,
+      enabled: true,
     });
     profile.selectedWorkflows = list;
     return index < 0;
+  }
+
+  // 已勾选条目的「启用/禁用」旁路：只翻 enabled，记录留着（重新启用免再勾选+校验）。
+  // 消费方（画布节点下拉、story 出图出片、__MS_COMFY__）一律过滤禁用项。
+  function toggleWorkflowEnabled(profile, path) {
+    const entry = (profile.selectedWorkflows || []).find(one => one.path === path);
+    if (!entry) return;
+    entry.enabled = entry.enabled === false;
+    saveComfyState();
   }
 
   function saveComfyState() {
@@ -157,7 +168,7 @@
     if (POOL()) { POOL().publish(); return; }
     const active = activeComfyProfile();
     const baseUrl = active ? normalizeComfyUrl(active.baseUrl) : "";
-    const selectedWorkflows = active ? selectedWorkflowsOf(active).map(item => ({ ...item })) : [];
+    const selectedWorkflows = active ? selectedWorkflowsOf(active).filter(item => item.enabled !== false).map(item => ({ ...item })) : [];
     window.__MS_COMFY__ = {
       activeId: active?.id || "",
       baseUrl,
@@ -291,6 +302,11 @@
       .ms-comfy__workflow-meta { color: #8d7868; font-size: 10px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .ms-comfy__workflow-tag { margin-left: auto; padding: 2px 6px; border-radius: 999px; background: #8f7c6814; color: #8d7868; font-size: 9px; line-height: 1.4; flex: 0 0 auto; }
       .ms-comfy__workflow-tag.is-selected { background: #ff6a1a1a; color: #d9530d; }
+      .ms-comfy__workflow-tag.is-off { background: #8f7c681f; color: #8d7868; }
+      .ms-comfy__workflow-toggle { flex: 0 0 auto; padding: 2px 8px; border: 1px solid #8f7c6833; border-radius: 999px; background: #fff; color: #6b5b4d; font-size: 10px; cursor: pointer; }
+      .ms-comfy__workflow-toggle:hover { border-color: #ff6a1a80; color: #d9530d; }
+      .ms-comfy__workflow.is-off { opacity: 0.6; }
+      .ms-comfy__workflow.is-off .ms-comfy__workflow-name { text-decoration: line-through; text-decoration-color: #8f7c6866; }
       .ms-comfy__workflow-empty { grid-column: 1 / -1; padding: 9px 11px; border-radius: 10px; background: #8f7c680d; color: #8d7868; font-size: 11px; line-height: 1.65; }
       .ms-comfy__pool-row { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border: 1px solid #8f7c681f; border-radius: 10px; background: #ffffffa6; cursor: pointer; }
       .ms-comfy__pool-row input[type="checkbox"] { flex: 0 0 auto; width: 14px; height: 14px; accent-color: #ff6a1a; cursor: pointer; }
@@ -348,15 +364,17 @@
     const listHtml = filtered.length ? filtered.map(({ item, index }) => {
       const picked = selectedMap.get(item.path);
       const isSelected = Boolean(picked);
+      const isOff = isSelected && picked?.enabled === false;
       const isBusy = cache?.detailLoading === item.path;
       return `
-        <label class="ms-comfy__workflow${isSelected ? " is-selected" : ""}${isBusy ? " is-busy" : ""}" data-ms-comfy-workflow-index="${index}" title="${escapeHtml(item.path)}"${isBusy ? ' aria-busy="true"' : ""}>
+        <label class="ms-comfy__workflow${isSelected ? " is-selected" : ""}${isOff ? " is-off" : ""}${isBusy ? " is-busy" : ""}" data-ms-comfy-workflow-index="${index}" title="${escapeHtml(item.path)}"${isBusy ? ' aria-busy="true"' : ""}>
           <input type="checkbox" class="ms-comfy__workflow-check" data-ms-comfy-workflow-check="${index}"${isSelected ? " checked" : ""}${isBusy ? " disabled" : ""} />
           <span class="ms-comfy__workflow-body">
             <span class="ms-comfy__workflow-name">${escapeHtml(item.name)}</span>
             <span class="ms-comfy__workflow-meta">${formatBytes(item.size)} · ${formatWorkflowTime(item.modified)}${isSelected && picked?.nodeCount ? ` · ${picked.nodeCount} 个节点` : ""}</span>
           </span>
-          <span class="ms-comfy__workflow-tag${isSelected ? " is-selected" : ""}">${isBusy ? "读取中" : isSelected ? "已选" : "选用"}</span>
+          ${isSelected ? `<button type="button" class="ms-comfy__workflow-toggle" data-ms-comfy-workflow-toggle="${index}" title="${isOff ? "恢复启用：重新进画布节点/数字人/工坊下拉" : "先禁用：保留勾选记录，但不进任何下拉（免重新校验）"}">${isOff ? "启用" : "禁用"}</button>` : ""}
+          <span class="ms-comfy__workflow-tag${isSelected ? " is-selected" : ""}${isOff ? " is-off" : ""}">${isBusy ? "读取中" : isSelected ? (isOff ? "已禁用" : "已选") : "选用"}</span>
         </label>`;
     }).join("") : `<div class="ms-comfy__workflow-empty">${cache?.loading ? "正在读取…" : "暂无可选工作流"}</div>`;
 
@@ -418,19 +436,28 @@
 
   function syncWorkflowChecks(list, profile) {
     if (!list) return;
-    const selectedPaths = new Set(selectedWorkflowsOf(profile).map(item => item.path));
+    const selectedMap = new Map(selectedWorkflowsOf(profile).map(item => [item.path, item]));
     list.querySelectorAll("[data-ms-comfy-workflow-check]").forEach(input => {
       const item = workflowCache(profile)?.items?.[Number(input.dataset.msComfyWorkflowCheck)];
-      const checked = Boolean(item && selectedPaths.has(item.path));
+      const picked = item && selectedMap.get(item.path);
+      const checked = Boolean(picked);
+      const off = checked && picked.enabled === false;
       if (input.checked !== checked) input.checked = checked;
       const row = input.closest(".ms-comfy__workflow");
       row?.classList.toggle("is-selected", checked);
-      row?.querySelector(".ms-comfy__workflow-tag")?.classList.toggle("is-selected", checked);
+      row?.classList.toggle("is-off", off);
       const tag = row?.querySelector(".ms-comfy__workflow-tag");
+      tag?.classList.toggle("is-selected", checked && !off);
+      tag?.classList.toggle("is-off", off);
       // 同上：同值也产生 childList 记录，比较后再写。
       if (tag && !row?.classList.contains("is-busy")) {
-        const nextTag = checked ? "已选" : "选用";
+        const nextTag = checked ? (off ? "已禁用" : "已选") : "选用";
         if (tag.textContent !== nextTag) tag.textContent = nextTag;
+      }
+      const toggle = row?.querySelector(".ms-comfy__workflow-toggle");
+      if (toggle && toggle.closest("label") === row) {
+        const nextBtn = off ? "启用" : "禁用";
+        if (toggle.textContent !== nextBtn) toggle.textContent = nextBtn;
       }
     });
   }
@@ -850,6 +877,21 @@
       } else if (comfyActive) {
         deactivateComfy();
       }
+      return;
+    }
+    const workflowToggle = event.target?.closest?.("[data-ms-comfy-workflow-toggle]");
+    if (workflowToggle && workflowToggle.closest(`#${SECTION_ID}`)) {
+      // 钮在 label 内：不拦会连带翻转勾选框＝取消勾选（删记录），与「禁用」语义相反
+      event.preventDefault();
+      event.stopPropagation();
+      const found = cardFor(workflowToggle);
+      const cache = found && workflowCache(found.profile, true);
+      const item = cache?.items?.[Number(workflowToggle.dataset.msComfyWorkflowToggle)];
+      if (!found || !item) return;
+      toggleWorkflowEnabled(found.profile, item.path);
+      const off = (found.profile.selectedWorkflows || []).find(one => one.path === item.path)?.enabled === false;
+      cache.notice = { kind: "", text: off ? `已禁用「${item.name}」：保留勾选记录，不进任何下拉。` : `已启用「${item.name}」。` };
+      renderWorkflowPanel(found.profile);
       return;
     }
     const workflowItem = event.target?.closest?.("[data-ms-comfy-workflow-index]");
