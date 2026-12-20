@@ -1576,6 +1576,10 @@
     if (old && old !== fileName) { try { await FS.removeFile(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${old}`)); } catch (_) { /* 已手删 */ } }
     seg.drive = fileName;
     seg.dur = dur;
+    // 换视频沿用原文件名落盘，driveClips 按「段 ID+文件名」命中会拿到旧 blob 的 objectURL——先作废缓存
+    const hit = state.driveClips[seg.id];
+    if (hit && hit.url) URL.revokeObjectURL(hit.url);
+    delete state.driveClips[seg.id];
     state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
     if (dur > MAP.SEG_MAX + 1e-9 || dur < MAP.SEG_MIN - 1e-9) toast(`新驱动 ${MAP.fmtSec(dur)}s，越出 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒（红），确认工作流吃得下`, true);
     markDirty();
@@ -1585,6 +1589,9 @@
   // 摘掉＝删 drive/ 里那条 + 段从表里移除（没驱动的段留着只是个坑）；keepRow＝只清字段保留行
   async function removeDrive(seg, dropRow) {
     if (seg.drive) { try { await FS.removeFile(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${seg.drive}`)); } catch (_) { /* 已手删 */ } }
+    const hit = state.driveClips[seg.id];
+    if (hit && hit.url) URL.revokeObjectURL(hit.url);
+    delete state.driveClips[seg.id];
     seg.drive = "";
     if (dropRow) {
       state.cur.segs = currentSegs().filter((s) => s.id !== seg.id);
