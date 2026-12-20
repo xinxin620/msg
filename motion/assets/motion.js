@@ -1535,7 +1535,7 @@
         if (seg.drive) {
           dr.appendChild(btn("btn-ghost btn-mini", "摘掉", async () => {
             if (!window.confirm(`摘掉 ${seg.id} 的驱动视频？该段变「缺驱动」，不能出片。`)) return;
-            await removeDrive(seg, false);
+            await removeDrive(seg);
           }));
         }
         wTd.appendChild(dr);
@@ -1586,18 +1586,13 @@
     render();
     await flushSegs();
   }
-  // 摘掉＝删 drive/ 里那条 + 段从表里移除（没驱动的段留着只是个坑）；keepRow＝只清字段保留行
-  async function removeDrive(seg, dropRow) {
+  // 摘掉＝删 drive/ 里那条 + 本段断链（段保留，变「缺驱动」，可再单独挂）
+  async function removeDrive(seg) {
     if (seg.drive) { try { await FS.removeFile(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${seg.drive}`)); } catch (_) { /* 已手删 */ } }
     const hit = state.driveClips[seg.id];
     if (hit && hit.url) URL.revokeObjectURL(hit.url);
     delete state.driveClips[seg.id];
     seg.drive = "";
-    if (dropRow) {
-      state.cur.segs = currentSegs().filter((s) => s.id !== seg.id);
-      state.pick.delete(seg.id);
-      state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
-    }
     markDirty();
     render();
     await flushSegs();
@@ -2306,7 +2301,10 @@
         const dr = el("div", "row");
         dr.appendChild(el("span", "dname", seg.drive));
         dr.appendChild(filePick("换一条", "video/*", (f) => replaceDrive(seg, f).catch((e) => toast(errText(e), true))));
-        dr.appendChild(btn("btn-ghost btn-mini", "摘掉", () => removeDrive(seg, true).catch((e) => toast(errText(e), true))));
+        dr.appendChild(btn("btn-ghost btn-mini", "摘掉", () => {
+          if (!window.confirm(`摘掉 ${seg.id} 的驱动视频？该段变「缺驱动」，可再单独挂一条。`)) return;
+          removeDrive(seg, false).catch((e) => toast(errText(e), true));
+        }));
         dw.appendChild(dr);
       } else {
         dw.appendChild(el("p", "warn", "没挂驱动视频。到「驱动视频」区导入，或点下面的按钮给本段单独挂。"));
