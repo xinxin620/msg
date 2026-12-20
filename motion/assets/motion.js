@@ -2725,7 +2725,13 @@
       const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, state.cur.name);
       state.cur.videos = scan.videos;
       state.cur.adopted = scan.adopted;
-      toast(`${seg.id} 出片完成：${nxt.name}`);
+      const shown = (state.cur.videos[seg.id] || {}).file;
+      if (shown && shown !== nxt.name) {
+        // 钉版机制：预览认 采用.md 的钉名，新片只进版本下拉——不提醒会被当成「没生效」
+        toast(`${seg.id} 出片完成：${nxt.name}。预览仍显已钉的 ${shown}，到下方下拉切新版或点「钉定当前版」。`, true);
+      } else {
+        toast(`${seg.id} 出片完成：${nxt.name}`);
+      }
     } finally {
       clearInterval(tick);
     }
