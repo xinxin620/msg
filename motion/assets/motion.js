@@ -1468,6 +1468,13 @@
     } catch (_) { state.refs = []; }
   }
 
+  // 本段实际喂的参考图：段设了「参考图」＝只用这些（可换图不改全局），没设＝随全局 refs/ 全喂
+  function segRefItems(seg) {
+    const names = seg && seg.refs;
+    if (!names || !names.length) return state.refs;
+    return state.refs.filter((r) => names.includes(r.name));
+  }
+
   /* ---- 切段表：改「起」＝挪上一段的刀口，全表始终无缝无洞 ---- */
   function renderCutBlock() {
     const tr_ = isTransfer();
@@ -1608,7 +1615,7 @@
     const rebuilt = MAP.segmentsFromPairs(pairs, effSubs(), TT);
     rebuilt.forEach((s, k) => {
       const old = segs[k];
-      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; }
+      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; s.refs = old.refs; }
     });
     state.cur.segs = rebuilt;
     markDirty();
@@ -1639,7 +1646,7 @@
       const segs = currentSegs();
       state.cur.segs = MAP.segmentsFromPairs(r.pairs, effSubs(), r.T).map((s, k) => {
         const old = segs[k];
-        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; }
+        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; s.refs = old.refs; }
         return s;
       });
       markDirty();
@@ -1757,7 +1764,7 @@
     }
 
     const refBox = el("div", "ref-strip");
-    refBox.appendChild(el("span", "hint", `角色参考图（${state.refs.length}，出片时喂图片槽）：`));
+    refBox.appendChild(el("span", "hint", `角色参考图（${state.refs.length}，出片时喂图片槽；段卡里可给单段另设）：`));
     refBox.appendChild(filePick("导入参考图", "image/*", async (files) => {
       for (const f of files) {
         await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.REFS_DIR}/${safeName(f.name)}`), f, f.type || "image/png");
@@ -2106,7 +2113,7 @@
         segments: currentSegs(),
         subs: effSubs(),
         skeletonText: state.skeletonId && GEN ? (GEN.templateById(state.skeletonId) || {}).content || "" : "",
-        refImages: state.refs,
+        refImages: segRefItems(seg),
         map: MAP,
       });
       if (await copyText(pack)) toast(tr_ ? "素材包已复制（含本段驱动视频名与时长）" : "素材包已复制（含相对时间线与本段词）");
@@ -2175,6 +2182,45 @@
       }
     }
     right.appendChild(g);
+
+    // 本段参考图：从 refs/ 池里挑（点胶囊切换）。不挑＝随全局全喂；挑了＝本段只用这些，换图不动全局。
+    const rw = el("div", "seg-refs");
+    const setN = seg.refs ? seg.refs.length : 0;
+    const hitN = segRefItems(seg).length;
+    rw.appendChild(el("span", "hint" + (setN && hitN < setN ? " warn" : ""), state.busy.has(seg.id) ? "" : setN ? `本段只用 ${hitN} 张${hitN < setN ? "（有设定项已被删）" : ""}` : `未设＝随全局 ${state.refs.length} 张`));
+    const rrow = el("div", "ref-strip");
+    for (const r of state.refs) {
+      const on = !!(seg.refs && seg.refs.includes(r.name));
+      const chip = el("button", "badge ref-pick" + (on ? " is-on" : ""), r.name);
+      chip.type = "button";
+      chip.title = on ? "本段用这张（再点取消）" : "点一下＝本段改用这张";
+      chip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        seg.refs = seg.refs || [];
+        if (on) seg.refs = seg.refs.filter((n) => n !== r.name);
+        else seg.refs = [...seg.refs, r.name];
+        if (!seg.refs.length) delete seg.refs;
+        markDirty(); render();
+      });
+      rrow.appendChild(chip);
+    }
+    if (!state.refs.length) rrow.appendChild(el("span", "hint", "refs/ 还没有图，先到「出片设置」导入，或："));
+    rrow.appendChild(filePick("导入并选中", "image/*", async (files) => {
+      for (const f of files) {
+        await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.REFS_DIR}/${safeName(f.name)}`), f, f.type || "image/png");
+      }
+      await reloadRefs();
+      seg.refs = [...new Set([...(seg.refs || []), ...files.map((f) => safeName(f.name))])];
+      markDirty(); render();
+    }, true));
+    if (seg.refs && seg.refs.length) {
+      rrow.appendChild(btn("btn-ghost btn-mini", "清除本段设定", (e) => {
+        e.stopPropagation();
+        delete seg.refs; markDirty(); render();
+      }, "恢复随全局参考图"));
+    }
+    rw.appendChild(rrow);
+    right.appendChild(rw);
 
     // 动作迁移：本段驱动视频（预览＋换/摘），挂不上就不给出片按钮
     if (tr_) {
@@ -2360,7 +2406,7 @@
       segments: currentSegs(),
       subs: effSubs(),
       skeletonText: tpl ? tpl.content : "",
-      refImages: state.refs,
+      refImages: segRefItems(seg),
       map: MAP,
       driveFile: seg.drive ? `${DATA.DRIVE_DIR}/${seg.drive}` : "",
     });
@@ -2455,7 +2501,7 @@
       }
 
       const images = [];
-      for (const r of state.refs) {
+      for (const r of segRefItems(seg)) {
         try { images.push(await FS.readBlob(state.token, r.path)); } catch (_) { toast(`参考图 ${r.name} 读不到，本段不带它`, true); }
       }
 

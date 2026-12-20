@@ -95,6 +95,8 @@
     // 动作迁移：本段驱动视频（drive/ 下的文件名）。不落段.md 就刷新即丢，绝不靠内存态。
     // 文件名原样写：浏览器下载名常带空格，压成下划线会让重载后名字对不上盘上文件（旧版 bug）。
     if (seg.drive) inject.push(`- 驱动：${String(seg.drive).trim()}`);
+    // 本段参考图（refs/ 下文件名，'|' 分隔——safeName 已滤掉 '|'，Windows 也不允许）。设了＝该段只用这些。
+    if (seg.refs && seg.refs.length) inject.push(`- 参考图：${seg.refs.join(" | ")}`);
     if (!inject.length) return base;
     const at = lines.findIndex((l) => /^###\s/.test(l));
     const cut = at < 0 ? lines.length : at;
@@ -125,6 +127,7 @@
         dur: durM ? Number(durM[1]) : null,
         words: String(u.meta["本段词"] || "").trim(),
         drive: String(u.meta["驱动"] || "").trim(),
+        refs: String(u.meta["参考图"] || "").split("|").map((s) => s.trim()).filter(Boolean),
         prompt: u.prompt || "",
         contrast: u.contrast || "",
         truncated: !!u.truncated,
