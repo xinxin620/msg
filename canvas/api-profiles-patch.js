@@ -2442,6 +2442,10 @@
         if (toggle.title !== nextTitle) toggle.title = nextTitle;
       }
     });
+    const modelInput = section.querySelector('[data-ms-field="imageModel"]');
+    if (modelInput && modelInput !== document.activeElement && modelInput.value !== (profile.imageModel || "")) {
+      modelInput.value = profile.imageModel || "";
+    }
     const count = section.querySelector(".ms-api-models__count");
     if (count) {
       const nextCount = modelsCountText(profile, visible);
@@ -2938,6 +2942,7 @@
       // 全选＝全部登记但未启用（避免一键把整表塞进节点下拉），再点「启用所勾选」才生效
       profile.selectedModels = visibleModelsFor(profile, listableModels(profile));
       profile.disabledModels = [...profile.selectedModels];
+      syncImageModelField(profile);
       saveProfileState();
       syncModelSelectionUi(profile.id);
       settleModelScroll(actionButton);
