@@ -88,7 +88,9 @@
     open: new Set(),        // 展开的段卡
     clips: {},              // 段 ID -> {file, url}
     driveClips: {},         // 段 ID -> 驱动视频预览 objectURL（与成片分开缓存）
-    refThumbs: {},          // 参考图名 -> 缩略图 objectURL（""＝读盘中）
+    refThumbs: {},          // 参考图名 -> 缩略图 objectURL（仅成功才占位；失败不缓存，防破图永久化）
+    refTried: {},           // 参考图名 -> 已试读次数（上限 3，防坏文件死循环重试）
+    refBad: {},             // 参考图名 -> 读不出原因（空文件/损坏）；显示占位而非破图 alt
     refPick: new Set(),     // 展开「从图池挑图」的段 ID（图池＝refs/ 共用存放处，默认收起）
     wf: "",
     wfSel: "",              // 选择器 token：`tpl:<id>@<n>`＝虚拟模板，裸 path＝原始工作流（LS.wf 存它）
@@ -818,6 +820,8 @@
     consumeRetries();
 
     state.refThumbs = {};
+    state.refTried = {};
+    state.refBad = {};
     try {
       const l = await FS.listDir(state.token, workRel(name, DATA.REFS_DIR));
       state.refs = l.files
@@ -1559,16 +1563,46 @@
     markDirty(); render();
     toast(`已删「${r.name}」`);
   }
+  // 缩略图：读盘失败（并发大图偶发）以前把 "" 永久缓存住 → 之后 src="" 渲染成破图＋alt 裸奔。
+  // 现在失败不占缓存（下次渲染重试，最多 3 次），且只给占位格，绝不让 alt 文字摊出来。
   function refThumbUrl(r) {
-    if (!(r.name in state.refThumbs)) {
-      state.refThumbs[r.name] = "";
-      FS.readBlob(state.token, r.path).then((b) => {
-        const u = URL.createObjectURL(b);
-        state.refThumbs[r.name] = u;
-        for (const im of body.querySelectorAll(`img[data-ref="${CSS.escape(r.name)}"]`)) im.src = u;
-      }).catch(() => { /* 读不到留占位 */ });
+    if (state.refThumbs[r.name]) return state.refThumbs[r.name];
+    if ((state.refTried[r.name] | 0) >= 3) return "";
+    state.refTried[r.name] = (state.refTried[r.name] | 0) + 1;
+    FS.readBlob(state.token, r.path).then((b) => {
+      if (!b || !b.size) { failRef(r.name, "文件是空的"); return; }
+      const u = URL.createObjectURL(b);
+      state.refThumbs[r.name] = u;
+      delete state.refBad[r.name];
+      for (const im of body.querySelectorAll(`img[data-ref="${CSS.escape(r.name)}"]`)) im.src = u;
+    }).catch(() => failRef(r.name, "读不出文件"));
+    return "";
+  }
+  function failRef(name, why) {
+    state.refBad[name] = why;
+    for (const im of body.querySelectorAll(`img[data-ref="${CSS.escape(name)}"]`)) {
+      const c = im.closest(".ref-pick");
+      const ph = el("span", "ref-noimg", "无预览");
+      ph.title = `${name}：${why}，出片会跳过这张（重试请重开作品）`;
+      im.replaceWith(ph);
+      if (c) c.title = ph.title;
     }
-    return state.refThumbs[r.name];
+  }
+
+  // 缩略图节点：已知读不出（空文件/损坏）就给占位格，别让破图把 alt 文字摊出来
+  function refThumbNode(r) {
+    if (state.refBad[r.name]) {
+      const ph = el("span", "ref-noimg", "无预览");
+      ph.title = `${r.name}：${state.refBad[r.name]}，出片会跳过这张（重试请重开作品）`;
+      return ph;
+    }
+    const th = el("img", "ref-th");
+    th.alt = "";
+    th.dataset.ref = r.name;
+    const u = refThumbUrl(r);
+    if (u) th.src = u;
+    th.addEventListener("error", () => failRef(r.name, "预览解码失败"));
+    return th;
   }
 
   // 本段实际喂的参考图：只认段自己的 seg.refs（全局参考图条已删）；refs/ 里已删的名过滤掉
@@ -2374,13 +2408,7 @@
       used.forEach((name, i) => {
         const r = state.refs.find((x) => x.name === name);
         const chip = el("span", "badge ref-pick is-on" + (r ? "" : " is-miss"));
-        if (r) {
-          const th = el("img", "ref-th");
-          th.alt = name;
-          th.dataset.ref = name;
-          th.src = refThumbUrl(r) || "";
-          chip.appendChild(th);
-        }
+        if (r) chip.appendChild(refThumbNode(r));
         chip.appendChild(el("i", "ref-no", String(i + 1)));
         chip.appendChild(el("span", "ref-nm", r ? name : `${name}（文件已不在）`));
         chip.title = r ? "点一下＝本段不用这张" : "这张在 refs/ 里已找不到，点一下摘掉引用";
@@ -2390,6 +2418,7 @@
         x.title = r ? "从本段移除这张（不删磁盘文件）" : "摘掉这条失效引用（不删磁盘文件）";
         x.addEventListener("click", (e) => { e.stopPropagation(); dropRef(name); });
         chip.appendChild(x);
+        if (state.refBad[name]) { chip.classList.add("is-bad"); chip.title = `${name}：${state.refBad[name]}，出片会跳过这张`; }
         onRow.appendChild(chip);
       });
       onRow.appendChild(btn("btn-ghost btn-mini", "本段不喂图", (e) => {
@@ -2404,11 +2433,7 @@
     if (!off.length) offRow.appendChild(el("span", "hint", "refs/ 里已导入的都挂上了"));
     off.forEach((r) => {
       const chip = el("span", "badge ref-pick");
-      const th = el("img", "ref-th");
-      th.alt = r.name;
-      th.dataset.ref = r.name;
-      th.src = refThumbUrl(r) || "";
-      chip.appendChild(th);
+      chip.appendChild(refThumbNode(r));
       chip.appendChild(el("span", "ref-nm", r.name));
       chip.title = "点一下＝挂到本段（只是引用这张图，不动文件）";
       chip.addEventListener("click", (e) => {
