@@ -89,6 +89,7 @@
     clips: {},              // 段 ID -> {file, url}
     driveClips: {},         // 段 ID -> 驱动视频预览 objectURL（与成片分开缓存）
     refThumbs: {},          // 参考图名 -> 缩略图 objectURL（""＝读盘中）
+    refPick: new Set(),     // 展开「从图池挑图」的段 ID（图池＝refs/ 共用存放处，默认收起）
     wf: "",
     wfSel: "",              // 选择器 token：`tpl:<id>@<n>`＝虚拟模板，裸 path＝原始工作流（LS.wf 存它）
     wfTpl: null,            // 模板命中态 { tpl, modeIdx, mode, path }（原始工作流＝null）
@@ -2382,8 +2383,10 @@
       rw.appendChild(onRow);
     }
     const offRow = el("div", "ref-strip");
-    offRow.appendChild(el("span", "ref-cap", used.length ? "可加" : "挂图"));
-    state.refs.filter((r) => !used.includes(r.name)).forEach((r) => {
+    offRow.appendChild(el("span", "ref-cap", "图池"));
+    const off = state.refs.filter((r) => !used.includes(r.name));
+    if (!off.length) offRow.appendChild(el("span", "hint", "refs/ 里已导入的都挂上了"));
+    off.forEach((r) => {
       const chip = el("span", "badge ref-pick");
       const th = el("img", "ref-th");
       th.alt = r.name;
@@ -2391,7 +2394,7 @@
       th.src = refThumbUrl(r) || "";
       chip.appendChild(th);
       chip.appendChild(el("span", "ref-nm", r.name));
-      chip.title = "点一下＝本段改用这张";
+      chip.title = "点一下＝挂到本段（只是引用这张图，不动文件）";
       chip.addEventListener("click", (e) => {
         e.stopPropagation();
         seg.refs = [...(seg.refs || []), r.name];
@@ -2399,12 +2402,22 @@
       });
       offRow.appendChild(chip);
     });
-    offRow.appendChild(filePick("导入并挂本段", "image/*", async (files) => {
+    // 图池＝refs/ 全量共用存放处，默认收起；否则每段都摊一池子图，看着像"全局图又回来了"
+    const fold = btn("btn-ghost btn-mini", state.refPick.has(seg.id) ? "收起图池" : "从图池挑图", (e) => {
+      e.stopPropagation();
+      if (state.refPick.has(seg.id)) state.refPick.delete(seg.id); else state.refPick.add(seg.id);
+      markDirty(); render();
+    }, "refs/ 是所有段共用的存放目录，这里只是挑图；不点不显示，挂没挂上只影响本段");
+    const imp = filePick("导入并挂本段", "image/*", async (files) => {
       const names = await importRefFiles(files);
       seg.refs = [...new Set([...(seg.refs || []), ...names])];
       markDirty(); render(); await flushSegs();
-    }, true));
-    rw.appendChild(offRow);
+    }, true);
+    const actRow = el("div", "ref-strip");
+    if (state.refs.length) actRow.appendChild(fold);
+    actRow.appendChild(imp);
+    rw.appendChild(actRow);
+    if (state.refPick.has(seg.id)) rw.appendChild(offRow);
     right.appendChild(rw);
 
     // 动作迁移：本段驱动视频（预览＋换/摘），挂不上就不给出片按钮
