@@ -2336,59 +2336,75 @@
     right.appendChild(g);
 
     // 本段参考图：全局参考图条已删，喂图只认本段勾中的这些（refs/ 是各段图的共用存放目录）。
-    // 点胶囊＝加/去本段；已勾的胶囊带 × 显式移除。本段一张没勾＝出片不喂图。
+    // 两行分开：上＝已挂（每张必带 ×，含 refs/ 里已不存在的悬空名，否则那条引用再也摘不掉）；下＝可选（点一下挂上）。
     const rw = el("div", "seg-refs");
-    const setN = (seg.refs || []).length;
+    const used = (seg.refs || []).slice();
     const hitN = segRefItems(seg).length;
-    rw.appendChild(el("span", "hint" + (setN && hitN < setN ? " warn" : ""), state.busy.has(seg.id) ? "" : setN ? `本段喂 ${hitN} 张${hitN < setN ? "（有引用项已被删）" : ""}` : "本段未喂参考图"));
-    const rrow = el("div", "ref-strip");
-    const used = seg.refs || [];
-    const pool = [...used.map((n) => state.refs.find((r) => r.name === n)).filter(Boolean),
-      ...state.refs.filter((r) => !used.includes(r.name))]; // 已勾的排前面（喂图序号＝本段引用序），其余待选
-    pool.forEach((r) => {
-      const on = used.includes(r.name);
-      const chip = el("span", "badge ref-pick" + (on ? " is-on" : ""));
+    const miss = used.filter((n) => !state.refs.some((r) => r.name === n)); // 引用了但 refs/ 里已无此文件
+    if (!state.busy.has(seg.id)) {
+      rw.appendChild(el("span", "hint" + (miss.length ? " warn" : ""), used.length
+        ? `本段喂 ${hitN} 张${miss.length ? `（${miss.length} 张已不在 refs/，点它的 × 摘掉引用）` : ""}`
+        : "本段未喂参考图"));
+    }
+    const dropRef = (name) => {
+      seg.refs = (seg.refs || []).filter((n) => n !== name);
+      if (!seg.refs.length) delete seg.refs;
+      markDirty(); render(); flushSegs();
+    };
+    if (used.length) {
+      const onRow = el("div", "ref-strip");
+      onRow.appendChild(el("span", "ref-cap", "已挂"));
+      used.forEach((name, i) => {
+        const r = state.refs.find((x) => x.name === name);
+        const chip = el("span", "badge ref-pick is-on" + (r ? "" : " is-miss"));
+        if (r) {
+          const th = el("img", "ref-th");
+          th.alt = name;
+          th.dataset.ref = name;
+          th.src = refThumbUrl(r) || "";
+          chip.appendChild(th);
+        }
+        chip.appendChild(el("i", "ref-no", String(i + 1)));
+        chip.appendChild(el("span", "ref-nm", r ? name : `${name}（文件已不在）`));
+        chip.title = r ? "点一下＝本段不用这张" : "这张在 refs/ 里已找不到，点一下摘掉引用";
+        chip.addEventListener("click", (e) => { e.stopPropagation(); dropRef(name); });
+        const x = el("button", "ref-x", "×");
+        x.type = "button";
+        x.title = r ? "从本段移除这张（不删磁盘文件）" : "摘掉这条失效引用（不删磁盘文件）";
+        x.addEventListener("click", (e) => { e.stopPropagation(); dropRef(name); });
+        chip.appendChild(x);
+        onRow.appendChild(chip);
+      });
+      onRow.appendChild(btn("btn-ghost btn-mini", "本段不喂图", (e) => {
+        e.stopPropagation();
+        delete seg.refs; markDirty(); render(); flushSegs();
+      }, "清掉本段所有参考图（只影响本段，其它段不动）"));
+      rw.appendChild(onRow);
+    }
+    const offRow = el("div", "ref-strip");
+    offRow.appendChild(el("span", "ref-cap", used.length ? "可加" : "挂图"));
+    state.refs.filter((r) => !used.includes(r.name)).forEach((r) => {
+      const chip = el("span", "badge ref-pick");
       const th = el("img", "ref-th");
       th.alt = r.name;
       th.dataset.ref = r.name;
       th.src = refThumbUrl(r) || "";
       chip.appendChild(th);
-      if (on) chip.appendChild(el("i", "ref-no", String(used.indexOf(r.name) + 1)));
       chip.appendChild(el("span", "ref-nm", r.name));
-      chip.title = on ? "点一下＝本段不用这张" : "点一下＝本段改用这张";
+      chip.title = "点一下＝本段改用这张";
       chip.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (on) seg.refs = seg.refs.filter((n) => n !== r.name);
-        else seg.refs = [...(seg.refs || []), r.name];
-        if (!seg.refs.length) delete seg.refs;
+        seg.refs = [...(seg.refs || []), r.name];
         markDirty(); render(); flushSegs();
       });
-      if (on) {
-        const x = el("button", "ref-x", "×");
-        x.type = "button";
-        x.title = "从本段移除这张（不删磁盘文件）";
-        x.addEventListener("click", (e) => {
-          e.stopPropagation();
-          seg.refs = seg.refs.filter((n) => n !== r.name);
-          if (!seg.refs.length) delete seg.refs;
-          markDirty(); render(); flushSegs();
-        });
-        chip.appendChild(x);
-      }
-      rrow.appendChild(chip);
+      offRow.appendChild(chip);
     });
-    rrow.appendChild(filePick("导入并挂本段", "image/*", async (files) => {
+    offRow.appendChild(filePick("导入并挂本段", "image/*", async (files) => {
       const names = await importRefFiles(files);
       seg.refs = [...new Set([...(seg.refs || []), ...names])];
       markDirty(); render(); await flushSegs();
     }, true));
-    if (seg.refs && seg.refs.length) {
-      rrow.appendChild(btn("btn-ghost btn-mini", "本段不喂图", (e) => {
-        e.stopPropagation();
-        delete seg.refs; markDirty(); render(); flushSegs();
-      }, "清掉本段所有参考图（只影响本段，其它段不动）"));
-    }
-    rw.appendChild(rrow);
+    rw.appendChild(offRow);
     right.appendChild(rw);
 
     // 动作迁移：本段驱动视频（预览＋换/摘），挂不上就不给出片按钮
