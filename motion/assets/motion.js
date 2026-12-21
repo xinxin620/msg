@@ -1605,7 +1605,8 @@
     return th;
   }
 
-  // 点开参考图看大图（点遮罩 / Esc / 右上 × 关闭）。复用已缓存的缩略图 objectURL，不重复读盘。
+  // 参考图大图弹层（点遮罩 / Esc / 右上 × 关闭）。复用已缓存的缩略图 objectURL，不重复读盘。
+  // 入口＝chip 上的放大镜按钮（点 chip 本体＝选中/取消挂载，不弹预览）。
   let refOverlay = null;
   function closeRefPreview() {
     if (!refOverlay) return;
@@ -1638,6 +1639,15 @@
     ov.addEventListener("click", (e) => { if (e.target === ov) closeRefPreview(); });
     refOverlay = ov;
     document.body.appendChild(ov);
+  }
+  // chip 上的「看大图」小按钮：× 与点本体都是移除，预览得有独立入口
+  function refViewBtn(r) {
+    const b = el("button", "ref-view");
+    b.type = "button";
+    b.title = "看大图（点 chip 本身＝取消挂载）";
+    b.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>';
+    b.addEventListener("click", (e) => { e.stopPropagation(); openRefPreview(r); });
+    return b;
   }
 
   // 本段实际喂的参考图：只认段自己的 seg.refs（全局参考图条已删）；refs/ 里已删的名过滤掉
@@ -2442,12 +2452,13 @@
       onRow.appendChild(el("span", "ref-cap", "已挂"));
       used.forEach((name, i) => {
         const r = state.refs.find((x) => x.name === name);
-        const chip = el("span", "badge ref-pick is-on" + (r ? "" : " is-miss"));
+        const chip = el("span", "badge ref-pick is-on" + (r ? " has-view" : " is-miss"));
         if (r) chip.appendChild(refThumbNode(r));
         chip.appendChild(el("i", "ref-no", String(i + 1)));
         chip.appendChild(el("span", "ref-nm", r ? name : `${name}（文件已不在）`));
-        chip.title = r ? "点开看大图（要移除点右侧 ×）" : "这张在 refs/ 里已找不到，点一下摘掉引用";
-        chip.addEventListener("click", (e) => { e.stopPropagation(); if (r) openRefPreview(r); else dropRef(name); });
+        chip.title = r ? "再点一下＝本段不用这张（看大图点放大镜，移除也可点右侧 ×）" : "这张在 refs/ 里已找不到，点一下摘掉引用";
+        chip.addEventListener("click", (e) => { e.stopPropagation(); dropRef(name); });
+        if (r) chip.appendChild(refViewBtn(r));
         const x = el("button", "ref-x", "×");
         x.type = "button";
         x.title = r ? "从本段移除这张（不删磁盘文件）" : "摘掉这条失效引用（不删磁盘文件）";

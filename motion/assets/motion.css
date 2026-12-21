@@ -368,6 +368,15 @@ details summary:hover { color: var(--text); }
   transition: background 0.15s, color 0.15s;
 }
 .ref-pick .ref-x:hover { background: var(--danger); color: #fff; }
+/* 看大图小按钮：已挂 chip 点本体＝取消挂载，预览只能走这里（与 × 并排，互不重叠） */
+.ref-pick .ref-view {
+  position: absolute; top: 50%; right: 26px; transform: translateY(-50%);
+  width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center;
+  border: none; border-radius: 50%;
+  background: transparent; color: var(--muted); cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.ref-pick .ref-view:hover { background: var(--secondary); color: #fff; }
 
 /* ===== 动作迁移：驱动视频 ===== */
 .cut-table .tval { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-soft); }
@@ -379,12 +388,13 @@ details summary:hover { color: var(--text); }
 .seg-refs { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--border-strong); padding-top: 10px; }
 .seg-refs .ref-cap { flex: 0 0 auto; font-size: 11.5px; color: var(--muted); letter-spacing: 0.02em; }
 .seg-refs .ref-pick { position: relative; cursor: pointer; font: inherit; display: inline-flex; align-items: center; gap: 6px; max-width: 240px; padding-right: 30px; }
+.seg-refs .ref-pick.has-view { padding-right: 48px; }
 .seg-refs .ref-pick:hover { border-color: var(--secondary); }
 .seg-refs .ref-pick.is-on { border-color: var(--secondary); background: rgba(33, 113, 204, 0.1); color: var(--secondary); }
 .seg-refs .ref-pick.is-on::before { background: var(--secondary); }
 .seg-refs .ref-pick.is-miss { border-style: dashed; border-color: var(--danger); background: rgba(229, 77, 66, 0.08); color: var(--danger); }
 .seg-refs .ref-pick.is-miss::before { background: var(--danger); }
-/* 参考图大图弹层：已挂 chip 点内容＝看大图（× 才是移除）。z 压过工作流弹层(40)/toast(20) */
+/* 参考图大图弹层：入口＝已挂 chip 的放大镜按钮（点 chip 本体＝取消挂载）。z 压过工作流弹层(40)/toast(20) */
 .ref-overlay {
   position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 10px;
