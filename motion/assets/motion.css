@@ -355,20 +355,19 @@ details summary:hover { color: var(--text); }
 }
 .backend-lock b { color: var(--gold); font-weight: 600; }
 
-/* ===== 参考图 ===== */
+/* ===== 参考图（只在各段段卡里挂；refs/ 为各段共用存放目录） ===== */
 .ref-strip { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ref-strip > .hint { flex: 0 0 auto; }
-.ref-chip { position: relative; padding-right: 30px; display: inline-flex; align-items: center; gap: 6px; max-width: 240px; }
 .ref-th { width: 34px; height: 34px; object-fit: cover; border-radius: var(--radius-sm); background: var(--surface-raised); flex: 0 0 auto; }
 .ref-no { font: 600 10.5px/1 var(--font-mono); font-style: normal; color: var(--muted); background: var(--surface-raised); border: 1px solid var(--border); border-radius: 999px; padding: 2px 5px; flex: 0 0 auto; }
 .ref-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ref-chip .ref-x {
+.ref-pick .ref-x {
   position: absolute; top: 50%; right: 5px; transform: translateY(-50%);
   width: 18px; height: 18px; border: none; border-radius: 50%;
   background: var(--surface-raised); color: var(--muted); cursor: pointer; font-size: 12px; line-height: 1;
   transition: background 0.15s, color 0.15s;
 }
-.ref-chip .ref-x:hover { background: var(--danger); color: #fff; }
+.ref-pick .ref-x:hover { background: var(--danger); color: #fff; }
 
 /* ===== 动作迁移：驱动视频 ===== */
 .cut-table .tval { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-soft); }
@@ -378,9 +377,9 @@ details summary:hover { color: var(--text); }
 .drive-box, .clip-box { display: flex; flex-direction: column; align-items: center; gap: 8px; border-top: 1px dashed var(--border-strong); padding-top: 10px; }
 .drive-box > .hint, .clip-box > .hint { align-self: flex-start; }
 .seg-refs { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--border-strong); padding-top: 10px; }
-.seg-refs .ref-pick { cursor: pointer; font: inherit; display: inline-flex; align-items: center; gap: 6px; max-width: 240px; }
+.seg-refs .ref-pick { position: relative; cursor: pointer; font: inherit; display: inline-flex; align-items: center; gap: 6px; max-width: 240px; }
 .seg-refs .ref-pick:hover { border-color: var(--secondary); }
-.seg-refs .ref-pick.is-on { border-color: var(--secondary); background: rgba(33, 113, 204, 0.1); color: var(--secondary); }
+.seg-refs .ref-pick.is-on { border-color: var(--secondary); background: rgba(33, 113, 204, 0.1); color: var(--secondary); padding-right: 30px; }
 .seg-refs .ref-pick.is-on::before { background: var(--secondary); }
 .drive-box video { display: block; margin-inline: auto; max-width: 100%; max-height: 200px; border-radius: var(--radius-sm); background: #000; }
 .clip-box video { display: block; margin-inline: auto; max-width: 100%; max-height: 300px; border-radius: var(--radius-sm); background: #000; }

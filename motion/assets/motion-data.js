@@ -46,7 +46,7 @@
 
   /* ===== 作品元数据 sidecar（- 键：值，仿 story 角色音色.md 的容错） ===== */
   const WORK_KEYS = ["分支", "标题", "总时长", "音频", "字幕", "画幅", "后端", "工作流", "时间线",
-    "歌曲名", "表演要求", "镜头策略", "场景参考", "参考图序", "截取起", "截取止"];
+    "歌曲名", "表演要求", "镜头策略", "场景参考", "截取起", "截取止"];
 
   function parseWorkMeta(text) {
     const meta = {};
@@ -443,7 +443,7 @@
     if (meta["镜头策略"]) parts.push(`镜头策略：${meta["镜头策略"]}`);
     if (meta["歌曲名"]) parts.push(`歌曲名：${meta["歌曲名"]}`);
     if (meta["表演要求"]) parts.push(`内容与表演要求：${meta["表演要求"]}`);
-    if (meta["场景参考"]) parts.push(`场景参考：${meta["场景参考"]}（外观以图为准，已并入下方参考图）`);
+    if (meta["场景参考"]) parts.push(`场景参考：${meta["场景参考"]}（存在 refs/；是否喂图以下方本段参考图列表为准）`);
 
     if (segments && segments.length) {
       parts.push("");
