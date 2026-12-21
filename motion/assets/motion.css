@@ -384,6 +384,18 @@ details summary:hover { color: var(--text); }
 .seg-refs .ref-pick.is-on::before { background: var(--secondary); }
 .seg-refs .ref-pick.is-miss { border-style: dashed; border-color: var(--danger); background: rgba(229, 77, 66, 0.08); color: var(--danger); }
 .seg-refs .ref-pick.is-miss::before { background: var(--danger); }
+/* 参考图大图弹层：已挂 chip 点内容＝看大图（× 才是移除）。z 压过工作流弹层(40)/toast(20) */
+.ref-overlay {
+  position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px;
+  background: rgba(15, 18, 26, 0.78); padding: 24px; cursor: zoom-out;
+}
+.ref-overlay-img { max-width: 92vw; max-height: 84vh; object-fit: contain; border-radius: var(--radius-sm); background: #000; cursor: default; }
+.ref-overlay-cap {
+  max-width: 92vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12.5px; color: #fff; opacity: 0.85;
+}
+.ref-overlay-close { position: absolute; top: 16px; right: 18px; cursor: pointer; }
 /* 缩略图读不出（空文件/损坏）：占位格代替破图 alt 裸奔，名称仍可读 */
 .ref-noimg {
   width: 34px; height: 34px; flex: 0 0 auto; border: 1px dashed var(--danger);

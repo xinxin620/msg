@@ -1605,6 +1605,41 @@
     return th;
   }
 
+  // 点开参考图看大图（点遮罩 / Esc / 右上 × 关闭）。复用已缓存的缩略图 objectURL，不重复读盘。
+  let refOverlay = null;
+  function closeRefPreview() {
+    if (!refOverlay) return;
+    const ov = refOverlay;
+    refOverlay = null;
+    ov._onKey && document.removeEventListener("keydown", ov._onKey);
+    ov.remove(); // objectURL 属 state.refThumbs 缓存，此处不 revoke
+  }
+  async function openRefPreview(r) {
+    closeRefPreview();
+    let url = state.refThumbs[r.name];
+    if (!url) {
+      // 缩略图还没读出来（图池折叠时不渲染）→ 现读一张并归入缓存，后续复用、删除时统一 revoke
+      url = await FS.readBlob(state.token, r.path).then((b) => (b && b.size ? URL.createObjectURL(b) : "")).catch(() => "");
+      if (!url) { toast(`${r.name}：读不出文件，看不了大图`, true); return; }
+      state.refThumbs[r.name] = url;
+      delete state.refBad[r.name];
+    }
+    const ov = el("div", "ref-overlay");
+    ov.appendChild(el("div", "ref-overlay-cap", r.name));
+    const img = el("img", "ref-overlay-img");
+    img.src = url;
+    img.alt = r.name;
+    ov.appendChild(img);
+    const close = btn("btn-ghost ref-overlay-close", "✕ 关闭", () => closeRefPreview());
+    ov.appendChild(close);
+    const onKey = (e) => { if (e.key === "Escape") closeRefPreview(); };
+    ov._onKey = onKey;
+    document.addEventListener("keydown", onKey);
+    ov.addEventListener("click", (e) => { if (e.target === ov) closeRefPreview(); });
+    refOverlay = ov;
+    document.body.appendChild(ov);
+  }
+
   // 本段实际喂的参考图：只认段自己的 seg.refs（全局参考图条已删）；refs/ 里已删的名过滤掉
   function segRefItems(seg) {
     const names = seg && seg.refs;
@@ -2411,8 +2446,8 @@
         if (r) chip.appendChild(refThumbNode(r));
         chip.appendChild(el("i", "ref-no", String(i + 1)));
         chip.appendChild(el("span", "ref-nm", r ? name : `${name}（文件已不在）`));
-        chip.title = r ? "点一下＝本段不用这张" : "这张在 refs/ 里已找不到，点一下摘掉引用";
-        chip.addEventListener("click", (e) => { e.stopPropagation(); dropRef(name); });
+        chip.title = r ? "点开看大图（要移除点右侧 ×）" : "这张在 refs/ 里已找不到，点一下摘掉引用";
+        chip.addEventListener("click", (e) => { e.stopPropagation(); if (r) openRefPreview(r); else dropRef(name); });
         const x = el("button", "ref-x", "×");
         x.type = "button";
         x.title = r ? "从本段移除这张（不删磁盘文件）" : "摘掉这条失效引用（不删磁盘文件）";
