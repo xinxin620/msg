@@ -362,22 +362,19 @@
     if (cache?.loadedAt) {
       try { loadedAt = `最近拉取 ${new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(new Date(cache.loadedAt))}`; } catch { loadedAt = ""; }
     }
-    const listHtml = filtered.length ? filtered.map(({ item, index }) => {
-      const picked = selectedMap.get(item.path);
-      const isSelected = Boolean(picked);
-      const isOff = isSelected && picked?.enabled === false;
-      const isBusy = cache?.detailLoading === item.path;
-      return `
-        <label class="ms-comfy__workflow${isSelected ? " is-selected" : ""}${isOff ? " is-off" : ""}${isBusy ? " is-busy" : ""}" data-ms-comfy-workflow-index="${index}" title="${escapeHtml(item.path)}"${isBusy ? ' aria-busy="true"' : ""}>
-          <input type="checkbox" class="ms-comfy__workflow-check" data-ms-comfy-workflow-check="${index}"${isSelected ? " checked" : ""}${isBusy ? " disabled" : ""} />
+    // 行模板与勾选/启用/校验状态无关（签名相同就不重写），状态全由 syncWorkflowChecks 增量写；
+    // 异步校验期间的重写会摘掉整表节点，用户 mousedown/mouseup 跨重写时 click 落在脱离节点上被吞。
+    const listHtml = filtered.length ? filtered.map(({ item, index }) => `
+        <label class="ms-comfy__workflow" data-ms-comfy-workflow-index="${index}" title="${escapeHtml(item.path)}">
+          <input type="checkbox" class="ms-comfy__workflow-check" data-ms-comfy-workflow-check="${index}" />
           <span class="ms-comfy__workflow-body">
             <span class="ms-comfy__workflow-name">${escapeHtml(item.name)}</span>
-            <span class="ms-comfy__workflow-meta">${formatBytes(item.size)} · ${formatWorkflowTime(item.modified)}${isSelected && picked?.nodeCount ? ` · ${picked.nodeCount} 个节点` : ""}</span>
+            <span class="ms-comfy__workflow-meta">${formatBytes(item.size)} · ${formatWorkflowTime(item.modified)}<span data-ms-comfy-workflow-nodes hidden></span></span>
           </span>
-          ${isSelected ? `<button type="button" class="ms-comfy__workflow-toggle" data-ms-comfy-workflow-toggle="${index}" title="${isOff ? "启用：进画布节点/数字人/工坊下拉" : "停用：保留勾选记录，但不进任何下拉（免重新校验）"}">${isOff ? "启用" : "禁用"}</button>` : ""}
-          <span class="ms-comfy__workflow-tag${isSelected ? " is-selected" : ""}${isOff ? " is-off" : ""}">${isBusy ? "读取中" : isSelected ? (isOff ? "已勾选" : "已启用") : "选用"}</span>
-        </label>`;
-    }).join("") : `<div class="ms-comfy__workflow-empty">${cache?.loading ? "正在读取…" : "暂无可选工作流"}</div>`;
+          <button type="button" class="ms-comfy__workflow-toggle" data-ms-comfy-workflow-toggle="${index}" hidden>禁用</button>
+          <span class="ms-comfy__workflow-tag">选用</span>
+        </label>`).join("") : `<div class="ms-comfy__workflow-empty">${cache?.loading ? "正在读取…" : "暂无可选工作流"}</div>`;
+    const signature = filtered.length ? filtered.map(({ item, index }) => `${index}:${item.path}:${item.size}:${item.modified}`).join("|") : `#${cache?.loading ? "l" : "e"}`;
 
     return {
       count,
@@ -385,6 +382,7 @@
       message,
       messageClass: `ms-comfy__workflow-message${messageKind ? ` is-${messageKind}` : ""}`,
       listHtml,
+      signature,
     };
   }
 
@@ -432,34 +430,54 @@
       if (message.className !== parts.messageClass) message.className = parts.messageClass;
       if (message.hidden === Boolean(parts.message)) message.hidden = !parts.message;
     }
-    syncWorkflowChecks(list, profile);
-    setHtmlIfChanged(list, parts.listHtml);
+    // 行 DOM 只在列表内容（签名）变化时重写；勾选/启用/校验态一律增量写，节点恒不销毁——
+    // 重写会让用户 mousedown→mouseup 之间踩到脱离节点，click 被吞（表现为「勾了一个就点不动第二个」）。
+    if (list) {
+      if (list.__msComfySig !== parts.signature) {
+        setHtmlIfChanged(list, parts.listHtml);
+        list.__msComfySig = parts.signature;
+      }
+      syncWorkflowChecks(list, profile);
+    }
   }
 
   function syncWorkflowChecks(list, profile) {
     if (!list) return;
+    const cache = workflowCache(profile);
     const selectedMap = new Map(selectedWorkflowsOf(profile).map(item => [item.path, item]));
     list.querySelectorAll("[data-ms-comfy-workflow-check]").forEach(input => {
-      const item = workflowCache(profile)?.items?.[Number(input.dataset.msComfyWorkflowCheck)];
+      const item = cache?.items?.[Number(input.dataset.msComfyWorkflowCheck)];
       const picked = item && selectedMap.get(item.path);
       const checked = Boolean(picked);
       const off = checked && picked.enabled === false;
+      const busy = cache?.detailLoading === item?.path;
       if (input.checked !== checked) input.checked = checked;
+      if (input.disabled !== busy) input.disabled = busy;
       const row = input.closest(".ms-comfy__workflow");
       row?.classList.toggle("is-selected", checked);
       row?.classList.toggle("is-off", off);
+      row?.classList.toggle("is-busy", busy);
+      const busyAttr = row?.getAttribute("aria-busy") === "true";
+      if (busyAttr !== busy) (busy ? row.setAttribute("aria-busy", "true") : row.removeAttribute("aria-busy"));
+      // 同值写 textContent 也产生 childList 记录，比较后再写（防 MutationObserver→queueSync 永动）
+      const nodes = row?.querySelector("[data-ms-comfy-workflow-nodes]");
+      const nodeText = checked && picked?.nodeCount ? ` · ${picked.nodeCount} 个节点` : "";
+      if (nodes && nodes.textContent !== nodeText) nodes.textContent = nodeText;
+      if (nodes && nodes.hidden === Boolean(nodeText)) nodes.hidden = !nodeText;
       const tag = row?.querySelector(".ms-comfy__workflow-tag");
       tag?.classList.toggle("is-selected", checked && !off);
       tag?.classList.toggle("is-off", off);
-      // 同上：同值也产生 childList 记录，比较后再写。
-      if (tag && !row?.classList.contains("is-busy")) {
-        const nextTag = checked ? (off ? "已勾选" : "已启用") : "选用";
+      if (tag) {
+        const nextTag = busy ? "读取中" : checked ? (off ? "已勾选" : "已启用") : "选用";
         if (tag.textContent !== nextTag) tag.textContent = nextTag;
       }
       const toggle = row?.querySelector(".ms-comfy__workflow-toggle");
-      if (toggle && toggle.closest("label") === row) {
+      if (toggle) {
+        if (toggle.hidden === checked) toggle.hidden = !checked;
         const nextBtn = off ? "启用" : "禁用";
         if (toggle.textContent !== nextBtn) toggle.textContent = nextBtn;
+        const nextTitle = off ? "启用：进画布节点/数字人/工坊下拉" : "停用：保留勾选记录，但不进任何下拉（免重新校验）";
+        if (toggle.title !== nextTitle) toggle.title = nextTitle;
       }
     });
   }
@@ -914,11 +932,8 @@
     }
     const workflowItem = event.target?.closest?.("[data-ms-comfy-workflow-index]");
     if (workflowItem && workflowItem.closest(`#${SECTION_ID}`)) {
-      // 勾选框由 change 事件处理
-      if (event.target?.matches?.("[data-ms-comfy-workflow-check]")) {
-        event.preventDefault();
-        return;
-      }
+      // 直接点勾选框：放行原生勾选，由 change 事件走 toggleWorkflow（拦了＝框没反应）
+      if (event.target?.matches?.("[data-ms-comfy-workflow-check]")) return;
       event.preventDefault();
       const found = cardFor(workflowItem);
       if (found) toggleWorkflow(found.profile, Number(workflowItem.dataset.msComfyWorkflowIndex));

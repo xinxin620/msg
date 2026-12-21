@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="assets/workshop.css?v=20261219-11" />
     <script>
       (() => {
-        const currentVersion = "20261220-9";
+        const currentVersion = "20261220-10";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -166,10 +166,10 @@
     <!-- 出图链路：复用 story 页同一批纯逻辑层（位序硬约束：comfy-workflow/comfy-pool 早于 story-img；
          yunwu-pricing 早于 story-img 的价目后缀）。usage-meter 不载——story/motion 出图页同口径。 -->
     <script defer src="../canvas/comfy-workflow.js?v=20261207-1"></script>
-    <script defer src="../canvas/comfy-pool.js?v=20261220-9"></script>
+    <script defer src="../canvas/comfy-pool.js?v=20261220-10"></script>
     <script src="../canvas/yunwu-pricing.js?v=20261211-18"></script>
     <script src="../story/assets/story-fs.js?v=20261217-3"></script>
-    <script src="../story/assets/story-img.js?v=20261220-9"></script>
+    <script src="../story/assets/story-img.js?v=20261220-10"></script>
     <script src="../tasks/assets/task-jobs.js?v=20261219-1"></script>
     <script src="assets/workshop-data.js?v=20261220-1"></script>
     <script src="assets/workshop.js?v=20261220-1" defer></script>
