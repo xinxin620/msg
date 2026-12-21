@@ -486,7 +486,7 @@
   }
   // 张数上限按后端分流（同 docs/story-video.md「必须按后端分流」）：gpt 系实测能吃更多，banana 少
   const REF_CAP_GPT = 6;
-  const REF_CAP_BANANA = 3;
+  const REF_CAP_BANANA = 4;
   function refCapFor(family) { return family === "gpt" ? REF_CAP_GPT : REF_CAP_BANANA; }
 
   function upstreamMessage(payload, text) {

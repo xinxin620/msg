@@ -256,19 +256,20 @@
     addBtn.disabled = (card.refs || []).length >= D().MAX_REFS;
     addBtn.addEventListener("click", stop(() => openRefModal(card)));
     refs.appendChild(addBtn);
-    // API 后端有参考图通道了，但请求体按模型族限张（gpt/banana 分流，见 story-img refCapFor）；超出的不喂，说清楚别静默。
-    // 模型空＝走中转默认模型、族未知，不猜上限，交给后端报错。模型下拉切换时原地刷新（mSel 不 patchCard，否则丢焦点）。
+    // API 后端按模型族限喂参考图（gpt/banana 分流，见 story-img refCapFor）。选了模型就常驻提示上限（别等超了才冒出来＝忘了这回事），
+    // 金＝只报上限，红＝已超、后几张不喂。模型空＝走中转默认、族未知，不猜上限。模型下拉切换原地刷新（mSel 不 patchCard，否则丢焦点）。
     let syncRefCap = null;
     if (card.backend === "api") {
       let refCapHint = null;
       syncRefCap = () => {
         if (refCapHint) { refCapHint.remove(); refCapHint = null; }
-        if (!card.model || !(card.refs || []).length) return;
+        if (!card.model) return;
         const cap = IMG().refCapFor(IMG().familyOf(card.model));
-        if (card.refs.length > cap) {
-          refCapHint = el("span", "refs-off", `API 后端最多喂前 ${cap} 张，多出的 ${card.refs.length - cap} 张不生效`);
-          refs.appendChild(refCapHint);
-        }
+        const n = (card.refs || []).length;
+        refCapHint = n > cap
+          ? el("span", "refs-off is-over", `API 后端最多喂前 ${cap} 张，已选 ${n} 张，后 ${n - cap} 张不生效`)
+          : el("span", "refs-off", `API 后端最多喂 ${cap} 张${n ? `（已选 ${n}）` : ""}`);
+        refs.appendChild(refCapHint);
       };
       syncRefCap();
     }
