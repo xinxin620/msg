@@ -4171,8 +4171,9 @@
       confirmApiTransit = transits.some((t) => t.id === confirmApiTransit) ? confirmApiTransit : (active ? active.id : transits[0].id);
       transitCombo.setOptions(transits.map((t) => ({ value: t.id, label: t.label + (t.active ? "（启用中）" : "") })));
       transitCombo.value = confirmApiTransit;
-      // 模型下拉只列「勾选」的模型（selectedModels）；每个选项名后追加「（单价 · 分辨率）」（画布同源），
-      // 只抄到价没抄到分辨率的显单价，两表都没有的显裸名。默认＝画布自动挑的（若已勾选）否则第一个勾选。
+      // 模型下拉只列「已启用」的模型（t.models＝selected−disabled，源头 story-img 同画布两态口径）；
+      // 每个选项名后追加「（单价 · 分辨率）」（画布同源），只抄到价没抄到分辨率的显单价，两表都没有的显裸名。
+      // 默认＝画布自动挑的（若在启用集）否则第一个启用项。
       const modelOpts = (transitId) => {
         const t = transits.find((x) => x.id === transitId);
         const base = t ? t.base : "";
@@ -4186,7 +4187,7 @@
       transitCombo.onChange((id) => {
         confirmApiTransit = id;
         const candidates = modelOpts(id);
-        modelCombo.setOptions(candidates.length ? candidates : [{ value: "", label: "（该中转没勾选模型）" }]);
+        modelCombo.setOptions(candidates.length ? candidates : [{ value: "", label: "（该中转没有启用模型）" }]);
         modelCombo.disabled = !candidates.length;
         const def = clampToChecked(IMG.transitDefaultModel(id));
         modelCombo.value = candidates.some((c) => c.value === confirmApiModel) ? confirmApiModel : def;
@@ -4195,7 +4196,7 @@
       });
       // 首次进 api 后端：把该中转勾选的模型填进下拉、默认自动模型。
       const firstModels = modelOpts(confirmApiTransit);
-      modelCombo.setOptions(firstModels.length ? firstModels : [{ value: "", label: "（该中转没勾选模型）" }]);
+      modelCombo.setOptions(firstModels.length ? firstModels : [{ value: "", label: "（该中转没有启用模型）" }]);
       modelCombo.disabled = !firstModels.length;
       confirmApiModel = clampToChecked(IMG.transitDefaultModel(confirmApiTransit));
       modelCombo.value = confirmApiModel;

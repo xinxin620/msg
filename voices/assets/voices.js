@@ -350,7 +350,10 @@
   function modelChoices(profile) {
     if (profile) {
       const sel = (Array.isArray(profile.selectedModels) ? profile.selectedModels : []).filter(Boolean);
-      if (sel.length) return sel;
+      // 勾选≠启用（同画布两态）：勾了只列启用集（全禁用＝只剩「默认模型」项）；
+      // 从没勾过才走旧全量粗筛兜底。
+      const disabled = new Set(Array.isArray(profile.disabledModels) ? profile.disabledModels : []);
+      if (sel.length) return sel.filter((m) => !disabled.has(m));
       const cat = (Array.isArray(profile.modelCatalog) ? profile.modelCatalog : []).filter((m) => /tts|speech|voice|audio|minimax/i.test(m));
       if (cat.length) return cat.slice(0, 40);
     }

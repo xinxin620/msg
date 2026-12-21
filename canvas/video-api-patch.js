@@ -77,6 +77,7 @@
       builtin: false,
       modelCatalog: [],
       selectedModels: [],
+      disabledModels: [],
       modelsFetchedAt: 0,
       modelsError: "",
       modelsBaseUrl: "",
@@ -94,6 +95,7 @@
       builtin: true,
       modelCatalog: [],
       selectedModels: [],
+      disabledModels: [],
       modelsFetchedAt: 0,
       modelsError: "",
       modelsBaseUrl: "",
@@ -121,6 +123,9 @@
           .filter((item) => typeof item === "string" && item.trim())
           .map((item) => item.trim())
       : [];
+    // 两态：selected＝已勾选，disabled＝勾选中被禁用者（缺省＝全启用，旧数据零迁移）；启用集＝selected−disabled
+    const selectedVideo = uniqueStringList(source.selectedModels).filter((model) => catalog.includes(model));
+    const selectedSet = new Set(selectedVideo);
     return {
       id: typeof source.id === "string" && source.id ? source.id : createId(),
       name:
@@ -135,7 +140,8 @@
       videoModel: typeof source.videoModel === "string" ? source.videoModel.trim() : "",
       builtin,
       modelCatalog: [...new Set(catalog)],
-      selectedModels: uniqueStringList(source.selectedModels).filter((model) => catalog.includes(model)),
+      selectedModels: selectedVideo,
+      disabledModels: uniqueStringList(source.disabledModels).filter((model) => selectedSet.has(model)),
       modelsFetchedAt: Number.isFinite(source.modelsFetchedAt) ? source.modelsFetchedAt : 0,
       modelsError: typeof source.modelsError === "string" ? source.modelsError : "",
       modelsBaseUrl: typeof source.modelsBaseUrl === "string" ? source.modelsBaseUrl : "",
@@ -319,12 +325,20 @@
       .ms-video-api-models__button--primary { border-color: #ff6a1a; background: #fff4ec; color: #d9530d; }
       .ms-video-api-models__button:disabled { cursor: not-allowed; opacity: .52; }
       .ms-video-api-models__list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; max-height: 236px; overflow: auto; overflow-anchor: none; padding: 2px; }
+      .ms-video-api-models__list.is-empty { display: block; }
       .ms-video-api-model { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #8f7c681f; border-radius: 10px; background: #ffffffa6; color: #3a2f27; cursor: pointer; }
       .ms-video-api-model:hover { border-color: #ff6a1a59; background: #fffaf6; }
+      .ms-video-api-model.is-selected { border-color: #ff6a1a80; background: #fff5ee; }
+      .ms-video-api-model.is-off { opacity: .6; }
+      .ms-video-api-model.is-off .ms-video-api-model__name { text-decoration: line-through; text-decoration-color: #8f7c6866; }
       .ms-video-api-model input { width: 14px; height: 14px; margin: 0; accent-color: #ff6a1a; flex: 0 0 auto; }
-      .ms-video-api-model__name { min-width: 0; overflow: hidden; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+      .ms-video-api-model__name { flex: 1 1 auto; min-width: 0; overflow: hidden; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+      .ms-video-api-model__toggle { flex: 0 0 auto; padding: 2px 8px; border: 1px solid #8f7c6833; border-radius: 999px; background: #fff; color: #6b5b4d; font-size: 10px; cursor: pointer; }
+      .ms-video-api-model__toggle:hover { border-color: #ff6a1a80; color: #d9530d; }
       .ms-video-api-model__tag { margin-left: auto; padding: 2px 6px; border-radius: 999px; background: #8f7c6814; color: #8d7868; font-size: 9px; line-height: 1.4; flex: 0 0 auto; }
-      .ms-video-api-model__tag.is-current { background: #e9f7ef; color: #217a50; }
+      .ms-video-api-model__tag.is-selected { background: #ff6a1a1a; color: #d9530d; }
+      .ms-video-api-model__tag.is-off { background: #8f7c681f; color: #8d7868; }
+      .ms-video-api-model.is-current { border-color: #2b9a6666; }
       .ms-video-api-models__empty, .ms-video-api-models__note { color: #8d7868; font-size: 11px; line-height: 1.6; }
       .ms-video-api-models__note.is-error { color: #b42318; }
       .ms-video-api-card__hint { grid-column: 1 / -1; margin: 0; color: #8d7868; font-size: 11px; line-height: 1.6; }
@@ -385,51 +399,128 @@
     return true;
   }
 
-  function selectedVideoModels(profile) {
+  // 两态勾选（对齐 ComfyUI 工作流列表）：selected＝已登记，enabled＝selected−disabled 才真正
+  // 参与接管与节点下拉。selectedVideoModels 保持下游唯一读口之名（改写/校验/发布/pickVideoModel 全走它），
+  // 口径收敛为启用集；checkedVideoModels 仅供设置页行状态与计数。disabled 缺省＝全启用，旧数据零迁移。
+  function checkedVideoModels(profile) {
     const allowed = new Set(profile.modelCatalog.filter(isVideoModel));
     return uniqueStringList(profile.selectedModels).filter((model) => allowed.has(model));
   }
 
+  function selectedVideoModels(profile) {
+    const disabled = new Set(uniqueStringList(profile.disabledModels));
+    return checkedVideoModels(profile).filter((model) => !disabled.has(model));
+  }
+
   function renderModelSection(profile) {
-    const loading = runtime.loading.has(profile.id);
-    const models = profile.modelCatalog.filter(isVideoModel);
-    const selected = new Set(profile.selectedModels);
-    const fetchedAt = profile.modelsFetchedAt
-      ? new Date(profile.modelsFetchedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
-      : "";
-    const rows = models
-      .map(
-        (model) => `
-          <label class="ms-video-api-model" title="${escapeHtml(model)}">
-            <input type="checkbox" data-ms-video-model="${escapeHtml(model)}" ${selected.has(model) ? "checked" : ""} />
-            <span class="ms-video-api-model__name">${escapeHtml(model)}</span>
-            <span class="ms-video-api-model__tag${model === profile.videoModel ? " is-current" : ""}">${model === profile.videoModel ? "当前" : "视频"}</span>
-          </label>`,
-      )
-      .join("");
     return `
       <div class="ms-video-api-models__toolbar">
         <div class="ms-video-api-models__heading">
           <span class="ms-video-api-models__title">模型列表</span>
-          <span class="ms-video-api-models__count">已选择 ${selected.size} 个 / 共 ${models.length} 个</span>
-          ${fetchedAt ? `<span class="ms-video-api-models__time">最近拉取 ${escapeHtml(fetchedAt)}</span>` : ""}
+          <span class="ms-video-api-models__count" data-ms-video-count></span>
+          <span class="ms-video-api-models__time" data-ms-video-time hidden></span>
         </div>
         <div class="ms-video-api-models__actions">
-          <button type="button" class="ms-video-api-models__button ms-video-api-models__button--primary" data-ms-video-action="models-refresh" ${loading ? "disabled" : ""}>${loading ? "拉取中…" : "拉取全部模型"}</button>
-          <button type="button" class="ms-video-api-models__button" data-ms-video-action="models-video" ${models.length && !loading ? "" : "disabled"}>全选视频</button>
-          <button type="button" class="ms-video-api-models__button" data-ms-video-action="models-clear" ${selected.size ? "" : "disabled"}>清空</button>
+          <button type="button" class="ms-video-api-models__button ms-video-api-models__button--primary" data-ms-video-action="models-refresh" disabled>拉取全部模型</button>
+          <button type="button" class="ms-video-api-models__button ms-video-api-models__button--primary" data-ms-video-action="models-enable" title="把所有已勾选但未启用的模型一次性启用，进节点下拉并参与接管" disabled>启用所勾选</button>
+          <button type="button" class="ms-video-api-models__button" data-ms-video-action="models-video" disabled>全选视频</button>
+          <button type="button" class="ms-video-api-models__button" data-ms-video-action="models-clear" disabled>清空</button>
         </div>
       </div>
-      <div class="ms-video-api-models__note">${
-        profile.builtin
-          ? "勾选＝该 Key 实际可用的视频模型。接管时优先沿用节点原本的模型名；不在勾选内时改用「模型名」输入框的值，留空则保持画布原生行为。"
-          : "勾选＝该 Key 实际可用的视频模型。接管时优先沿用节点原本的模型名；不在勾选内时改用「模型名」输入框的值，再兜底第一个勾选项。"
-      }</div>
-      ${profile.modelsError ? `<div class="ms-video-api-models__note is-error">拉取失败：${escapeHtml(profile.modelsError)}</div>` : ""}
-      ${models.length
-        ? `<div class="ms-video-api-models__list">${rows}</div>`
-        : `<div class="ms-video-api-models__empty">${loading ? "正在从平台拉取模型列表…" : "填好 API 密钥后会自动拉取；也可以点「拉取全部模型」。"}</div>`}
+      <div class="ms-video-api-models__note">勾选只是登记；点行上「启用」或顶部「启用所勾选」后才进节点下拉并参与接管。接管时优先沿用节点原本的模型名，不在启用集内时改用「模型名」输入框的值。</div>
+      <div class="ms-video-api-models__note is-error" data-ms-video-error hidden></div>
+      <div class="ms-video-api-models__list" data-ms-video-list></div>
     `;
+  }
+
+  // 「模型名」框失效收口：值还落在启用集就不动；因勾选/启用变化失效（∈已勾选但被禁用，或原本就空）
+  // 则重挑首个启用项、全无启用项清空。集外手输值＝独立兜底，不碰（同旧「清空」语义，保显示＝实发）。
+  function syncVideoModelField(profile) {
+    const enabled = selectedVideoModels(profile);
+    if (enabled.includes(profile.videoModel)) return;
+    const checked = new Set(checkedVideoModels(profile));
+    if (!profile.videoModel || checked.has(profile.videoModel)) {
+      profile.videoModel = enabled[0] || "";
+    }
+  }
+
+  function syncModelSection(profile) {
+    if (!section || !videoActive) return;
+    const card = section.querySelector('[data-video-id="' + CSS.escape(profile.id) + '"]');
+    const list = card?.querySelector("[data-ms-video-list]");
+    if (!list) return;
+    const loading = runtime.loading.has(profile.id);
+    const models = profile.modelCatalog.filter(isVideoModel);
+    const checked = new Set(checkedVideoModels(profile));
+    const disabled = new Set(uniqueStringList(profile.disabledModels));
+    const enabled = models.filter((m) => checked.has(m) && !disabled.has(m));
+    const pending = models.filter((m) => checked.has(m) && disabled.has(m));
+    const countText = `已勾选 ${checked.size} 个 · 已启用 ${enabled.length} 个 / 共 ${models.length} 个`;
+    const count = card.querySelector("[data-ms-video-count]");
+    if (count && count.textContent !== countText) count.textContent = countText;
+    const time = card.querySelector("[data-ms-video-time]");
+    if (time) {
+      const timeText = profile.modelsFetchedAt
+        ? `最近拉取 ${new Date(profile.modelsFetchedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`
+        : "";
+      if (time.textContent !== timeText) time.textContent = timeText;
+      if (time.hidden === Boolean(timeText)) time.hidden = !timeText;
+    }
+    const setButton = (action, disabledNext, textNext) => {
+      const button = card.querySelector(`[data-ms-video-action="${action}"]`);
+      if (!button) return;
+      if (button.disabled !== disabledNext) button.disabled = disabledNext;
+      if (textNext !== undefined && button.textContent !== textNext) button.textContent = textNext;
+    };
+    setButton("models-refresh", loading, loading ? "拉取中…" : "拉取全部模型");
+    setButton("models-enable", !pending.length);
+    setButton("models-video", loading || !models.length);
+    setButton("models-clear", !checked.size);
+    const error = card.querySelector("[data-ms-video-error]");
+    if (error) {
+      const errorText = profile.modelsError ? `拉取失败：${profile.modelsError}` : "";
+      if (error.textContent !== errorText) error.textContent = errorText;
+      if (error.hidden === Boolean(errorText)) error.hidden = !errorText;
+    }
+    // 行模板与勾选/启用态无关：只在列表内容（签名）变化时重写，节点恒不因状态销毁——
+    // 状态变化重写整表会让 mousedown/mouseup 跨重写踩到脱离节点、click 被吞（comfy 同款教训）。
+    const signature = models.length ? models.join("|") : `#${loading ? "l" : "e"}`;
+    if (list.__msVideoSig !== signature) {
+      list.innerHTML = models.length ? models.map((model) => `
+          <label class="ms-video-api-model" title="${escapeHtml(model)}">
+            <input type="checkbox" data-ms-video-model="${escapeHtml(model)}" />
+            <span class="ms-video-api-model__name">${escapeHtml(model)}</span>
+            <button type="button" class="ms-video-api-model__toggle" data-ms-video-action="model-toggle" data-ms-video-model-toggle="${escapeHtml(model)}" hidden>启用</button>
+            <span class="ms-video-api-model__tag">选用</span>
+          </label>`).join("") : `<div class="ms-video-api-models__empty">${loading ? "正在从平台拉取模型列表…" : "填好 API 密钥后会自动拉取；也可以点「拉取全部模型」。"}</div>`;
+      list.__msVideoSig = signature;
+    }
+    list.classList.toggle("is-empty", !models.length);
+    list.querySelectorAll("[data-ms-video-model]").forEach((input) => {
+      const model = input.dataset.msVideoModel;
+      const isChecked = checked.has(model);
+      const off = disabled.has(model);
+      if (input.checked !== isChecked) input.checked = isChecked;
+      const row = input.closest(".ms-video-api-model");
+      row?.classList.toggle("is-selected", isChecked);
+      row?.classList.toggle("is-off", off);
+      row?.classList.toggle("is-current", model === profile.videoModel);
+      const tag = row?.querySelector(".ms-video-api-model__tag");
+      if (tag) {
+        tag.classList.toggle("is-selected", isChecked && !off);
+        tag.classList.toggle("is-off", off);
+        const nextTag = isChecked ? (off ? "已勾选" : "已启用") : "选用";
+        if (tag.textContent !== nextTag) tag.textContent = nextTag;
+      }
+      const toggle = row?.querySelector(".ms-video-api-model__toggle");
+      if (toggle) {
+        if (toggle.hidden === isChecked) toggle.hidden = !isChecked;
+        const nextBtn = off ? "启用" : "禁用";
+        if (toggle.textContent !== nextBtn) toggle.textContent = nextBtn;
+        const nextTitle = off ? "启用：进节点下拉并参与接管" : "停用：保留勾选记录，但不进下拉、不参与接管";
+        if (toggle.title !== nextTitle) toggle.title = nextTitle;
+      }
+    });
   }
 
   function modelHintText(profile) {
@@ -449,16 +540,12 @@
     return `第三方需兼容视频生成接口（/v2/videos/generations 或流式 /v1/chat/completions）。必须选定视频模型名才会接管，画布视频节点会改用这里的 Key、Base URL 与模型名。${tail}`;
   }
 
-  // 异步拉模型时只更新局部控件，避免用户正在输入时整块重渲染导致失焦。
+  // 异步拉模型时只更新局部控件，避免用户正在输入时整块重渲染导致失焦。勾选/启用态一律增量写。
   function refreshModelUi(profile) {
     if (!section || !videoActive) return;
     const card = section.querySelector('[data-video-id="' + CSS.escape(profile.id) + '"]');
     if (!card) return;
-    const modelsSection = card.querySelector("[data-ms-model-section]");
-    if (modelsSection) {
-      const next = renderModelSection(profile);
-      if (modelsSection.innerHTML !== next) modelsSection.innerHTML = next;
-    }
+    syncModelSection(profile);
     const input = card.querySelector('[data-ms-video-field="videoModel"]');
     if (input && input !== document.activeElement) input.value = profile.videoModel;
     window.__MS_MODEL_COMBO__?.sync?.();
@@ -591,7 +678,8 @@
       section.__msVideoHtml = nextHtml;
     }
     if (section.parentElement !== body || body.lastElementChild !== section) body.appendChild(section);
-    videoState.profiles.forEach((profile) => applyStatusToDom(profile.id));
+    // 骨架刚建好时是空态占位：逐卡补写勾选/启用/计数状态（增量、同值不写）
+    videoState.profiles.forEach((profile) => { syncModelSection(profile); applyStatusToDom(profile.id); });
   }
 
   function activate() {
@@ -810,6 +898,7 @@
     }
     profile.modelCatalog = models;
     profile.selectedModels = uniqueStringList(profile.selectedModels).filter((model) => models.includes(model));
+    profile.disabledModels = uniqueStringList(profile.disabledModels).filter((model) => profile.selectedModels.includes(model));
     profile.modelsError = "";
     profile.modelsBaseUrl = base;
     profile.modelsFetchedAt = Date.now();
@@ -1253,7 +1342,7 @@
       if (!profile.apiKey.trim()) missing.push("API 密钥");
       if (!effectiveBase(profile)) missing.push("Base URL");
       if (!profile.builtin && !profile.videoModel.trim() && !selectedVideoModels(profile).length) {
-        missing.push("视频模型（勾选模型或填写模型名）");
+        missing.push("视频模型（启用模型或填写模型名）");
       }
       if (missing.length) {
         setStatus(profile.id, "启用前请先填写：" + missing.join("、") + "。", "error");
@@ -1275,17 +1364,48 @@
       return;
     }
 
+    // 全选＝全部登记但未启用（避免一键把整表塞进节点下拉），再点「启用所勾选」才生效
     if (action === "models-video") {
       profile.selectedModels = profile.modelCatalog.filter(isVideoModel);
-      if (!profile.videoModel) profile.videoModel = profile.selectedModels[0] || "";
+      profile.disabledModels = [...profile.selectedModels];
+      syncVideoModelField(profile);
       saveVideoState();
       refreshModelUi(profile);
-      showStatus(`已勾选 ${profile.selectedModels.length} 个视频模型。`);
+      showStatus(`已勾选 ${profile.selectedModels.length} 个视频模型；点「启用所勾选」后才进节点下拉。`);
+      return;
+    }
+
+    if (action === "models-enable") {
+      const pending = checkedVideoModels(profile).filter((model) => !selectedVideoModels(profile).includes(model));
+      if (!pending.length) return;
+      profile.disabledModels = [];
+      syncVideoModelField(profile);
+      saveVideoState();
+      refreshModelUi(profile);
+      showStatus(`已启用 ${pending.length} 个视频模型。`);
+      return;
+    }
+
+    // 行内启用/禁用：钮在 label 内，拦下点击防连带翻转勾选框（删记录）
+    if (action === "model-toggle") {
+      const model = button.dataset.msVideoModelToggle;
+      if (!model) return;
+      const disabled = new Set(uniqueStringList(profile.disabledModels));
+      if (disabled.has(model)) disabled.delete(model);
+      else if (checkedVideoModels(profile).includes(model)) disabled.add(model);
+      profile.disabledModels = [...disabled];
+      syncVideoModelField(profile);
+      saveVideoState();
+      refreshModelUi(profile);
+      const off = disabled.has(model);
+      setStatus(profile.id, off ? `已禁用「${model}」：保留勾选记录，不进下拉。` : `已启用「${model}」。`, off ? "muted" : "ok");
       return;
     }
 
     if (action === "models-clear") {
       profile.selectedModels = [];
+      profile.disabledModels = [];
+      syncVideoModelField(profile);
       saveVideoState();
       refreshModelUi(profile);
       showStatus("已清空模型勾选；接管时将只使用「模型名」输入框里的模型。");
@@ -1329,27 +1449,35 @@
     if (!found) return;
     const { profile } = found;
     const allowed = new Set(profile.modelCatalog.filter(isVideoModel));
-    const selected = new Set(uniqueStringList(profile.selectedModels).filter((model) => allowed.has(model)));
-    if (checkbox.checked) selected.add(checkbox.dataset.msVideoModel);
-    else selected.delete(checkbox.dataset.msVideoModel);
-    profile.selectedModels = profile.modelCatalog.filter(
-      (model) => allowed.has(model) && selected.has(model),
-    );
-    if (profile.videoModel && !selected.has(profile.videoModel) && profile.selectedModels.length) {
-      profile.videoModel = profile.selectedModels[0];
-    } else if (!profile.videoModel && profile.selectedModels.length) {
-      profile.videoModel = profile.selectedModels[0];
+    const model = checkbox.dataset.msVideoModel;
+    const selected = new Set(uniqueStringList(profile.selectedModels).filter((item) => allowed.has(item)));
+    const disabled = new Set(uniqueStringList(profile.disabledModels));
+    if (checkbox.checked) {
+      selected.add(model);
+      disabled.add(model); // 新勾选＝登记未启用（与 ComfyUI 工作流同口径）
+    } else {
+      selected.delete(model);
+      disabled.delete(model); // 不变式：disabled ⊆ selected
     }
+    profile.selectedModels = profile.modelCatalog.filter(
+      (item) => allowed.has(item) && selected.has(item),
+    );
+    profile.disabledModels = [...disabled].filter((item) => selected.has(item));
+    // 「模型名」只在启用集内取值：失效自动切首个启用项，全无启用项则清空。
+    syncVideoModelField(profile);
     const input = found.card.querySelector('[data-ms-video-field="videoModel"]');
     if (input && input !== document.activeElement) input.value = profile.videoModel;
+    const enabled = selectedVideoModels(profile);
     saveVideoState();
     refreshModelUi(profile);
     setStatus(
       profile.id,
-      profile.selectedModels.length
-        ? `已勾选 ${profile.selectedModels.length} 个视频模型，当前使用 ${profile.videoModel}。`
-        : "尚未勾选视频模型，接管时只会使用「模型名」输入框的值。",
-      profile.selectedModels.length ? "ok" : "muted",
+      enabled.length
+        ? `已勾选 ${selected.size} 个视频模型（启用 ${enabled.length} 个），当前使用 ${profile.videoModel}。`
+        : selected.size
+          ? `已勾选 ${selected.size} 个视频模型，点行上「启用」或「启用所勾选」后才进节点下拉。`
+          : "尚未勾选视频模型，接管时只会使用「模型名」输入框的值。",
+      enabled.length ? "ok" : "muted",
     );
   }
 
@@ -1358,7 +1486,7 @@
     state: () => videoState,
     active: () => videoActive,
     restoreFrom,
-    // model-combo-patch 用：返回该卡可选视频模型（all）与已勾选（selected）。
+    // model-combo-patch 用：返回该卡可选模型（all）与已启用（selected＝勾选集−disabled）。
     modelChoices: (id) => {
       const profile = profileFor(id);
       if (!profile) return { all: [], selected: [] };
@@ -1389,6 +1517,8 @@
       profile.selectedModels = profile.modelCatalog.filter(
         (m) => isVideoModel(m) && selected.has(m),
       );
+      // 节点上选了就是要发它：补启用（移出 disabled），否则破「显示＝实发」
+      profile.disabledModels = uniqueStringList(profile.disabledModels).filter((m) => m !== value && selected.has(m));
       saveVideoState();
       refreshModelUi(profile);
       return true;

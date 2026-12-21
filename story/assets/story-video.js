@@ -184,7 +184,10 @@
     const allowed = new Set(catalog);
     const selected = (Array.isArray(profile?.selectedModels) ? profile.selectedModels : [])
       .map((m) => String(m || "").trim()).filter((m) => m && allowed.has(m));
-    return selected.length ? selected : catalog;
+    if (!selected.length) return catalog; // 从没勾过 → 旧全量兜底
+    // 勾选≠启用（同画布两态）：勾了但全禁用＝空候选，不回退全量
+    const disabled = new Set(Array.isArray(profile?.disabledModels) ? profile.disabledModels : []);
+    return selected.filter((m) => !disabled.has(m));
   }
 
   function videoTransit(profile) {

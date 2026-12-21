@@ -59,11 +59,15 @@
     return normalizeBaseUrl(profile.baseUrl) || (profile.builtin ? normalizeBaseUrl(DEFAULT_BASE_URL) : "");
   }
 
-  // 模型选择沿用 text-api-patch 口径：textModel 优先，其次勾选里的文本模型，内置不兜底随机项。
+  // 模型选择沿用 text-api-patch 口径：textModel 优先，其次启用集里的文本模型，内置不兜底随机项。
+  // 勾选≠启用（同画布两态）：勾了但全禁用＝不回退 catalog；从没勾过才走旧全量兜底。
   function pickModel(profile) {
     if (profile.textModel && isTextModel(profile.textModel)) return profile.textModel;
     const selected = (Array.isArray(profile.selectedModels) ? profile.selectedModels : []).filter(isTextModel);
-    if (selected.length) return selected[0];
+    if (selected.length) {
+      const disabled = new Set(Array.isArray(profile.disabledModels) ? profile.disabledModels : []);
+      return selected.filter((m) => !disabled.has(m))[0] || "";
+    }
     if (!profile.builtin) {
       const catalog = (Array.isArray(profile.modelCatalog) ? profile.modelCatalog : []).filter(isTextModel);
       if (catalog.length) return catalog[0];

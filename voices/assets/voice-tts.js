@@ -297,7 +297,10 @@
     if (!key) throw new Error(`语音配置「${profile.name || profile.id}」没有可用密钥（云雾卡可留空沿用图片 API 的云雾 Key）。`);
     const root = apiRoot(effectiveBase(profile));
     if (!root) throw new Error(`语音配置「${profile.name || profile.id}」缺少接口地址。`);
-    const model = String(args.model || profile.voiceModel || (profile.selectedModels && profile.selectedModels[0]) || "speech-2.8-hd").trim();
+    // 兜底只认启用集（selected−disabled，缺省＝全启用）：禁用的模型不再被合成发出
+    const __dis = new Set(Array.isArray(profile.disabledModels) ? profile.disabledModels : []);
+    const __firstEnabled = (Array.isArray(profile.selectedModels) ? profile.selectedModels : []).find((m) => !__dis.has(m)) || "";
+    const model = String(args.model || profile.voiceModel || __firstEnabled || "speech-2.8-hd").trim();
     const ctx = {
       profile, key, root, model, text,
       voice: String(args.voice || "").trim(),

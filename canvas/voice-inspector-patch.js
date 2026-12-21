@@ -795,17 +795,18 @@
 
   function selectedVoiceModels(profile) {
     const list = Array.isArray(profile && profile.selectedModels) ? profile.selectedModels : [];
+    // 勾选≠启用：节点下拉只列启用集（selected−disabled，缺省＝全启用，与设置页一致）
+    const disabled = new Set(Array.isArray(profile && profile.disabledModels) ? profile.disabledModels : []);
     const seen = new Set();
     return list.filter(model => {
       const text = typeof model === "string" ? model.trim() : "";
-      if (!text || seen.has(text)) return false;
+      if (!text || seen.has(text) || disabled.has(text)) return false;
       seen.add(text);
       return true;
     });
   }
 
-  // 节点下拉只列**已勾选**语音模型（用户要求，与设置页勾选一致）。
-  // 曾试过列全部+点选自动勾选，但下拉看不出勾选状态、观感像不对应，已回退。
+  // 节点下拉只列**已启用**语音模型（与设置页勾选/启用两态一致）。
   function menuVoiceModels(profile) {
     return selectedVoiceModels(profile);
   }

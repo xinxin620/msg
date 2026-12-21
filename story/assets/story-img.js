@@ -61,6 +61,15 @@
 
   /* ===== 图片配置：读画布已建中转（profile）+ builtin 卡真 Key/BaseUrl 兜底 ===== */
   // 只读画布配置、绝不写回（确认台切中转/模型只影响自己出图，画布保持原样）。
+  // 勾选≠启用（同画布两态）：候选＝selected−disabled；disabled 缺省＝全启用（旧数据兼容）。
+  function enabledSelected(profile) {
+    const selected = (Array.isArray(profile?.selectedModels) ? profile.selectedModels : [])
+      .map((m) => String(m || "").trim()).filter(Boolean);
+    const disabled = new Set((Array.isArray(profile?.disabledModels) ? profile.disabledModels : [])
+      .map((m) => String(m || "").trim()));
+    return selected.filter((m) => !disabled.has(m));
+  }
+
   function imageProfiles() {
     const stored = readJson(PROFILES_KEY, null);
     const profiles = (Array.isArray(stored?.profiles) ? stored.profiles : []).filter(Boolean);
@@ -112,7 +121,9 @@
     return profiles.map((p) => {
       const t = profileTransit(p);
       t.active = p.id === activeId || (!activeId && !!p.builtin && p.id === (profiles.find((x) => x.builtin) || profiles[0] || {}).id);
-      t.models = imageModelCandidates(p.selectedModels);
+      // 从没勾过（旧数据）→ 全量兜底；勾了但全禁用 → 空候选（不再回退全量）
+      const picked = Array.isArray(p.selectedModels) && p.selectedModels.length;
+      t.models = imageModelCandidates(picked ? enabledSelected(p) : p.modelCatalog);
       return t;
     });
   }
@@ -148,7 +159,8 @@
     const catalog = (Array.isArray(profile.modelCatalog) ? profile.modelCatalog : [])
       .map((m) => String(m || "").trim())
       .filter(Boolean);
-    const pool = selected.length ? selected : catalog;
+    // 从没勾过 → 全量兜底（旧口径）；勾了 → 只认启用集（全禁用＝空池，不回退全量）
+    const pool = selected.length ? enabledSelected(profile) : catalog;
     const last = String(choice?.lastPicked || "");
     if (last && pool.includes(last)) return last;
     const box = String(profile.imageModel || "").trim();

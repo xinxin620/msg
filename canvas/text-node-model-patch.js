@@ -15,12 +15,12 @@
   }
 
   function getModels(profile) {
-    // 节点下拉只列**已勾选**模型（用户明确要求，与设置页勾选一致、所见即所勾）。
-    // 曾试过列全部已拉取模型+点选自动勾选，但下拉里看不出勾选状态、观感像「不对应」，已回退。
+    // 节点下拉只列**已启用**模型（勾选≠启用；启用集＝selected−disabled，缺省＝全启用，与设置页一致）。
     const catalog = Array.isArray(profile?.modelCatalog) ? profile.modelCatalog : [];
     const selected = Array.isArray(profile?.selectedModels) ? profile.selectedModels : [];
+    const disabled = new Set(Array.isArray(profile?.disabledModels) ? profile.disabledModels : []);
     const re = /tts|text-to-speech|speech|voice|audio[-_.]?(?:gen|synthesis)|t2a|cosyvoice|sambert|volctts|minimax[-_.]?tts|eleven|fish[-_.]?speech|chat[-_.]?tts|doubao[-_.]?speech|paraformer|whisper|transcri|ocr|embedding|rerank|moderation|realtime|safety/i;
-    return selected.filter((m) => catalog.includes(m) && !re.test(m));
+    return selected.filter((m) => catalog.includes(m) && !disabled.has(m) && !re.test(m));
   }
 
   function persistModel(model) {
@@ -40,13 +40,14 @@
   }
 
   function currentModel(profile, models) {
-    // 与改写 buildRewrite 同一优先级：textModel 显式值 > 首个已勾选 > 空（=不接管，
+    // 与改写 buildRewrite 同一优先级：textModel 显式值 > 首个已启用 > 空（=不接管，
     // 走 bundle 默认，此时标签必须还原原生名，绝不能显示 catalog[0] 造成显示≠实发）。
     const configured = String(profile?.textModel || "").trim();
     if (configured) return configured;
     const catalog = Array.isArray(profile?.modelCatalog) ? profile.modelCatalog : [];
+    const disabled = new Set(Array.isArray(profile?.disabledModels) ? profile.disabledModels : []);
     const selected = (Array.isArray(profile?.selectedModels) ? profile.selectedModels : [])
-      .filter((m) => catalog.includes(m) && models.includes(m));
+      .filter((m) => catalog.includes(m) && !disabled.has(m) && models.includes(m));
     return selected[0] || "";
   }
 

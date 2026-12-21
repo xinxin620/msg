@@ -82,6 +82,7 @@
       builtin: false,
       modelCatalog: [],
       selectedModels: [],
+      disabledModels: [],
       modelsFetchedAt: 0,
       modelsError: "",
       modelsBaseUrl: "",
@@ -99,6 +100,7 @@
       builtin: true,
       modelCatalog: [],
       selectedModels: [],
+      disabledModels: [],
       modelsFetchedAt: 0,
       modelsError: "",
       modelsBaseUrl: "",
@@ -124,6 +126,9 @@
     const catalog = Array.isArray(source.modelCatalog)
       ? source.modelCatalog.filter((item) => typeof item === "string" && item.trim()).map((item) => item.trim())
       : [];
+    // 两态：selected＝已勾选，disabled＝勾选中被禁用者（缺省＝全启用，旧数据零迁移）；启用集＝selected−disabled
+    const selectedText = uniqueStringList(source.selectedModels).filter((model) => catalog.includes(model));
+    const selectedSet = new Set(selectedText);
     return {
       id: typeof source.id === "string" && source.id ? source.id : createId(),
       name:
@@ -138,7 +143,8 @@
       textModel: typeof source.textModel === "string" ? source.textModel.trim() : "",
       builtin,
       modelCatalog: [...new Set(catalog)],
-      selectedModels: uniqueStringList(source.selectedModels).filter((model) => catalog.includes(model)),
+      selectedModels: selectedText,
+      disabledModels: uniqueStringList(source.disabledModels).filter((model) => selectedSet.has(model)),
       modelsFetchedAt: Number.isFinite(source.modelsFetchedAt) ? source.modelsFetchedAt : 0,
       modelsError: typeof source.modelsError === "string" ? source.modelsError : "",
       modelsBaseUrl: typeof source.modelsBaseUrl === "string" ? source.modelsBaseUrl : "",
@@ -329,12 +335,20 @@
       .ms-text-api-models__button--primary { border-color: #ff6a1a; background: #fff4ec; color: #d9530d; }
       .ms-text-api-models__button:disabled { cursor: not-allowed; opacity: .52; }
       .ms-text-api-models__list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; max-height: 236px; overflow: auto; overflow-anchor: none; padding: 2px; }
+      .ms-text-api-models__list.is-empty { display: block; }
       .ms-text-api-model { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #8f7c681f; border-radius: 10px; background: #ffffffa6; color: #3a2f27; cursor: pointer; }
       .ms-text-api-model:hover { border-color: #ff6a1a59; background: #fffaf6; }
+      .ms-text-api-model.is-selected { border-color: #ff6a1a80; background: #fff5ee; }
+      .ms-text-api-model.is-off { opacity: .6; }
+      .ms-text-api-model.is-off .ms-text-api-model__name { text-decoration: line-through; text-decoration-color: #8f7c6866; }
       .ms-text-api-model input { width: 14px; height: 14px; margin: 0; accent-color: #ff6a1a; flex: 0 0 auto; }
-      .ms-text-api-model__name { min-width: 0; overflow: hidden; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+      .ms-text-api-model__name { flex: 1 1 auto; min-width: 0; overflow: hidden; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+      .ms-text-api-model__toggle { flex: 0 0 auto; padding: 2px 8px; border: 1px solid #8f7c6833; border-radius: 999px; background: #fff; color: #6b5b4d; font-size: 10px; cursor: pointer; }
+      .ms-text-api-model__toggle:hover { border-color: #ff6a1a80; color: #d9530d; }
       .ms-text-api-model__tag { margin-left: auto; padding: 2px 6px; border-radius: 999px; background: #8f7c6814; color: #8d7868; font-size: 9px; line-height: 1.4; flex: 0 0 auto; }
-      .ms-text-api-model__tag.is-current { background: #e9f7ef; color: #217a50; }
+      .ms-text-api-model__tag.is-selected { background: #ff6a1a1a; color: #d9530d; }
+      .ms-text-api-model__tag.is-off { background: #8f7c681f; color: #8d7868; }
+      .ms-text-api-model.is-current { border-color: #2b9a6666; }
       .ms-text-api-models__empty, .ms-text-api-models__note { color: #8d7868; font-size: 11px; line-height: 1.6; }
       .ms-text-api-models__note.is-error { color: #b42318; }
       .ms-text-api-card__hint { grid-column: 1 / -1; margin: 0; color: #8d7868; font-size: 11px; line-height: 1.6; }
@@ -397,51 +411,130 @@
     tabButton = button;
     return true;
   }
-  function selectedTextModels(profile) {
+  // 两态勾选（对齐 ComfyUI 工作流列表）：selected＝已登记，enabled＝selected−disabled 才真正
+  // 参与接管与节点下拉。selectedTextModels 保持下游唯一读口之名（改写/校验/发布全走它），口径收敛为启用集；
+  // checkedTextModels 仅供设置页行状态与计数。disabled 缺省＝全启用，旧数据零迁移。
+  function checkedTextModels(profile) {
     const allowed = new Set(profile.modelCatalog.filter(isTextModel));
     return uniqueStringList(profile.selectedModels).filter((model) => allowed.has(model));
   }
 
+  function selectedTextModels(profile) {
+    const disabled = new Set(uniqueStringList(profile.disabledModels));
+    return checkedTextModels(profile).filter((model) => !disabled.has(model));
+  }
+
+  // 骨架只出稳定槽位；计数/按钮态/错误行/列表内容全由 syncModelSection 增量写（同值不写，
+  // 本文件末尾 MutationObserver(queueSync)，同值赋 textContent 也产 childList 记录＝永动）。
   function renderModelSection(profile) {
-    const loading = runtime.loading.has(profile.id);
-    const models = profile.modelCatalog.filter(isTextModel);
-    const selected = new Set(profile.selectedModels);
-    const fetchedAt = profile.modelsFetchedAt
-      ? new Date(profile.modelsFetchedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
-      : "";
-    const rows = models
-      .map(
-        (model) => `
-          <label class="ms-text-api-model" title="${escapeHtml(model)}">
-            <input type="checkbox" data-ms-text-model="${escapeHtml(model)}" ${selected.has(model) ? "checked" : ""} />
-            <span class="ms-text-api-model__name">${escapeHtml(model)}</span>
-            <span class="ms-text-api-model__tag${model === profile.textModel ? " is-current" : ""}">${model === profile.textModel ? "当前" : "文本"}</span>
-          </label>`,
-      )
-      .join("");
     return `
       <div class="ms-text-api-models__toolbar">
         <div class="ms-text-api-models__heading">
           <span class="ms-text-api-models__title">模型列表</span>
-          <span class="ms-text-api-models__count">已选择 ${selected.size} 个 / 共 ${models.length} 个</span>
-          ${fetchedAt ? `<span class="ms-text-api-models__time">最近拉取 ${escapeHtml(fetchedAt)}</span>` : ""}
+          <span class="ms-text-api-models__count" data-ms-text-count></span>
+          <span class="ms-text-api-models__time" data-ms-text-time hidden></span>
         </div>
         <div class="ms-text-api-models__actions">
-          <button type="button" class="ms-text-api-models__button ms-text-api-models__button--primary" data-ms-text-action="models-refresh" ${loading ? "disabled" : ""}>${loading ? "拉取中…" : "拉取全部模型"}</button>
-          <button type="button" class="ms-text-api-models__button" data-ms-text-action="models-text" ${models.length && !loading ? "" : "disabled"}>全选文本</button>
-          <button type="button" class="ms-text-api-models__button" data-ms-text-action="models-clear" ${selected.size ? "" : "disabled"}>清空</button>
+          <button type="button" class="ms-text-api-models__button ms-text-api-models__button--primary" data-ms-text-action="models-refresh" disabled>拉取全部模型</button>
+          <button type="button" class="ms-text-api-models__button ms-text-api-models__button--primary" data-ms-text-action="models-enable" title="把所有已勾选但未启用的模型一次性启用，进节点下拉并参与接管" disabled>启用所勾选</button>
+          <button type="button" class="ms-text-api-models__button" data-ms-text-action="models-text" disabled>全选文本</button>
+          <button type="button" class="ms-text-api-models__button" data-ms-text-action="models-clear" disabled>清空</button>
         </div>
       </div>
-      <div class="ms-text-api-models__note">${
-        profile.builtin
-          ? "勾选＝该 Key 实际可用的文本模型。接管时优先沿用节点原本的模型名；不在勾选内时改用「模型名」输入框的值，留空则保持画布原生行为。"
-          : "勾选＝该 Key 实际可用的文本模型。接管时优先沿用节点原本的模型名；不在勾选内时改用「模型名」输入框的值，再兜底第一个勾选项。"
-      }</div>
-      ${profile.modelsError ? `<div class="ms-text-api-models__note is-error">拉取失败：${escapeHtml(profile.modelsError)}</div>` : ""}
-      ${models.length
-        ? `<div class="ms-text-api-models__list">${rows}</div>`
-        : `<div class="ms-text-api-models__empty">${loading ? "正在从平台拉取模型列表…" : "填好 API 密钥后会自动拉取；也可以点「拉取全部模型」。"}</div>`}
+      <div class="ms-text-api-models__note">勾选只是登记；点行上「启用」或顶部「启用所勾选」后才进节点下拉并参与接管。接管时优先沿用节点原本的模型名，不在启用集内时改用「模型名」输入框的值。</div>
+      <div class="ms-text-api-models__note is-error" data-ms-text-error hidden></div>
+      <div class="ms-text-api-models__list" data-ms-text-list></div>
     `;
+  }
+
+  // 「模型名」框失效收口：值还落在启用集就不动；因勾选/启用变化失效（∈已勾选但被禁用，或原本就空）
+  // 则重挑首个启用项、全无启用项清空。集外手输值＝独立兜底，不碰（同旧「清空」语义，保显示＝实发）。
+  function syncTextModelField(profile) {
+    const enabled = selectedTextModels(profile);
+    if (enabled.includes(profile.textModel)) return;
+    const checked = new Set(checkedTextModels(profile));
+    if (!profile.textModel || checked.has(profile.textModel)) {
+      profile.textModel = enabled[0] || "";
+    }
+  }
+
+  function syncModelSection(profile) {
+    if (!section || !textActive) return;
+    const card = section.querySelector('[data-text-id="' + CSS.escape(profile.id) + '"]');
+    const list = card?.querySelector("[data-ms-text-list]");
+    if (!list) return;
+    const loading = runtime.loading.has(profile.id);
+    const models = profile.modelCatalog.filter(isTextModel);
+    const checked = new Set(checkedTextModels(profile));
+    const disabled = new Set(uniqueStringList(profile.disabledModels));
+    const enabled = models.filter((m) => checked.has(m) && !disabled.has(m));
+    const pending = models.filter((m) => checked.has(m) && disabled.has(m));
+    const countText = `已勾选 ${checked.size} 个 · 已启用 ${enabled.length} 个 / 共 ${models.length} 个`;
+    const count = card.querySelector("[data-ms-text-count]");
+    if (count && count.textContent !== countText) count.textContent = countText;
+    const time = card.querySelector("[data-ms-text-time]");
+    if (time) {
+      const timeText = profile.modelsFetchedAt
+        ? `最近拉取 ${new Date(profile.modelsFetchedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`
+        : "";
+      if (time.textContent !== timeText) time.textContent = timeText;
+      if (time.hidden === Boolean(timeText)) time.hidden = !timeText;
+    }
+    const setButton = (action, disabledNext, textNext) => {
+      const button = card.querySelector(`[data-ms-text-action="${action}"]`);
+      if (!button) return;
+      if (button.disabled !== disabledNext) button.disabled = disabledNext;
+      if (textNext !== undefined && button.textContent !== textNext) button.textContent = textNext;
+    };
+    setButton("models-refresh", loading, loading ? "拉取中…" : "拉取全部模型");
+    setButton("models-enable", !pending.length);
+    setButton("models-text", loading || !models.length);
+    setButton("models-clear", !checked.size);
+    const error = card.querySelector("[data-ms-text-error]");
+    if (error) {
+      const errorText = profile.modelsError ? `拉取失败：${profile.modelsError}` : "";
+      if (error.textContent !== errorText) error.textContent = errorText;
+      if (error.hidden === Boolean(errorText)) error.hidden = !errorText;
+    }
+    // 行模板与勾选/启用态无关：只在列表内容（签名）变化时重写，节点恒不因状态销毁——
+    // 状态变化重写整表会让 mousedown/mouseup 跨重写踩到脱离节点、click 被吞（comfy 同款教训）。
+    const signature = models.length ? models.join("|") : `#${loading ? "l" : "e"}`;
+    if (list.__msTextSig !== signature) {
+      list.innerHTML = models.length ? models.map((model) => `
+          <label class="ms-text-api-model" title="${escapeHtml(model)}">
+            <input type="checkbox" data-ms-text-model="${escapeHtml(model)}" />
+            <span class="ms-text-api-model__name">${escapeHtml(model)}</span>
+            <button type="button" class="ms-text-api-model__toggle" data-ms-text-action="model-toggle" data-ms-text-model-toggle="${escapeHtml(model)}" hidden>启用</button>
+            <span class="ms-text-api-model__tag">选用</span>
+          </label>`).join("") : `<div class="ms-text-api-models__empty">${loading ? "正在从平台拉取模型列表…" : "填好 API 密钥后会自动拉取；也可以点「拉取全部模型」。"}</div>`;
+      list.__msTextSig = signature;
+    }
+    list.classList.toggle("is-empty", !models.length);
+    list.querySelectorAll("[data-ms-text-model]").forEach((input) => {
+      const model = input.dataset.msTextModel;
+      const isChecked = checked.has(model);
+      const off = disabled.has(model);
+      if (input.checked !== isChecked) input.checked = isChecked;
+      const row = input.closest(".ms-text-api-model");
+      row?.classList.toggle("is-selected", isChecked);
+      row?.classList.toggle("is-off", off);
+      row?.classList.toggle("is-current", model === profile.textModel);
+      const tag = row?.querySelector(".ms-text-api-model__tag");
+      if (tag) {
+        tag.classList.toggle("is-selected", isChecked && !off);
+        tag.classList.toggle("is-off", off);
+        const nextTag = isChecked ? (off ? "已勾选" : "已启用") : "选用";
+        if (tag.textContent !== nextTag) tag.textContent = nextTag;
+      }
+      const toggle = row?.querySelector(".ms-text-api-model__toggle");
+      if (toggle) {
+        if (toggle.hidden === isChecked) toggle.hidden = !isChecked;
+        const nextBtn = off ? "启用" : "禁用";
+        if (toggle.textContent !== nextBtn) toggle.textContent = nextBtn;
+        const nextTitle = off ? "启用：进节点下拉并参与接管" : "停用：保留勾选记录，但不进下拉、不参与接管";
+        if (toggle.title !== nextTitle) toggle.title = nextTitle;
+      }
+    });
   }
 
   function modelHintText(profile) {
@@ -459,16 +552,12 @@
   }
 
   // 拉模型是异步的，用户可能还在同一张卡里打字；这里只就地更新下拉与说明文案，
-  // 不整块重渲染，否则输入框失焦、光标跳走。
+  // 不整块重渲染，否则输入框失焦、光标跳走。勾选/启用态一律 syncModelSection 增量写。
   function refreshModelUi(profile) {
     if (!section || !textActive) return;
     const card = section.querySelector('[data-text-id="' + CSS.escape(profile.id) + '"]');
     if (!card) return;
-    const modelsSection = card.querySelector("[data-ms-model-section]");
-    if (modelsSection) {
-      const next = renderModelSection(profile);
-      if (modelsSection.innerHTML !== next) modelsSection.innerHTML = next;
-    }
+    syncModelSection(profile);
     const input = card.querySelector('[data-ms-text-field="textModel"]');
     if (input && input !== document.activeElement) input.value = profile.textModel;
     // 模型拉到了：若该框的下拉面板正开着，就地刷新候选
@@ -601,7 +690,8 @@
       section.__msTextHtml = nextHtml;
     }
     if (section.parentElement !== body || body.lastElementChild !== section) body.appendChild(section);
-    textState.profiles.forEach((profile) => applyStatusToDom(profile.id));
+    // 骨架刚建好时是空态占位：逐卡补写勾选/启用/计数状态（增量、同值不写）
+    textState.profiles.forEach((profile) => { syncModelSection(profile); applyStatusToDom(profile.id); });
   }
   // 跳转定位（导演台点顶栏 API 徽标 → 设置页）：分区打开后把「已启用」配置卡滚进视野，
   // 侧栏项同样滚一下；口径同画布 api-profiles 的 scrollIntoView。
@@ -783,6 +873,7 @@
     }
     profile.modelCatalog = models;
     profile.selectedModels = uniqueStringList(profile.selectedModels).filter((model) => models.includes(model));
+    profile.disabledModels = uniqueStringList(profile.disabledModels).filter((model) => profile.selectedModels.includes(model));
     profile.modelsError = "";
     profile.modelsBaseUrl = base;
     profile.modelsFetchedAt = Date.now();
@@ -960,7 +1051,7 @@
       if (!effectiveBase(profile)) missing.push("Base URL");
       // 内置云雾的模型名可留空（沿用画布自带的云雾文本模型），第三方必须显式选定
       if (!profile.builtin && !profile.textModel.trim() && !selectedTextModels(profile).length) {
-        missing.push("文本模型（勾选模型或填写模型名）");
+        missing.push("文本模型（启用模型或填写模型名）");
       }
       if (missing.length) {
         setStatus(profile.id, "启用前请先填写：" + missing.join("、") + "。", "error");
@@ -982,17 +1073,48 @@
       return;
     }
 
+    // 全选＝全部登记但未启用（避免一键把整表塞进节点下拉），再点「启用所勾选」才生效
     if (action === "models-text") {
       profile.selectedModels = profile.modelCatalog.filter(isTextModel);
-      if (!profile.textModel) profile.textModel = profile.selectedModels[0] || "";
+      profile.disabledModels = [...profile.selectedModels];
+      syncTextModelField(profile);
       saveTextState();
       refreshModelUi(profile);
-      showStatus(`已勾选 ${profile.selectedModels.length} 个文本模型。`);
+      showStatus(`已勾选 ${profile.selectedModels.length} 个文本模型；点「启用所勾选」后才进节点下拉。`);
+      return;
+    }
+
+    if (action === "models-enable") {
+      const pending = checkedTextModels(profile).filter((model) => !selectedTextModels(profile).includes(model));
+      if (!pending.length) return;
+      profile.disabledModels = [];
+      syncTextModelField(profile);
+      saveTextState();
+      refreshModelUi(profile);
+      showStatus(`已启用 ${pending.length} 个文本模型。`);
+      return;
+    }
+
+    // 行内启用/禁用：钮在 label 内，拦下点击防连带翻转勾选框（删记录）
+    if (action === "model-toggle") {
+      const model = button.dataset.msTextModelToggle;
+      if (!model) return;
+      const disabled = new Set(uniqueStringList(profile.disabledModels));
+      if (disabled.has(model)) disabled.delete(model);
+      else if (checkedTextModels(profile).includes(model)) disabled.add(model);
+      profile.disabledModels = [...disabled];
+      syncTextModelField(profile);
+      saveTextState();
+      refreshModelUi(profile);
+      const off = disabled.has(model);
+      setStatus(profile.id, off ? `已禁用「${model}」：保留勾选记录，不进下拉。` : `已启用「${model}」。`, off ? "muted" : "ok");
       return;
     }
 
     if (action === "models-clear") {
       profile.selectedModels = [];
+      profile.disabledModels = [];
+      syncTextModelField(profile);
       saveTextState();
       refreshModelUi(profile);
       showStatus("已清空模型勾选；接管时将只使用「模型名」输入框里的模型。");
@@ -1036,28 +1158,35 @@
     if (!found) return;
     const { profile } = found;
     const allowed = new Set(profile.modelCatalog.filter(isTextModel));
-    const selected = new Set(uniqueStringList(profile.selectedModels).filter((model) => allowed.has(model)));
-    if (checkbox.checked) selected.add(checkbox.dataset.msTextModel);
-    else selected.delete(checkbox.dataset.msTextModel);
-    profile.selectedModels = profile.modelCatalog.filter(
-      (model) => allowed.has(model) && selected.has(model),
-    );
-    // 「模型名」保持与勾选一致：当前值失效就自动切到第一个勾选项。
-    if (profile.textModel && !selected.has(profile.textModel) && profile.selectedModels.length) {
-      profile.textModel = profile.selectedModels[0];
-    } else if (!profile.textModel && profile.selectedModels.length) {
-      profile.textModel = profile.selectedModels[0];
+    const model = checkbox.dataset.msTextModel;
+    const selected = new Set(uniqueStringList(profile.selectedModels).filter((item) => allowed.has(item)));
+    const disabled = new Set(uniqueStringList(profile.disabledModels));
+    if (checkbox.checked) {
+      selected.add(model);
+      disabled.add(model); // 新勾选＝登记未启用（与 ComfyUI 工作流同口径）
+    } else {
+      selected.delete(model);
+      disabled.delete(model); // 不变式：disabled ⊆ selected
     }
+    profile.selectedModels = profile.modelCatalog.filter(
+      (item) => allowed.has(item) && selected.has(item),
+    );
+    profile.disabledModels = [...disabled].filter((item) => selected.has(item));
+    // 「模型名」只在启用集内取值：失效自动切首个启用项，全无启用项则清空。
+    syncTextModelField(profile);
     const input = found.card.querySelector('[data-ms-text-field="textModel"]');
     if (input && input !== document.activeElement) input.value = profile.textModel;
+    const enabled = selectedTextModels(profile);
     saveTextState();
     refreshModelUi(profile);
     setStatus(
       profile.id,
-      profile.selectedModels.length
-        ? `已勾选 ${profile.selectedModels.length} 个文本模型，当前使用 ${profile.textModel}。`
-        : "尚未勾选文本模型，接管时只会使用「模型名」输入框的值。",
-      profile.selectedModels.length ? "ok" : "muted",
+      enabled.length
+        ? `已勾选 ${selected.size} 个文本模型（启用 ${enabled.length} 个），当前使用 ${profile.textModel}。`
+        : selected.size
+          ? `已勾选 ${selected.size} 个文本模型，点行上「启用」或「启用所勾选」后才进节点下拉。`
+          : "尚未勾选文本模型，接管时只会使用「模型名」输入框的值。",
+      enabled.length ? "ok" : "muted",
     );
   }
 
@@ -1066,7 +1195,7 @@
     state: () => textState,
     active: () => textActive,
     restoreFrom,
-    // model-combo-patch 用：返回该卡可选文本模型（all）与已勾选（selected），筛选口径在此。
+    // model-combo-patch 用：返回该卡可选模型（all）与已启用（selected＝勾选集−disabled），筛选口径在此。
     modelChoices: (id) => {
       const profile = profileFor(id);
       if (!profile) return { all: [], selected: [] };
@@ -1081,7 +1210,7 @@
     },
     close: deactivate,
     // 文本节点弹框选择模型时写入当前启用的文本配置，保证请求真正使用该模型。
-    // 同时自动补勾选：接管改写只认勾选集合内的模型名，不勾的话「显示什么就发什么」会破。
+    // 自动补勾选且补启用：节点上选了就是要发它，留它在 disabled 会破「显示＝实发」。
     setModel: (model) => {
       const value = String(model || "").trim();
       const profile = activeTextProfile();
@@ -1092,6 +1221,7 @@
         profile.selectedModels = profile.modelCatalog.filter(
           (m) => isTextModel(m) && selected.has(m),
         );
+        profile.disabledModels = uniqueStringList(profile.disabledModels).filter((m) => m !== value && selected.has(m));
       }
       profile.textModel = value;
       saveTextState();

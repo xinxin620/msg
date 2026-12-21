@@ -132,6 +132,7 @@
       builtin: true,
       modelCatalog: [],
       selectedModels: [],
+      disabledModels: [],
       modelsFetchedAt: 0,
       modelsError: "",
       modelsBaseUrl: "",
@@ -166,6 +167,11 @@
       imageModel: typeof value.imageModel === "string" ? value.imageModel.trim() : "",
       modelCatalog: uniqueStringList(value.modelCatalog),
       selectedModels: uniqueStringList(value.selectedModels),
+      // 两态：disabledModels＝勾选中被禁用者（缺省＝全启用，旧数据零迁移）；不变式 disabled ⊆ selected
+      disabledModels: (() => {
+        const sel = new Set(uniqueStringList(value.selectedModels));
+        return uniqueStringList(value.disabledModels).filter((m) => sel.has(m));
+      })(),
       modelsFetchedAt: Number.isFinite(Number(value.modelsFetchedAt))
         ? Number(value.modelsFetchedAt)
         : 0,
@@ -829,6 +835,35 @@
         border-color: #ff6a1a59;
         background: #fffaf6;
       }
+      /* 勾选/启用两态行样式（数值同 comfy 工作流行） */
+      .ms-api-model.is-selected {
+        border-color: #ff6a1a80;
+        background: #fff5ee;
+      }
+      .ms-api-model.is-off {
+        opacity: .6;
+      }
+      .ms-api-model.is-off .ms-api-model__name {
+        text-decoration: line-through;
+        text-decoration-color: #8f7c6866;
+      }
+      .ms-api-model.is-current {
+        border-color: #2b9a6666;
+      }
+      .ms-api-model__toggle {
+        flex: 0 0 auto;
+        padding: 2px 8px;
+        border: 1px solid #8f7c6833;
+        border-radius: 999px;
+        background: #fff;
+        color: #6b5b4d;
+        font-size: 10px;
+        cursor: pointer;
+      }
+      .ms-api-model__toggle:hover {
+        border-color: #ff6a1a80;
+        color: #d9530d;
+      }
       .ms-api-model input {
         width: 14px;
         height: 14px;
@@ -841,6 +876,7 @@
         min-width: 0;
         align-items: baseline;
         gap: 7px;
+        flex: 1 1 auto;
       }
       .ms-api-model__name {
         min-width: 0;
@@ -894,6 +930,14 @@
       .ms-api-model__tag.is-image {
         background: #e9f7ef;
         color: #217a50;
+      }
+      .ms-api-model__tag.is-selected {
+        background: #ff6a1a1a;
+        color: #d9530d;
+      }
+      .ms-api-model__tag.is-off {
+        background: #8f7c681f;
+        color: #8d7868;
       }
       .ms-api-models__empty,
       .ms-api-models__note {
@@ -2144,11 +2188,34 @@
     return models.filter((m) => YW.inGroup(m, g));
   }
 
+  // 两态勾选（对齐 ComfyUI 工作流列表 / text/video/voice 补丁）：selected＝已登记，
+  // enabled＝selected−disabled 才进节点下拉与接管；disabled 缺省＝全启用，旧数据零迁移。
+  function enabledImageModels(profile) {
+    const selectable = new Set(listableModels(profile));
+    const disabled = new Set(uniqueStringList(profile.disabledModels));
+    return uniqueStringList(profile.selectedModels).filter(
+      (model) => selectable.has(model) && !disabled.has(model),
+    );
+  }
+
+  // 「模型名」框失效收口（图片域比其余三域保守：历史上勾选变化从不回写该框——
+  // 云雾卡空框＝走内置预设映射，自动填充会凭空开启接管）。只把「∈已勾选但刚被禁用」的
+  // 现值重挑到首个启用项（无则清空）；空框与集外手输值一律不碰。
+  function syncImageModelField(profile) {
+    const enabled = enabledImageModels(profile);
+    if (!profile.imageModel || enabled.includes(profile.imageModel)) return;
+    const checked = new Set(uniqueStringList(profile.selectedModels));
+    if (checked.has(profile.imageModel)) {
+      profile.imageModel = enabled[0] || "";
+    }
+  }
+
   function renderModelSection(profile) {
     const loading = modelRuntime.loading.has(profile.id);
     const models = listableModels(profile);
     const selectable = new Set(models);
     const selected = new Set(profile.selectedModels.filter((model) => selectable.has(model)));
+    const disabled = new Set(uniqueStringList(profile.disabledModels));
     const sourceChanged = Boolean(
       profile.modelsBaseUrl &&
       effectiveBase(profile) !== profile.modelsBaseUrl,
@@ -2160,7 +2227,6 @@
     const filterActive = Boolean(profile.builtin && YW && groupNow && groupNow !== YW.AUTO && readYunwuListFilter());
     const visible = visibleModelsFor(profile, models);
     const hiddenCount = models.length - visible.length;
-    const visibleSelected = visible.filter((m) => selected.has(m)).length;
     let hasInfo = false;
     const rows = visible.map((model) => {
       const image = isImageModel(model);
@@ -2178,23 +2244,19 @@
         (m) => `<span class="ms-api-model__chip${m.cls ? " " + m.cls : ""}">${escapeHtml(m.text)}</span>`,
       );
       const title = [model, info?.spec?.note].filter(Boolean).join("\n");
+      // 行模板与勾选/启用态无关：初值全空态，渲染后由 syncModelSelectionUi 增量补写
       return `
         <label class="ms-api-model" title="${escapeHtml(title)}">
-          <input type="checkbox" data-ms-model="${escapeHtml(model)}" ${selected.has(model) ? "checked" : ""} />
+          <input type="checkbox" data-ms-model="${escapeHtml(model)}" />
           <span class="ms-api-model__main">
             <span class="ms-api-model__name">${escapeHtml(model)}</span>
             ${chips.length ? `<span class="ms-api-model__chips">${chips.join("")}</span>` : ""}
           </span>
+          <button type="button" class="ms-api-model__toggle" data-ms-action="model-toggle" data-ms-model-toggle="${escapeHtml(model)}" hidden>启用</button>
           <span class="ms-api-model__tag${image ? " is-image" : ""}">${image ? "图片" : "其他"}</span>
         </label>
       `;
     }).join("");
-    const fetchedAt = profile.modelsFetchedAt
-      ? new Date(profile.modelsFetchedAt).toLocaleTimeString("zh-CN", {
-          hour: "2-digit",
-          minute: "2-digit",
-        })
-      : "";
     const groupRow = profile.builtin && usage?.yunwuGroupOptions
       ? `
       <div class="ms-api-models__group">
@@ -2214,19 +2276,20 @@
       <div class="ms-api-models__toolbar">
         <div class="ms-api-models__heading">
           <span class="ms-api-models__title">模型列表</span>
-          <span class="ms-api-models__count">已选择 ${visibleSelected} 个 / 共 ${visible.length} 个${filterActive && hiddenCount ? `（另 ${hiddenCount} 个不支持所选组已隐藏）` : ""}</span>
-          ${fetchedAt ? `<span class="ms-api-models__time">最近拉取 ${escapeHtml(fetchedAt)}</span>` : ""}
+          <span class="ms-api-models__count"></span>
+          <span class="ms-api-models__time" data-ms-model-time hidden></span>
         </div>
         <div class="ms-api-models__actions">
-          <button type="button" class="ms-api-models__button ms-api-models__button--primary" data-ms-action="models-refresh" ${loading ? "disabled" : ""}>${loading ? "拉取中…" : "拉取全部模型"}</button>
-          <button type="button" class="ms-api-models__button" data-ms-action="models-images" ${models.length && !loading ? "" : "disabled"}>全选图片</button>
-          <button type="button" class="ms-api-models__button" data-ms-action="models-clear" ${selected.size ? "" : "disabled"}>清空</button>
+          <button type="button" class="ms-api-models__button ms-api-models__button--primary" data-ms-action="models-refresh">拉取全部模型</button>
+          <button type="button" class="ms-api-models__button ms-api-models__button--primary" data-ms-action="models-enable" title="把所有已勾选但未启用的模型一次性启用，进节点下拉并参与接管">启用所勾选</button>
+          <button type="button" class="ms-api-models__button" data-ms-action="models-images">全选图片</button>
+          <button type="button" class="ms-api-models__button" data-ms-action="models-clear">清空</button>
         </div>
       </div>
       ${groupRow}
       ${
         profile.builtin
-          ? '<div class="ms-api-models__note">云雾勾选只用于查看该 Key 可用的图片模型；画布出图仍走内置云雾映射，不受这里勾选影响。</div>'
+          ? '<div class="ms-api-models__note">勾选只是登记；点行上「启用」或「启用所勾选」后才进画布节点下拉。云雾出图仍优先走内置预设映射，「模型名」框留空时不受这里启用集影响。</div>'
           : ""
       }
       ${sourceChanged ? '<div class="ms-api-models__note is-warning">接口地址已变更，请重新拉取该地址的模型。</div>' : ""}
@@ -2317,11 +2380,30 @@
     const section = modelSectionFor(profileId);
     if (!section) return;
     const snapshot = captureModelScroll(section);
+    // 行模板不带勾选/启用态（防状态变化重写整表吞点击），渲染后立刻补一次增量同步
     section.innerHTML = renderModelSection(profile);
     restoreModelScroll(snapshot);
+    syncModelSelectionUi(profileId);
     // 卡片整块重渲染会换掉模型名输入框：面板开着则收（旧引用已脱离文档），
     // 且新框由 model-combo 的 MutationObserver 重新增强。
     window.__MS_MODEL_COMBO__?.sync?.();
+  }
+
+  // 勾选/启用态一律增量写（同值不写防 observer 永动）；行节点不销毁——
+  // 重写整表会让 mousedown/mouseup 跨重写踩到脱离节点、click 被吞（comfy 同款教训）。
+  // 计数行唯一口径：renderModelSection 首帧与 syncModelSelectionUi 增量共用（两处算岔＝闪值）
+  function modelsCountText(profile, visible) {
+    const selected = new Set(uniqueStringList(profile.selectedModels));
+    const disabled = new Set(uniqueStringList(profile.disabledModels));
+    const visibleSelected = visible.filter((m) => selected.has(m)).length;
+    const visibleEnabled = visible.filter((m) => selected.has(m) && !disabled.has(m)).length;
+    const YW = window.__MS_YUNWU__;
+    const usage = window.__MS_USAGE__;
+    const groupNow = profile.builtin ? String(usage?.yunwuGroup?.() || "") : "";
+    const filterActive = Boolean(profile.builtin && YW && groupNow && groupNow !== YW.AUTO && readYunwuListFilter());
+    const all = listableModels(profile).length;
+    const hiddenCount = all - visible.length;
+    return `已勾选 ${visibleSelected} 个 · 已启用 ${visibleEnabled} 个 / 共 ${visible.length} 个${filterActive && hiddenCount ? `（另 ${hiddenCount} 个不支持所选组已隐藏）` : ""}`;
   }
 
   function syncModelSelectionUi(profileId) {
@@ -2331,15 +2413,64 @@
     if (!section) return;
     const selectable = new Set(listableModels(profile));
     const selected = new Set(profile.selectedModels.filter((model) => selectable.has(model)));
+    const disabled = new Set(uniqueStringList(profile.disabledModels));
+    const visible = visibleModelsFor(profile, [...selectable]);
+    const visibleSet = new Set(visible);
     section.querySelectorAll("[data-ms-model]").forEach((checkbox) => {
-      checkbox.checked = selected.has(checkbox.dataset.msModel);
+      const model = checkbox.dataset.msModel;
+      const isChecked = selected.has(model);
+      const off = disabled.has(model);
+      if (checkbox.checked !== isChecked) checkbox.checked = isChecked;
+      const row = checkbox.closest(".ms-api-model");
+      if (!row || !visibleSet.has(model)) return;
+      row.classList.toggle("is-selected", isChecked);
+      row.classList.toggle("is-off", off);
+      row.classList.toggle("is-current", model === profile.imageModel);
+      const tag = row.querySelector(".ms-api-model__tag");
+      if (tag) {
+        tag.classList.toggle("is-selected", isChecked && !off);
+        tag.classList.toggle("is-off", off);
+        const nextTag = isChecked ? (off ? "已勾选" : "已启用") : (isImageModel(model) ? "图片" : "其他");
+        if (tag.textContent !== nextTag) tag.textContent = nextTag;
+      }
+      const toggle = row.querySelector(".ms-api-model__toggle");
+      if (toggle) {
+        if (toggle.hidden === isChecked) toggle.hidden = !isChecked;
+        const nextBtn = off ? "启用" : "禁用";
+        if (toggle.textContent !== nextBtn) toggle.textContent = nextBtn;
+        const nextTitle = off ? "启用：进节点下拉并参与接管" : "停用：保留勾选记录，但不进下拉、不参与接管";
+        if (toggle.title !== nextTitle) toggle.title = nextTitle;
+      }
     });
     const count = section.querySelector(".ms-api-models__count");
     if (count) {
-      count.textContent = `已选择 ${selected.size} 个 / 共 ${selectable.size} 个`;
+      const nextCount = modelsCountText(profile, visible);
+      if (count.textContent !== nextCount) count.textContent = nextCount;
     }
+    const time = section.querySelector("[data-ms-model-time]");
+    if (time) {
+      const timeText = profile.modelsFetchedAt
+        ? `最近拉取 ${new Date(profile.modelsFetchedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`
+        : "";
+      if (time.textContent !== timeText) time.textContent = timeText;
+      if (time.hidden === Boolean(timeText)) time.hidden = !timeText;
+    }
+    const loading = modelRuntime.loading.has(profile.id);
+    const refreshButton = section.querySelector('[data-ms-action="models-refresh"]');
+    if (refreshButton) {
+      if (refreshButton.disabled !== loading) refreshButton.disabled = loading;
+      const nextText = loading ? "拉取中…" : "拉取全部模型";
+      if (refreshButton.textContent !== nextText) refreshButton.textContent = nextText;
+    }
+    const imagesButton = section.querySelector('[data-ms-action="models-images"]');
+    if (imagesButton && imagesButton.disabled !== !(selectable.size && !loading)) imagesButton.disabled = !(selectable.size && !loading);
     const clearButton = section.querySelector('[data-ms-action="models-clear"]');
-    if (clearButton) clearButton.disabled = selected.size === 0;
+    if (clearButton && clearButton.disabled !== (selected.size === 0)) clearButton.disabled = selected.size === 0;
+    const enableButton = section.querySelector('[data-ms-action="models-enable"]');
+    if (enableButton) {
+      const pending = visible.some((m) => selected.has(m) && disabled.has(m));
+      if (enableButton.disabled === pending) enableButton.disabled = !pending;
+    }
   }
 
   function extractModelIds(payload) {
@@ -2455,6 +2586,11 @@
         !profile.modelsFetchedAt || sourceChanged
           ? imageModelCandidates(models)
           : retained;
+      // 首轮/换址的自动勾选＝登记未启用（与手动勾选同口径）；保留旧勾选时 disabled 裁剪到 ⊆ selected
+      profile.disabledModels =
+        !profile.modelsFetchedAt || sourceChanged
+          ? [...profile.selectedModels]
+          : uniqueStringList(profile.disabledModels).filter((m) => profile.selectedModels.includes(m));
       // 模型名框里的值若已不在新列表，清空交回勾选兜底（同 text-api-patch）
       if (profile.imageModel && !models.includes(profile.imageModel)) profile.imageModel = "";
       profile.modelsFetchedAt = Date.now();
@@ -2470,7 +2606,7 @@
         const tail = keyed
           ? `${src === "billing" ? "按该 Key 开通" : "按模型反推该 Key 可用"} ${keyed.length} 个计价分组（${keyed.join("、")}），已用于下方估价。`
           : "未能识别该 Key 的计价分组，暂按全平台分组估价。";
-        showStatus(`已拉取 ${models.length} 个模型，并默认勾选其中 ${profile.selectedModels.length} 个图片模型。${tail}`);
+        showStatus(`已拉取 ${models.length} 个模型，并默认登记（未启用）其中 ${profile.selectedModels.length} 个图片模型；点「启用所勾选」后才进节点下拉。${tail}`);
       }
     } catch (error) {
       profile.modelsError = error?.message || String(error);
@@ -2658,6 +2794,8 @@
     if (force || root.__msRenderedHtml !== nextHtml || root.childElementCount === 0) {
       root.innerHTML = nextHtml;
       root.__msRenderedHtml = nextHtml;
+      // 整卡重建后行模板是空态：逐卡补写勾选/启用状态（行内增量，不再重写列表）
+      profileState.profiles.forEach((profile) => syncModelSelectionUi(profile.id));
     }
     updateSectionCopy(root);
     // 老用户走存储卡路径先设好 profileState，下面首次分支不跑——这里兜底触发一次精确识别。
@@ -2760,6 +2898,7 @@
         imageModel: "",
         modelCatalog: [],
         selectedModels: [],
+        disabledModels: [],
         modelsFetchedAt: 0,
         modelsError: "",
         modelsBaseUrl: "",
@@ -2796,17 +2935,52 @@
     if (action === "models-images") {
       modelScrollRuntime.pending = captureModelScroll(actionButton);
       // 折叠生效时只勾「看得见」的（隐藏的未点名支持所选组，勾了反而对不上列表）
+      // 全选＝全部登记但未启用（避免一键把整表塞进节点下拉），再点「启用所勾选」才生效
       profile.selectedModels = visibleModelsFor(profile, listableModels(profile));
+      profile.disabledModels = [...profile.selectedModels];
       saveProfileState();
       syncModelSelectionUi(profile.id);
       settleModelScroll(actionButton);
-      showStatus(`已选择 ${profile.selectedModels.length} 个图片模型。`);
+      showStatus(`已勾选 ${profile.selectedModels.length} 个图片模型；点「启用所勾选」后才进节点下拉。`);
+      return;
+    }
+
+    if (action === "models-enable") {
+      modelScrollRuntime.pending = captureModelScroll(actionButton);
+      const selectable = new Set(profile.selectedModels);
+      const pending = uniqueStringList(profile.disabledModels).filter((m) => selectable.has(m));
+      if (!pending.length) return;
+      profile.disabledModels = [];
+      syncImageModelField(profile);
+      saveProfileState();
+      syncModelSelectionUi(profile.id);
+      settleModelScroll(actionButton);
+      showStatus(`已启用 ${pending.length} 个图片模型。`);
+      return;
+    }
+
+    // 行内启用/禁用：钮在 label 内，拦下点击防连带翻转勾选框（删记录）
+    if (action === "model-toggle") {
+      event.preventDefault();
+      event.stopPropagation();
+      const model = actionButton.dataset.msModelToggle;
+      if (!model) return;
+      const disabled = new Set(uniqueStringList(profile.disabledModels));
+      if (disabled.has(model)) disabled.delete(model);
+      else if (profile.selectedModels.includes(model)) disabled.add(model);
+      profile.disabledModels = [...disabled].filter((m) => profile.selectedModels.includes(m));
+      syncImageModelField(profile);
+      saveProfileState();
+      syncModelSelectionUi(profile.id);
+      showStatus(disabled.has(model) ? `已禁用「${model}」：保留勾选记录，不进下拉。` : `已启用「${model}」。`);
       return;
     }
 
     if (action === "models-clear") {
       modelScrollRuntime.pending = captureModelScroll(actionButton);
       profile.selectedModels = [];
+      profile.disabledModels = [];
+      syncImageModelField(profile);
       saveProfileState();
       syncModelSelectionUi(profile.id);
       settleModelScroll(actionButton);
@@ -2976,20 +3150,30 @@
     const found = profileCardFor(checkbox);
     if (!found) return;
     const allowed = new Set(listableModels(found.profile));
+    const model = checkbox.dataset.msModel;
     const selected = new Set(
-      found.profile.selectedModels.filter((model) => allowed.has(model)),
+      found.profile.selectedModels.filter((item) => allowed.has(item)),
     );
-    if (checkbox.checked) selected.add(checkbox.dataset.msModel);
-    else selected.delete(checkbox.dataset.msModel);
-    found.profile.selectedModels = found.profile.modelCatalog.filter((model) =>
-      allowed.has(model) && selected.has(model),
+    const disabled = new Set(uniqueStringList(found.profile.disabledModels));
+    if (checkbox.checked) {
+      selected.add(model);
+      disabled.add(model); // 新勾选＝登记未启用（与 ComfyUI 工作流同口径）
+    } else {
+      selected.delete(model);
+      disabled.delete(model); // 不变式：disabled ⊆ selected
+    }
+    found.profile.selectedModels = found.profile.modelCatalog.filter((item) =>
+      allowed.has(item) && selected.has(item),
     );
+    found.profile.disabledModels = [...disabled].filter((item) => selected.has(item));
+    syncImageModelField(found.profile);
     saveProfileState();
     syncModelSelectionUi(found.profile.id);
     settleModelScroll(checkbox);
   }
 
-  // model-combo-patch 用：返回该卡可选图片模型（all）与已勾选（selected）。
+  // model-combo-patch 用：返回该卡可选图片模型（all）与已启用（selected）——
+  // selected 口径＝勾选集减 disabled（节点下拉/接管候选只列已启用，与 text/video/voice 一致）。
   window.__MS_API_PROFILES_PATCH__ = {
     version: "20261211-18",
     requestConfigWrite,
@@ -2998,17 +3182,20 @@
       if (!profile) return { all: [], selected: [] };
       return {
         all: listableModels(profile),
-        selected: profile.selectedModels.filter((model) =>
-          new Set(listableModels(profile)).has(model),
-        ),
+        selected: enabledImageModels(profile),
       };
     },
     // model-patch 云雾节点下拉用：点选模型=写该卡「模型名」框（与设置页同一字段同一落盘），
-    // 传空串＝清除接管、云雾回到内置预设映射。
+    // 传空串＝清除接管、云雾回到内置预设映射。节点上选了就是要发它：同步补启用。
     setImageModel: (id, value) => {
       const profile = profileState?.profiles.find((item) => item.id === id);
       if (!profile) return false;
       profile.imageModel = String(value || "").trim();
+      if (profile.imageModel && profile.selectedModels.includes(profile.imageModel)) {
+        profile.disabledModels = uniqueStringList(profile.disabledModels).filter(
+          (m) => m !== profile.imageModel,
+        );
+      }
       saveProfileState();
       renderManager(false);
       return true;

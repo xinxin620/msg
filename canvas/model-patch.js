@@ -79,6 +79,11 @@
     const selected = Array.isArray(profile.selectedModels)
       ? profile.selectedModels
       : [];
+    // 两态口径：启用集＝selected−disabled（缺省＝全启用，旧数据兼容）；禁用＝退出节点下拉与接管
+    const disabled = new Set(
+      (Array.isArray(profile.disabledModels) ? profile.disabledModels : [])
+        .map((model) => String(model || "").trim()),
+    );
     const catalog = Array.isArray(profile.modelCatalog)
       ? new Set(profile.modelCatalog)
       : null;
@@ -87,6 +92,7 @@
       .map((model) => String(model || "").trim())
       .filter((model) => {
         if (!model || seen.has(model)) return false;
+        if (disabled.has(model)) return false;
         if (catalog && !catalog.has(model)) return false;
         seen.add(model);
         return true;
@@ -660,7 +666,7 @@
       const family = familyOf(requestedModel);
       const selectedModels = selectedModelsForActiveProfile();
       if (!selectedModels.length) {
-        throw new Error("当前第三方 API 配置未勾选模型，请先到「图片API来源设置」拉取并勾选。");
+        throw new Error("当前第三方 API 配置没有已启用的模型，请先到「图片API来源设置」拉取、勾选并启用。");
       }
       // 触发标签显示的是 lastPicked（patchTrigger 全局改写），但新建节点的
       // data.model 仍是 bundle 默认（banana 家族）：只按请求家族取 choice 会
@@ -784,7 +790,7 @@
     if (!models.length) {
       const note = document.createElement("div");
       note.className = "ms-model-list__empty";
-      note.textContent = "当前第三方配置还没有勾选模型。请到「模型与接口设置 → 图片API来源设置」拉取并勾选。";
+      note.textContent = "当前第三方配置还没有启用模型。请到「模型与接口设置 → 图片API来源设置」拉取、勾选并启用。";
       wrap.appendChild(note);
     }
     return wrap;
@@ -815,7 +821,10 @@
     } catch { /* 走兜底 */ }
     const profile = activeProfile();
     if (!profile?.builtin || !Array.isArray(profile.selectedModels)) return [];
-    return profile.selectedModels;
+    const disabled = new Set(
+      (Array.isArray(profile.disabledModels) ? profile.disabledModels : []).map((m) => String(m || "").trim()),
+    );
+    return profile.selectedModels.filter((m) => !disabled.has(String(m || "").trim()));
   }
 
   function buildYunwuList(dropdown) {
@@ -887,7 +896,7 @@
     if (!models.length) {
       const note = document.createElement("div");
       note.className = "ms-model-list__empty";
-      note.textContent = "云雾还没有勾选模型。到「图片API来源设置」拉取并勾选后即可在这里选。";
+      note.textContent = "云雾还没有启用模型。到「图片API来源设置」拉取、勾选并启用后即可在这里选。";
       wrap.appendChild(note);
     }
     return wrap;
