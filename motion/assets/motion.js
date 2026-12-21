@@ -1543,6 +1543,22 @@
     markDirty(); render();
     toast(`已删 ${orphans.length} 张未使用参考图`);
   }
+  // 图池逐张删：refs/ 是共用存放处，可能多段引用 → 删文件后那些段引用变红虚线悬空，各自点 × 摘
+  async function delPoolRef(r) {
+    const users = currentSegs().filter((s) => (s.refs || []).includes(r.name)).map((s) => s.id);
+    const msg = users.length
+      ? `从 refs/ 删掉「${r.name}」？\n它正被 ${users.join("、")} 引用，删后这些段会显示红色失效项，需各自点 × 摘掉引用。\n（只删这一个文件，不可恢复）`
+      : `从 refs/ 删掉「${r.name}」？（没有任何段引用，只删这一个文件，不可恢复）`;
+    if (!window.confirm(msg)) return;
+    try { await FS.removeFile(state.token, r.path); }
+    catch (e) { toast(`删除失败：${errText(e)}`, true); return; }
+    const u = state.refThumbs[r.name];
+    if (u) URL.revokeObjectURL(u);
+    delete state.refThumbs[r.name];
+    await reloadRefs();
+    markDirty(); render();
+    toast(`已删「${r.name}」`);
+  }
   function refThumbUrl(r) {
     if (!(r.name in state.refThumbs)) {
       state.refThumbs[r.name] = "";
@@ -2400,6 +2416,15 @@
         seg.refs = [...(seg.refs || []), r.name];
         markDirty(); render(); flushSegs();
       });
+      // 图池 ×＝从 refs/ 删这个文件（共用存放处）；其它段引用它会变红虚线悬空，可各自摘
+      const x = el("button", "ref-x", "×");
+      x.type = "button";
+      x.title = "从 refs/ 删掉这张图（不可恢复）";
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        delPoolRef(r);
+      });
+      chip.appendChild(x);
       offRow.appendChild(chip);
     });
     // 图池＝refs/ 全量共用存放处，默认收起；否则每段都摊一池子图，看着像"全局图又回来了"
