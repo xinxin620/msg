@@ -251,12 +251,27 @@
     });
     const addBtn = el("button", "ref-add");
     addBtn.type = "button";
-    addBtn.title = card.backend === "api" ? "图片 API 后端不支持参考图，切 ComfyUI 可用" : "添加参考图（本地 / 姿势库）";
+    addBtn.title = "添加参考图（本地 / 姿势库）";
     addBtn.appendChild(svgIcon("s-icon-plus"));
     addBtn.disabled = (card.refs || []).length >= D().MAX_REFS;
     addBtn.addEventListener("click", stop(() => openRefModal(card)));
     refs.appendChild(addBtn);
-    if (card.backend === "api" && (card.refs || []).length) refs.appendChild(el("span", "refs-off", "API 后端用不了参考图"));
+    // API 后端有参考图通道了，但请求体按模型族限张（gpt/banana 分流，见 story-img refCapFor）；超出的不喂，说清楚别静默。
+    // 模型空＝走中转默认模型、族未知，不猜上限，交给后端报错。模型下拉切换时原地刷新（mSel 不 patchCard，否则丢焦点）。
+    let syncRefCap = null;
+    if (card.backend === "api") {
+      let refCapHint = null;
+      syncRefCap = () => {
+        if (refCapHint) { refCapHint.remove(); refCapHint = null; }
+        if (!card.model || !(card.refs || []).length) return;
+        const cap = IMG().refCapFor(IMG().familyOf(card.model));
+        if (card.refs.length > cap) {
+          refCapHint = el("span", "refs-off", `API 后端最多喂前 ${cap} 张，多出的 ${card.refs.length - cap} 张不生效`);
+          refs.appendChild(refCapHint);
+        }
+      };
+      syncRefCap();
+    }
     root.appendChild(refs);
 
     // 选项行
@@ -344,7 +359,7 @@
       ((transit && transit.models) || []).forEach((m) => {
         const op = el("option", null, modelLabel(m)); op.value = m; if (card.model === m) op.selected = true; mSel.appendChild(op);
       });
-      mSel.addEventListener("change", () => { card.model = mSel.value; touch(card); });
+      mSel.addEventListener("change", () => { card.model = mSel.value; touch(card); syncRefCap && syncRefCap(); });
       opts.appendChild(mSel);
       const rSel = el("select");
       RATIO_OPTIONS.forEach((r) => { const op = el("option", null, r); op.value = r; if ((card.ratio || "auto") === r) op.selected = true; rSel.appendChild(op); });
@@ -904,6 +919,7 @@
       imageSize: card.imageSize || "1K",
       model: card.model || "",
       profileId: card.profileId || state.api.profileId,
+      refs: (card.refs || []).filter((r) => r.blob).map((r) => ({ blob: r.blob, name: r.name })),
       signal,
     });
     return I.resultToBlob(res, signal);

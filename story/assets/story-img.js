@@ -437,6 +437,58 @@
       return { payload: null, text };
     }
   }
+  /* ===== 参考图 → 上游 base64：先压成 jpeg dataURL 再塞进 images 数组（对齐画布 gv/cv：大图直接发会把 body 撑爆） ===== */
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onerror = () => reject(new Error("参考图读取失败"));
+      r.onload = () => resolve(String(r.result));
+      r.readAsDataURL(blob);
+    });
+  }
+  // dataURL → Blob（原生 edits 的 multipart 要 File，不能直接塞 dataURL）
+  function dataUrlToBlob(dataUrl) {
+    const m = /^data:([^;,]+);base64,(.*)$/i.exec(String(dataUrl || ""));
+    if (!m) return new Blob([], { type: "image/jpeg" });
+    const bin = atob(m[2].replace(/\s+/g, ""));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: m[1] });
+  }
+  async function refToDataUrl(src, i) {
+    const blob = src instanceof Blob ? src : src && src.blob instanceof Blob ? src.blob : null;
+    if (blob) {
+      const dataUrl = await blobToDataUrl(blob);
+      try {
+        const bitmap = await new Promise((resolve, reject) => {
+          const im = new Image();
+          im.onload = () => resolve(im);
+          im.onerror = () => reject(new Error("解码失败"));
+          im.src = dataUrl;
+        });
+        const maxSide = 1536;
+        const w = bitmap.naturalWidth || bitmap.width, h = bitmap.naturalHeight || bitmap.height;
+        const scale = Math.min(1, maxSide / Math.max(w, h));
+        const cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(w * scale));
+        cv.height = Math.max(1, Math.round(h * scale));
+        const ctx = cv.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(bitmap, 0, 0, cv.width, cv.height);
+        return cv.toDataURL("image/jpeg", 0.82);
+      } catch (_) {
+        return dataUrl; // 压不动就原样发（webp 解码偶发失败等），别让参考图直接消失
+      }
+    }
+    if (typeof src === "string" && src) return src; // 已是 dataURL/URL
+    throw new Error(`第 ${i + 1} 张参考图无法读取`);
+  }
+  // 张数上限按后端分流（同 docs/story-video.md「必须按后端分流」）：gpt 系实测能吃更多，banana 少
+  const REF_CAP_GPT = 6;
+  const REF_CAP_BANANA = 3;
+  function refCapFor(family) { return family === "gpt" ? REF_CAP_GPT : REF_CAP_BANANA; }
+
   function upstreamMessage(payload, text) {
     const error = payload?.error;
     const value =
@@ -538,28 +590,50 @@
     return pollGrsaiResult({ base, apiKey, taskId, signal });
   }
 
-  /* ===== 云雾/openlux 原生：banana→:generateContent，gpt→/v1/images/generations ===== */
-  async function submitNative({ base, apiKey, model, prompt, aspectRatio, imageSize, signal }) {
+  /* ===== 云雾/openlux 原生：banana→:generateContent，gpt→/v1/images/generations（有参考图走 edits） ===== */
+  async function submitNative({ base, apiKey, model, prompt, aspectRatio, imageSize, refs, signal }) {
     const family = familyOf(model);
-    let url, body;
+    const refUrls = Array.isArray(refs) ? refs.filter(Boolean) : [];
+    const hasRefs = refUrls.length > 0;
+    let url, body, multipart = false;
     if (family === "gpt") {
-      url = `${base}/v1/images/generations`;
-      body = JSON.stringify({
-        model, prompt: prompt || " ",
-        size: pixelSizeFromSize({ size: "", model, aspectRatio: aspectRatio || "16:9", imageSize: imageSize || "2K" }),
-      });
+      const size = pixelSizeFromSize({ size: "", model, aspectRatio: aspectRatio || "16:9", imageSize: imageSize || "2K" });
+      if (hasRefs) {
+        // 对齐画布原生 edits：multipart + 字段 image（可重复）→ /v1/images/edits
+        url = `${base}/v1/images/edits`;
+        const fd = new FormData();
+        fd.append("model", model);
+        fd.append("prompt", prompt || " ");
+        fd.append("n", "1");
+        fd.append("size", size);
+        fd.append("quality", qualityForModel(model, "", imageSize || "2K"));
+        refUrls.forEach((d, i) => { const b = dataUrlToBlob(d); fd.append("image", new File([b], `reference-${i + 1}.jpg`, { type: b.type || "image/jpeg" })); });
+        body = fd;
+        multipart = true;
+      } else {
+        url = `${base}/v1/images/generations`;
+        body = JSON.stringify({ model, prompt: prompt || " ", size });
+      }
     } else {
       url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const parts = [{ text: prompt || " " }];
+      refUrls.forEach((d) => {
+        const m = /^data:([^;,]+);base64,(.*)$/i.exec(d);
+        if (m) parts.push({ inlineData: { mimeType: m[1], data: m[2].replace(/\s+/g, "") } });
+      });
       body = JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt || " " }] }],
+        contents: [{ role: "user", parts }],
         generationConfig: { imageConfig: { aspectRatio: aspectRatio || "16:9", imageSize: (imageSize || "2K").toUpperCase() } },
       });
     }
+    const headers = multipart
+      ? { Accept: "application/json", Authorization: `Bearer ${apiKey}` } // FormData 交给浏览器带 boundary
+      : { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${apiKey}` };
     const response = await withTimeout(
       (sig) =>
         requestUpstream(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${apiKey}` },
+          headers,
           body,
           signal: sig,
         }),
@@ -568,8 +642,10 @@
     );
     const { payload, text } = await readResponsePayload(response);
     if (!response.ok) throw upstreamError("出图", response, payload, text);
-    const found = extractUrls(payload) || extractNativeImages(payload);
+    const found = extractUrls(payload);
     if (found.length) return found;
+    const inline = extractNativeImages(payload);
+    if (inline.length) return inline;
     throw new Error(`出图未返回图片地址：${upstreamMessage(payload, text)}`);
   }
   // 原生端点常把 base64 放在 candidates[].content.parts[].inlineData.data（gemini）或 data[].b64_json（openai）。
@@ -590,18 +666,22 @@
   }
 
   /* ===== 对外：出图，返回 { dataUrl } 或 { url }。profileId/model 缺省=画布当前启用中转+自动模型。 ===== */
-  async function generateImage({ prompt, size, aspectRatio, imageSize, model, profileId, signal } = {}) {
+  async function generateImage({ prompt, size, aspectRatio, imageSize, model, profileId, refs, signal } = {}) {
     const active = activeImageProfile();
     const cfg = resolveImageConfig(profileId || (active ? active.id : ""), model || "");
     if (!cfg.ready || !cfg.model) {
       throw new Error(`图片 API 未就绪（缺少：${cfg.missing.join("、")}）。请先到「设置 · API设置」补全图片 API 配置。`);
     }
     const isGrsai = /grsai/i.test(cfg.base);
+    const family = familyOf(cfg.model);
+    // 参考图压成 base64 并按后端限张（gpt/banana 分流）。无参考图时 urls 空，行为与旧版一致。
+    const rawRefs = Array.isArray(refs) ? refs.filter(Boolean).slice(0, refCapFor(family)) : [];
+    const refUrls = await Promise.all(rawRefs.map((r, i) => refToDataUrl(r, i)));
     let urls;
     if (isGrsai) {
-      urls = await submitGrsai({ base: cfg.base, apiKey: cfg.key, model: cfg.model, prompt, size, aspectRatio, imageSize, urls: [], signal });
+      urls = await submitGrsai({ base: cfg.base, apiKey: cfg.key, model: cfg.model, prompt, size, aspectRatio, imageSize, urls: refUrls, signal });
     } else {
-      urls = await submitNative({ base: cfg.base, apiKey: cfg.key, model: cfg.model, prompt, aspectRatio, imageSize, signal });
+      urls = await submitNative({ base: cfg.base, apiKey: cfg.key, model: cfg.model, prompt, aspectRatio, imageSize, refs: refUrls, signal });
     }
     const result = urls[0] || "";
     if (!result) throw new Error("出图未返回图片地址。");
@@ -1421,7 +1501,7 @@
   }
 
   window.__MS_STORY_IMG__ = {
-    imageConfig, generateImage, resultToBlob, familyOf,
+    imageConfig, generateImage, resultToBlob, familyOf, refCapFor,
     // 图片 API 中转 / 模型（只读画布配置，供确认台切换，不写回）
     activeImageProfile, resolveImageConfig, imageTransits, transitDefaultModel, imageModelCandidates,
     // 价目表（画布 usage-meter 同源）：模型下拉追加「（单价 · 分辨率）」后缀
