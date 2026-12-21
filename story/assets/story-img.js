@@ -652,7 +652,7 @@
     const url = normalizeComfyUrl(profile.baseUrl);
     const list = Array.isArray(profile.selectedWorkflows) ? profile.selectedWorkflows : [];
     const paths = list
-      .filter((item) => !item || typeof item !== "object" || item.enabled !== false) // 设置里「已禁用」的不进候选
+      .filter((item) => !item || typeof item !== "object" || item.enabled !== false) // 勾选但未启用的不进候选
       .map((item) => (typeof item === "string" ? item : item && item.path))
       .filter(Boolean);
     if (!paths.length && profile.selectedWorkflow && typeof profile.selectedWorkflow.path === "string") {

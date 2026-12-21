@@ -18,7 +18,7 @@
 - **建节点必须 `type:"canvasNode"`**：bundle 只注册 `gw={canvasNode:sw}`，`type:"custom"` 落 React Flow fallback、不渲染 `.canvas-node__handle` 永远连不上；handle 只被展开态 `!R` 门控与 category 无关→`category:"comfy"` 不在枚举也出 handle；旧 custom 节点由 `migrateLegacyComfyNodes()` 升级。建完调 `measureNode`（共同契约）。
 - **后端下拉**（`data-crow="backend"`）：默认「自动分配」＝`POOL().pickTarget`，可钉任一台（含池外卡）。`comfyBackendId` 由下拉独占（空＝自动），成功只写 `comfyLastBackendId`/`comfyLastBackendName` 回显。把成功 target 写回 `comfyBackendId`＝跑一次静默钉死不再摊派，勿回归。`startRun` 拆 wrapper + `runOnTarget`，上传/提交/轮询全程钉同一 target。
 - **工作流下拉**：只列启用配置里已勾选**且启用**的（绑 `selectedWorkflows`），严格按勾选过滤，绝不给已选路径留位；已绑 `comfyWorkflowPath` 不受显隐影响（标红、`startRun` 按它读盘不查勾选，绝不清绑定）。`checkedPathsOf`/`selectedWorkflowsOf` 不按 baseUrl 过滤。
-  - **勾选条目可「禁用」**（设置工作流列表每行「禁用/启用」钮）：只翻条目 `enabled=false`，保留勾选记录（重新启用免再勾选+校验），但被 `selectedWorkflowsOf`/`checkedPathsOf` 剔出——画布节点/数字人/工坊/story 出图出片下拉全不显、不逐个读取。`checkedEntriesOf`＝含禁用原样（仅 `migrate` 用，防下次读取丢旁路）；取消勾选仍＝删记录。
+  - **勾选≠启用**：新勾选/「全选」写入 `enabled=false`（仅登记，校验照做），点行上「启用/禁用」钮或顶部「启用所勾选」批量置 `enabled=true` 才生效。未启用项被 `selectedWorkflowsOf`/`checkedPathsOf` 剔出（各页下拉不显、不逐个读取），但记录保留（再启用免重勾+校验）。`checkedEntriesOf`＝含未启用原样（仅 `migrate` 用）；取消勾选仍＝删记录。缺 `enabled` 旧条目视为已启用。
 - **参数面板**：`convert()`+`editableFields()`+`ensureObjectInfo` 现算标量，扁平列表 + 手动置顶。combo 判定兼容 `[选项数组,{...}]` 与 `["COMBO",{options:[...]}]`（只认 `Array.isArray(spec[1])` 会把 ResolutionSelector 的 aspect_ratio 误判 text）。
   常用参数按节点各存 `node.data.comfyPinnedParams`（`["wfNodeId:key"]`），全局默认仅节点从没置顶时继承；「以本节点为准」＝`publishPinsFromNode` 只写全局默认；置顶排序 ◀/▶；控件外层用 `div` 不用 `label`（label 把点文字转发给内部首 button，「点哪都在置顶」）。
   危险参数硬上限 `PARAM_CAPS`+`capParamValue`：批量≤16/步数≤50/CFG≤10/降噪≤1（commit 与合并两处钉死），`capMax()` 取 object_info 与硬上限较小值。值按节点存 `node.data.comfyParams`，`startRun` 在提示词 edits 之前并入同一 `applyEdits`（键互斥）。

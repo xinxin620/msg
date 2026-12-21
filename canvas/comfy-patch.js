@@ -133,14 +133,15 @@
       nodeCount: Number.isFinite(item.nodeCount) ? item.nodeCount : 0,
       fetchedAt: Date.now(),
       baseUrl: url,
-      enabled: true,
+      // 勾选≠启用：新勾的默认未启用（显式写 false），点「启用」才进各页下拉
+      enabled: false,
     });
     profile.selectedWorkflows = list;
     return index < 0;
   }
 
-  // 已勾选条目的「启用/禁用」旁路：只翻 enabled，记录留着（重新启用免再勾选+校验）。
-  // 消费方（画布节点下拉、story 出图出片、__MS_COMFY__）一律过滤禁用项。
+  // 已勾选条目的「启用/禁用」：只翻 enabled，记录留着（重新启用免再勾选+校验）。
+  // 消费方（画布节点下拉、story 出图出片、__MS_COMFY__）一律过滤未启用项。
   function toggleWorkflowEnabled(profile, path) {
     const entry = (profile.selectedWorkflows || []).find(one => one.path === path);
     if (!entry) return;
@@ -373,8 +374,8 @@
             <span class="ms-comfy__workflow-name">${escapeHtml(item.name)}</span>
             <span class="ms-comfy__workflow-meta">${formatBytes(item.size)} · ${formatWorkflowTime(item.modified)}${isSelected && picked?.nodeCount ? ` · ${picked.nodeCount} 个节点` : ""}</span>
           </span>
-          ${isSelected ? `<button type="button" class="ms-comfy__workflow-toggle" data-ms-comfy-workflow-toggle="${index}" title="${isOff ? "恢复启用：重新进画布节点/数字人/工坊下拉" : "先禁用：保留勾选记录，但不进任何下拉（免重新校验）"}">${isOff ? "启用" : "禁用"}</button>` : ""}
-          <span class="ms-comfy__workflow-tag${isSelected ? " is-selected" : ""}${isOff ? " is-off" : ""}">${isBusy ? "读取中" : isSelected ? (isOff ? "已禁用" : "已选") : "选用"}</span>
+          ${isSelected ? `<button type="button" class="ms-comfy__workflow-toggle" data-ms-comfy-workflow-toggle="${index}" title="${isOff ? "启用：进画布节点/数字人/工坊下拉" : "停用：保留勾选记录，但不进任何下拉（免重新校验）"}">${isOff ? "启用" : "禁用"}</button>` : ""}
+          <span class="ms-comfy__workflow-tag${isSelected ? " is-selected" : ""}${isOff ? " is-off" : ""}">${isBusy ? "读取中" : isSelected ? (isOff ? "已勾选" : "已启用") : "选用"}</span>
         </label>`;
     }).join("") : `<div class="ms-comfy__workflow-empty">${cache?.loading ? "正在读取…" : "暂无可选工作流"}</div>`;
 
@@ -398,6 +399,7 @@
           </div>
           <div class="ms-comfy__workflows-actions">
             <button type="button" class="ms-comfy__workflows-button ms-comfy__workflows-button--primary" data-ms-comfy-action="refresh-workflows">刷新列表</button>
+            <button type="button" class="ms-comfy__workflows-button ms-comfy__workflows-button--primary" data-ms-comfy-action="enable-checked-workflows" title="把所有已勾选但未启用的工作流一次性启用，进入画布节点/数字人/工坊下拉">启用所勾选</button>
             <button type="button" class="ms-comfy__workflows-button" data-ms-comfy-action="select-all-workflows">全选</button>
             <button type="button" class="ms-comfy__workflows-button" data-ms-comfy-action="clear-workflow">清空</button>
           </div>
@@ -405,7 +407,7 @@
         <input class="ms-api-card__input ms-comfy__workflow-search" data-ms-comfy-workflow-search type="search" autocomplete="off" placeholder="搜索工作流名称或路径" />
         <div data-ms-comfy-workflow-message hidden></div>
         <div class="ms-comfy__workflows-list" data-ms-comfy-workflow-list></div>
-        <p class="ms-comfy__footnote">可勾选多个工作流；画布上的 ComfyUI 节点下拉只列出这里勾选的项。</p>
+        <p class="ms-comfy__footnote">可勾选多个工作流；勾选只是登记，点行上「启用」或顶部「启用所勾选」后才进画布节点/数字人/工坊下拉。</p>
       </div>`;
   }
 
@@ -451,7 +453,7 @@
       tag?.classList.toggle("is-off", off);
       // 同上：同值也产生 childList 记录，比较后再写。
       if (tag && !row?.classList.contains("is-busy")) {
-        const nextTag = checked ? (off ? "已禁用" : "已选") : "选用";
+        const nextTag = checked ? (off ? "已勾选" : "已启用") : "选用";
         if (tag.textContent !== nextTag) tag.textContent = nextTag;
       }
       const toggle = row?.querySelector(".ms-comfy__workflow-toggle");
@@ -837,9 +839,25 @@
         nodeCount: 0,
         fetchedAt: 0,
         baseUrl: url,
+        enabled: false, // 全选＝批量登记勾选，同样默认未启用，点「启用所勾选」生效
       }));
       saveComfyState();
-      cache.notice = { kind: "ok", text: `已勾选全部 ${items.length} 个工作流。` };
+      cache.notice = { kind: "ok", text: `已勾选全部 ${items.length} 个工作流（未启用）。点「启用所勾选」一次性启用。` };
+      renderWorkflowPanel(profile);
+      return;
+    }
+    if (action === "enable-checked-workflows") {
+      const pending = (profile.selectedWorkflows || []).filter(one => one.enabled === false);
+      if (!pending.length) {
+        const cache = workflowCache(profile, true);
+        if (cache) cache.notice = { kind: "", text: "没有待启用的勾选：已勾选的工作流都已启用。" };
+        renderWorkflowPanel(profile);
+        return;
+      }
+      pending.forEach(one => { one.enabled = true; });
+      saveComfyState();
+      const cache = workflowCache(profile, true);
+      if (cache) cache.notice = { kind: "ok", text: `已启用 ${pending.length} 个勾选的工作流，进入各页下拉。` };
       renderWorkflowPanel(profile);
       return;
     }
@@ -890,7 +908,7 @@
       if (!found || !item) return;
       toggleWorkflowEnabled(found.profile, item.path);
       const off = (found.profile.selectedWorkflows || []).find(one => one.path === item.path)?.enabled === false;
-      cache.notice = { kind: "", text: off ? `已禁用「${item.name}」：保留勾选记录，不进任何下拉。` : `已启用「${item.name}」。` };
+      cache.notice = { kind: "", text: off ? `已停用「${item.name}」：保留勾选记录，不进任何下拉。` : `已启用「${item.name}」：进入各页下拉。` };
       renderWorkflowPanel(found.profile);
       return;
     }
