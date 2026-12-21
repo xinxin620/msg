@@ -392,10 +392,16 @@ details summary:hover { color: var(--text); }
 .seg-refs .ref-pick:hover { border-color: var(--secondary); }
 .seg-refs .ref-pick.is-on { border-color: var(--secondary); background: rgba(33, 113, 204, 0.1); color: var(--secondary); }
 .seg-refs .ref-pick.is-on::before { background: var(--secondary); }
-/* 已挂未选：仍留在「已挂」行，掉选中色＋缩略图压暗，出片不喂（× 才摘回图池） */
-.seg-refs .ref-pick.is-off { opacity: 0.72; }
-.seg-refs .ref-pick.is-off .ref-th { filter: grayscale(0.85); opacity: 0.6; }
-.seg-refs .ref-pick.is-off .ref-no { opacity: 0.55; }
+/* 已挂未选：仍留在「已挂」行，虚线框＋缩略图压灰＋左上角「未选」角标，出片不喂（× 才摘回图池） */
+.seg-refs .ref-pick.is-off { border-style: dashed; border-color: var(--muted-deep); }
+.seg-refs .ref-pick.is-off .ref-th { filter: grayscale(0.9); opacity: 0.5; }
+.seg-refs .ref-pick.is-off .ref-no { opacity: 0.5; }
+.seg-refs .ref-pick.is-off::after {
+  content: "未选"; position: absolute; top: -7px; left: 18px; z-index: 1;
+  font-size: 9.5px; font-weight: 700; line-height: 1; letter-spacing: 0.02em;
+  color: var(--text-soft); background: var(--surface-raised);
+  border: 1px solid var(--border-strong); border-radius: 999px; padding: 2px 6px;
+}
 .seg-refs .ref-pick.is-miss { border-style: dashed; border-color: var(--danger); background: rgba(229, 77, 66, 0.08); color: var(--danger); }
 .seg-refs .ref-pick.is-miss::before { background: var(--danger); }
 /* 参考图大图弹层：入口＝已挂 chip 的放大镜按钮（点 chip 本体＝取消挂载）。z 压过工作流弹层(40)/toast(20) */
