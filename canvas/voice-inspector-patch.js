@@ -860,7 +860,7 @@
     const header = document.createElement("div");
     header.className = CARD_CLASS + "__menu-header";
     header.textContent = profile
-      ? `${profile.name || "语音 API"} · 已勾选 ${models.length} 个模型`
+      ? `${profile.name || "语音 API"} · 已启用 ${models.length} 个模型`
       : "语音 API 设置未就绪";
     menu.appendChild(header);
 
@@ -891,7 +891,7 @@
             return;
           }
           try {
-            // 先补勾选（pickVoiceModel 只认勾选集合），再写节点模型字段
+            // 先补启用（pickVoiceModel 只认启用集），再写节点模型字段
             window.__MS_VOICE_API_PATCH__?.selectModel?.(model);
             st.updateNodeData(node.id, { audioModelId: model });
             closeModelMenu();
@@ -906,7 +906,7 @@
       const empty = document.createElement("div");
       empty.className = CARD_CLASS + "__menu-empty";
       empty.textContent = profile
-        ? "当前语音 API 还没有勾选模型，请到设置里拉取并勾选。"
+        ? "当前语音 API 还没有启用模型，请到设置里拉取、勾选并启用。"
         : "请先完成语音 API 来源设置。";
       menu.appendChild(empty);
       const settings = document.createElement("button");
@@ -914,7 +914,7 @@
       settings.className = CARD_CLASS + "__menu-item";
       const label = document.createElement("span");
       label.className = CARD_CLASS + "__menu-name";
-      label.textContent = "去设置勾选模型";
+      label.textContent = "去设置启用模型";
       settings.appendChild(label);
       settings.addEventListener("click", ev => {
         ev.preventDefault();

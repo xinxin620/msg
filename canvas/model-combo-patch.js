@@ -187,7 +187,7 @@
     const value = String(input.value || "").trim();
     const typed = filterText.trim().toLowerCase();
     const picked = typed ? all.filter((m) => m.toLowerCase().includes(typed)) : all.slice();
-    // 已勾选的排前面，其余按原名排序
+    // 已启用的排前面，其余按原名排序
     const on = new Set(selected);
     picked.sort((a, b) => (Number(on.has(b)) - Number(on.has(a))) || a.localeCompare(b));
     rows = [];
@@ -220,7 +220,7 @@
         } else if (on.has(model)) {
           const tag = document.createElement("span");
           tag.className = "ms-mc-tag";
-          tag.textContent = "已勾选";
+          tag.textContent = "已启用";
           row.appendChild(tag);
         }
         row.addEventListener("pointerdown", (e) => e.preventDefault());

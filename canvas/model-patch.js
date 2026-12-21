@@ -100,7 +100,7 @@
   }
 
   // 图片卡「模型名」框（同 text/video/voice 的 textModel）：第三方出图默认模型。
-  // 仅当它在已勾选集合里才算数，否则交回 lastPicked/家族/首个勾选兜底。
+  // 仅当它在启用集里才算数，否则交回 lastPicked/家族/首个启用项兜底。
   function activeImageModel() {
     const profile = activeProfile();
     if (!profile || profile.builtin) return "";
@@ -807,14 +807,14 @@
     dropdown.appendChild(buildList(dropdown, base));
   }
 
-  /* ---------- 云雾节点下拉：注入「已勾选模型」段 ----------
-     与第三方一致**隐藏原生 4 预设**，只列该卡**已勾选**的图片模型（与设置页勾选一致、所见即所勾）；
+  /* ---------- 云雾节点下拉：注入「已启用模型」段 ----------
+     与第三方一致**隐藏原生 4 预设**，只列该卡**已启用**的图片模型（勾选≠启用，与设置页一致、所见即所启）；
      点选＝点同家族预设（定端点，隐藏不影响 click）+ 写云雾卡「模型名」框（定模型），
      复用 rewriteYunwuImage 就地改写，与设置页框同一字段。
      常驻「跟随内置预设映射」行＝清框回内置映射（尺寸感知），是唯一的回退入口。 */
 
   function yunwuCatalogModels() {
-    // 只列已勾选（曾列全部 catalog，用户要求改回与勾选一致）。
+    // 只列已启用（曾列全部 catalog，用户要求改回与启用集一致）。
     try {
       const choices = window.__MS_API_PROFILES_PATCH__?.modelChoices?.(VENDOR_ID);
       if (choices?.selected?.length) return choices.selected;
@@ -847,7 +847,7 @@
         ? `已指定模型 · ${box}`
         : `已指定 ${box}（与当前预设家族不符，本节点仍按内置映射）`;
     } else {
-      header.textContent = "云雾已勾选模型（点选后按此模型出图）";
+      header.textContent = "云雾已启用模型（点选后按此模型出图）";
     }
     wrap.appendChild(header);
 

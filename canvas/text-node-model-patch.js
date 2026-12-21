@@ -424,7 +424,7 @@
     const chosen = currentModel(profile, models);
     if (chosen) setTriggerLabel(select, chosen);
     else {
-      // 不接管（无显式模型名、无勾选）＝走 bundle 默认，标签必须还原原生名，
+      // 不接管（无显式模型名、无启用项）＝走 bundle 默认，标签必须还原原生名，
       // 残留上一次的模型名就是显示≠实发。
       const span = triggerSpan(select);
       if (span?.dataset.msTextNativeLabel) span.textContent = span.dataset.msTextNativeLabel;

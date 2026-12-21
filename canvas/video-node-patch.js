@@ -310,7 +310,7 @@
     }
 
     seq += 1;
-    // 新建默认模型：跟随当前启用卡勾选的第一个模型，不再写死 veo3fast。
+    // 新建默认模型：跟随当前启用卡首个启用模型，不再写死 veo3fast。
     const av = window.__MS_VIDEO_API__;
     const defaultModel = (av && ((av.videoModels && av.videoModels[0]) || av.model)) || DEFAULT_VIDEO_DATA.videoModelId;
     const position = connectFromId ? positionNearSource(connectFromId)

@@ -7,7 +7,7 @@
 
 | 文件 | 接管面 | tab 位置 |
 | --- | --- | --- |
-| `api-profiles-patch.js` | 图片（云雾卡勾选只查看、不参与出图；出图改写归 `model-patch`） | 「图片API来源设置」（原生项改名） |
+| `api-profiles-patch.js` | 图片（云雾卡勾选/启用只供节点下拉；出图改写归 `model-patch`） | 「图片API来源设置」（原生项改名） |
 | `text-api-patch.js` | 非流式 `chat/completions` | 图片项上方 |
 | `video-api-patch.js` | 视频端点及轮询/内容地址 | 图片项下方 |
 | `voice-api-patch.js` | `POST */t2a_v2` | 视频项下方 |
@@ -18,8 +18,8 @@
 
 ## Profile 数据形状
 
-- 每域 `{profiles:[…], activeId}`；profile：`id`/`name`/`builtin`/`applyUrl`/`apiKey`/`baseUrl`/域模型名（`imageModel`/`textModel`/`videoModel`/`voiceModel`+`voiceName`）/`modelCatalog`/`selectedModels`/拉取态三字段。
-- 候选＝`modelCatalog.filter(isXxxModel)`；**勾选集真正参与接管**，未勾选的模型改写链路不认。
+- 每域 `{profiles:[…], activeId}`；profile：`id`/`name`/`builtin`/`applyUrl`/`apiKey`/`baseUrl`/域模型名（`imageModel`/`textModel`/`videoModel`/`voiceModel`+`voiceName`）/`modelCatalog`/`selectedModels`/`disabledModels`/拉取态三字段。
+- 候选＝`modelCatalog.filter(isXxxModel)`；**勾选≠启用**：`selectedModels` 只是登记，`disabledModels`＝已勾选但未启用（缺省＝全启用，旧数据零迁移）；**启用集＝selected−disabled** 是节点下拉/改写兜底/外部页候选的唯一口径；不变式 `disabled ⊆ selected`（normalize 与拉取裁剪同步）。
 - `normalizeProfile` 必须保留 `imageModel`，否则云雾卡刷新即丢框值。
 
 ## 模型列表链：拉取→勾选→节点
@@ -27,10 +27,13 @@
 1. 拉模型必须带 Key（卡内 Key 优先，云雾卡回退 bundle 的 yunwu vendor Key）；无 Key 中文提示且不发请求——不带 token 平台返回的是公开全部模型，非该 Key 可用模型。Base URL 留空回落默认云雾地址、归一化到根。
 2. 直连被 CORS 拦→回退 `/__textapi/`（四域同一通道），两条路都失败才报错。
 3. 拉到模型只就地刷新勾选列表，不整块重渲染（否则打字中失焦）。
-4. 节点下拉候选口径（代码实测）：
-   - 图片/视频/语音节点侧真正吃的是 inspector 内部 `menu*Models()`＝**只列已勾选**；
-   - 三个 API 补丁导出的 `menuModels()`（列全部已拉取）目前是**无消费方的死出口**，新代码不要接上它（与「节点只显示已勾选」口径冲突）；
-   - 视频/语音导出 `selectModel()` 供节点点选时自动补勾选，保证选了就在勾选集内、改写认得它→「显示=实发」；文本 `setModel()` 同款自动补勾。
+4. 节点下拉候选口径（代码实测，按启用集）：
+   - 图片/视频/语音节点侧真正吃的是 inspector 内部 `menu*Models()`＝**只列已启用**（`text-node-model-patch` 同款）；
+   - 三个 API 补丁导出的 `menuModels()`（列全部已拉取）目前是**无消费方的死出口**，新代码不要接上它（与「节点只显示已启用」口径冲突）；
+   - 视频/语音导出 `selectModel()` 供节点点选时自动补勾选并移出 disabled（选了就启用），保证「显示=实发」；文本 `setModel()`、图片 `setImageModel()` 同款。
+5. 新勾选/「全选*」/图片首轮自动勾＝登记未启用（写进 `disabledModels`），行内「启用/禁用」钮与顶部「启用所勾选」才增删 disabled；「清空」两者同清。禁用当前 `xxx*Model` 框命中值时重挑首个启用项、全无则清空（图片空框与集外手输值不碰）。
+6. 渲染契约同 `docs/canvas-comfy.md`：行模板与勾选/启用态无关（checkbox 不带 `checked`、行内常驻 toggle 钮），列表只在签名（模型串）变化时重写，状态全由增量 sync 写（同值不写防 observer 永动）；按状态重写整表会吞点击。
+7. 外部页（导演台/工坊/音色库）直读 localStorage 同口径：selected 为空→回退全 catalog（兼容）；非空→selected−disabled（全禁用＝空候选，不回退全量）。
 
 ## v2 四域信封与合并写入
 
@@ -45,13 +48,13 @@
 ## 接管硬规则
 
 - **opt-in**：第三方没填齐 Key/Base URL/模型名就完全不接管，启用被拦截并中文列出缺项，绝不静默失效；云雾图片框与文/视/音模型留空＝走 bundle 原路逐字节不变。
-- 文本节点没有逐节点模型字段，下拉选择写的是全局 `textModel`；`payload.model` 恒为 bundle 默认名、不代表用户选择→改写优先级＝显式 `textModel` > 节点名 > 首个勾选项（先查节点名会导致标签显 A、实发默认名）。
+- 文本节点没有逐节点模型字段，下拉选择写的是全局 `textModel`；`payload.model` 恒为 bundle 默认名、不代表用户选择→改写优先级＝显式 `textModel` > 节点名 > 首个启用项（先查节点名会导致标签显 A、实发默认名）。
 - 显示＝实发：节点标签走与实发同一判定的出口（语音 `effectiveModel`），未命中还原原生名，绝不显 catalog 首项。
 
 ## 域内协议改写
 
 - 双视频链路：普通生成是 JSON 或 FormData；部分供应商视频走 `stream:true + video_length` 的 `chat/completions`。文本补丁主动放行 SSE，视频补丁只接明确视频字段/模型名的流式请求（宁可漏接管不误伤生图）。请求头统一换 Bearer Key，body 内 `model` 按配置替换；轮询抹掉原 task id 交 bundle 走该网关自家单号。
-- 视频接管兜底链：节点原模型已勾选→沿用，否则退 `videoModel` 框，第三方再兜首个勾选项（云雾不兜底）。
+- 视频接管兜底链：节点原模型已启用→沿用，否则退 `videoModel` 框，第三方再兜首个启用项（云雾不兜底）。
 - 语音：云雾 `gemini-*-tts` 不认 MiniMax 协议（直打 `/t2a_v2` 返 503）→按模型名定顺序改写：Gemini `:generateContent` → MiniMax `/t2a_v2`（openlux 按厂商前缀路由）→ OpenAI `/audio/speech`；成功音频统一转 hex 回灌节点认识的 `{data:{audio}}` 结构，全失败才合并报错。
 - 语音 Key 回退链：语音卡 → 运行时 store 的云雾 → API profiles → canvas settings → 本补丁注入的 minimax。只读 `canvas-api-settings` 不够：bundle 初始化可能把云雾配置重写成只剩 minimax。
 - 云雾图片 opt-in 改写 `rewriteYunwuImage`（属 `model-patch`）：框非空时按家族就地改写（gemini/banana 改 `:generateContent` URL、gpt 改 `/v1/images/generations` body）；跨家族与语音名一律不改、异常返回 null 原样放行。
@@ -59,8 +62,8 @@
 
 ## model-patch 图片节点侧坑
 
-- 非云雾：只注入当前 Profile 的 `selectedModels`，无勾选显空状态、不回退内置。
-- 云雾下拉：隐藏原生 4 预设 + 只列已勾选 + 常驻「跟随内置预设映射」回退行；点行＝合成点同家族预设 + 写 `imageModel` 框（与设置页同字段）。隐藏不影响合成点击，但要防误清预设选中态（`suppressPresetClear`）。
+- 非云雾：只注入当前 Profile 的启用集（selected−disabled），无启用项显空状态、不回退内置。
+- 云雾下拉：隐藏原生 4 预设 + 只列已启用 + 常驻「跟随内置预设映射」回退行；点行＝合成点同家族预设 + 写 `imageModel` 框（与设置页同字段）。隐藏不影响合成点击，但要防误清预设选中态（`suppressPresetClear`）。
 - 加隐藏类必须在渲染签名早退之前，否则每轮全局剥类后原生预设闪回可见。
 - 云雾改写依赖 bundle 走**裸 `fetch`**：换 bundle 若改用别的 fetch 实现则拦不到→退化为不接管且不报错（升级 bundle 重核点）。
 - 云雾 gpt 家族**带参考图**时 bundle 走 `electronAPI.yunwuImageEditRequest` 桌面桥、不经 fetch→那条路改写拦不到（仍按预设映射出图；纯文生图走 fetch 有效）。别宣称接管覆盖全路径。
@@ -75,7 +78,7 @@
 
 ## text-node-model-patch（文本节点下拉）
 
-- 文本 inspector 模型下拉重挂为「已勾选文本模型」列表（与设置页勾选一致、所见即所勾）。
+- 文本 inspector 模型下拉重挂为「已启用文本模型」列表（勾选≠启用，与设置页启用集一致、所见即所启）。
 - 生效判定与 `text-api-patch` 改写同一优先级；未接管时标签必须还原原生名——显示一个 catalog 首项＝显示≠实发。
 - 重挂触发要四条全：同页 CustomEvent、`storage` 监听该域 key、MutationObserver（新挂面板）、短周期轮询兜底——连线增删不重渲染浮动面板，observer 只监听 addedNodes 会漏。
 - 卸载（`resetPanel`）要还原原生标签并清注入节点/类/签名，否则切走配置后残留假列表。
