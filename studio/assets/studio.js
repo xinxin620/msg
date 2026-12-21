@@ -112,7 +112,7 @@
       kicker: "SETTINGS",
       icon: "icon-settings",
       type: "frame",
-      // host=settings：让设置页 iframe 内的根目录授权走顶层窗口代理（目录授权硬边界，iframe 直连弹不出）
+      // host=settings：根授权在 frame 内手势链直弹（见 docs/story.md）；此参数只供项目目录授权走顶层代理
       url: "../canvas/settings.html?v=" + VERSION + "&host=settings",
       state: "在线",
     },
