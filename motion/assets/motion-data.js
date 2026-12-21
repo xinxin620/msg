@@ -97,6 +97,9 @@
     if (seg.drive) inject.push(`- 驱动：${String(seg.drive).trim()}`);
     // 本段参考图（refs/ 下文件名，'|' 分隔——safeName 已滤掉 '|'，Windows 也不允许）。设了＝该段只用这些。
     if (seg.refs && seg.refs.length) inject.push(`- 参考图：${seg.refs.join(" | ")}`);
+    // 已挂但取消喂的（refsOff ⊆ refs）：单独一行，旧文件无此行＝全喂，天然兼容
+    const offN = (seg.refsOff || []).filter((n) => seg.refs && seg.refs.includes(n));
+    if (offN.length) inject.push(`- 参考图未选：${offN.join(" | ")}`);
     if (!inject.length) return base;
     const at = lines.findIndex((l) => /^###\s/.test(l));
     const cut = at < 0 ? lines.length : at;
@@ -128,6 +131,7 @@
         words: String(u.meta["本段词"] || "").trim(),
         drive: String(u.meta["驱动"] || "").trim(),
         refs: String(u.meta["参考图"] || "").split("|").map((s) => s.trim()).filter(Boolean),
+        refsOff: String(u.meta["参考图未选"] || "").split("|").map((s) => s.trim()).filter(Boolean),
         prompt: u.prompt || "",
         contrast: u.contrast || "",
         truncated: !!u.truncated,

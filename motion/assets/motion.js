@@ -1268,7 +1268,7 @@
         }
         // 参考图现在只活在段上：重切（刀口微挪/重新均分）别把每段挂好的图洗掉
         const refSrc = keep && keep.refs ? keep : (byId && byId.refs ? byId : null);
-        if (refSrc) s.refs = refSrc.refs.slice();
+        if (refSrc) { s.refs = refSrc.refs.slice(); s.refsOff = (refSrc.refsOff || []).slice(); }
       }
       state.cur.segs = r.segments;
       state.notes = r.notes;
@@ -1645,16 +1645,17 @@
     const b = el("button", "ref-view");
     b.type = "button";
     b.title = "看大图（点 chip 本身＝取消挂载）";
-    b.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>';
+    b.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>';
     b.addEventListener("click", (e) => { e.stopPropagation(); openRefPreview(r); });
     return b;
   }
 
-  // 本段实际喂的参考图：只认段自己的 seg.refs（全局参考图条已删）；refs/ 里已删的名过滤掉
+  // 本段实际喂的参考图：只认段自己的 seg.refs（全局参考图条已删）去掉已挂未选的 refsOff；refs/ 里已删的名过滤掉
   function segRefItems(seg) {
     const names = seg && seg.refs;
     if (!names || !names.length) return [];
-    return names.map((n) => state.refs.find((r) => r.name === n)).filter(Boolean);
+    const off = new Set(seg.refsOff || []);
+    return names.filter((n) => !off.has(n)).map((n) => state.refs.find((r) => r.name === n)).filter(Boolean);
   }
 
   /* ---- 切段表：改「起」＝挪上一段的刀口，全表始终无缝无洞 ---- */
@@ -1801,7 +1802,7 @@
     const rebuilt = MAP.segmentsFromPairs(pairs, effSubs(), TT);
     rebuilt.forEach((s, k) => {
       const old = segs[k];
-      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; s.refs = old.refs; }
+      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; }
     });
     state.cur.segs = rebuilt;
     markDirty();
@@ -1832,7 +1833,7 @@
       const segs = currentSegs();
       state.cur.segs = MAP.segmentsFromPairs(r.pairs, effSubs(), r.T).map((s, k) => {
         const old = segs[k];
-        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; s.refs = old.refs; }
+        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; }
         return s;
       });
       markDirty();
@@ -2435,16 +2436,26 @@
     // 两行分开：上＝已挂（每张必带 ×，含 refs/ 里已不存在的悬空名，否则那条引用再也摘不掉）；下＝可选（点一下挂上）。
     const rw = el("div", "seg-refs");
     const used = (seg.refs || []).slice();
+    const offSet = new Set((seg.refsOff || []).filter((n) => used.includes(n))); // 已挂但取消喂
     const hitN = segRefItems(seg).length;
     const miss = used.filter((n) => !state.refs.some((r) => r.name === n)); // 引用了但 refs/ 里已无此文件
     if (!state.busy.has(seg.id)) {
       rw.appendChild(el("span", "hint" + (miss.length ? " warn" : ""), used.length
-        ? `本段喂 ${hitN} 张${miss.length ? `（${miss.length} 张已不在 refs/，点它的 × 摘掉引用）` : ""}`
-        : "本段未喂参考图"));
+        ? `本段挂 ${used.length} 张·喂 ${hitN} 张${offSet.size ? `（${offSet.size} 张未选不喂）` : ""}${miss.length ? `，${miss.length} 张已不在 refs/，点它的 × 摘掉引用` : ""}`
+        : "本段未挂参考图"));
     }
-    const dropRef = (name) => {
+    const dropRef = (name) => { // ×＝真摘掉：出 seg.refs，回图池
       seg.refs = (seg.refs || []).filter((n) => n !== name);
       if (!seg.refs.length) delete seg.refs;
+      seg.refsOff = (seg.refsOff || []).filter((n) => n !== name);
+      if (!seg.refsOff.length) delete seg.refsOff;
+      markDirty(); render(); flushSegs();
+    };
+    const toggleRef = (name) => { // 点本体＝切选中/未选：仍挂在段上，只进出 refsOff，出片喂不喂随之变
+      const off = new Set((seg.refsOff || []).filter((n) => used.includes(n)));
+      if (off.has(name)) off.delete(name); else off.add(name);
+      seg.refsOff = used.filter((n) => off.has(n));
+      if (!seg.refsOff.length) delete seg.refsOff;
       markDirty(); render(); flushSegs();
     };
     if (used.length) {
@@ -2452,25 +2463,31 @@
       onRow.appendChild(el("span", "ref-cap", "已挂"));
       used.forEach((name, i) => {
         const r = state.refs.find((x) => x.name === name);
-        const chip = el("span", "badge ref-pick is-on" + (r ? " has-view" : " is-miss"));
+        const isOff = offSet.has(name);
+        const chip = el("span", "badge ref-pick" + (r ? (isOff ? " is-off has-view" : " is-on has-view") : " is-miss"));
         if (r) chip.appendChild(refThumbNode(r));
         chip.appendChild(el("i", "ref-no", String(i + 1)));
         chip.appendChild(el("span", "ref-nm", r ? name : `${name}（文件已不在）`));
-        chip.title = r ? "再点一下＝本段不用这张（看大图点放大镜，移除也可点右侧 ×）" : "这张在 refs/ 里已找不到，点一下摘掉引用";
-        chip.addEventListener("click", (e) => { e.stopPropagation(); dropRef(name); });
+        chip.title = r
+          ? (isOff ? "点一下＝重新喂这张（现挂着未选，出片跳过；× 才摘掉）" : "点一下＝本段不喂这张（仍挂在段上，出片跳过；× 才摘掉，看大图点放大镜）")
+          : "这张在 refs/ 里已找不到，点一下摘掉引用";
+        chip.addEventListener("click", (e) => { e.stopPropagation(); if (r) toggleRef(name); else dropRef(name); });
         if (r) chip.appendChild(refViewBtn(r));
         const x = el("button", "ref-x", "×");
         x.type = "button";
-        x.title = r ? "从本段移除这张（不删磁盘文件）" : "摘掉这条失效引用（不删磁盘文件）";
+        x.title = r ? "从本段摘掉这张（回图池，不删磁盘文件）" : "摘掉这条失效引用（不删磁盘文件）";
         x.addEventListener("click", (e) => { e.stopPropagation(); dropRef(name); });
         chip.appendChild(x);
         if (state.refBad[name]) { chip.classList.add("is-bad"); chip.title = `${name}：${state.refBad[name]}，出片会跳过这张`; }
         onRow.appendChild(chip);
       });
-      onRow.appendChild(btn("btn-ghost btn-mini", "本段不喂图", (e) => {
+      const allOff = used.every((n) => offSet.has(n));
+      onRow.appendChild(btn("btn-ghost btn-mini", allOff ? "本段全喂" : "本段全不喂", (e) => {
         e.stopPropagation();
-        delete seg.refs; markDirty(); render(); flushSegs();
-      }, "清掉本段所有参考图（只影响本段，其它段不动）"));
+        if (allOff) delete seg.refsOff;
+        else seg.refsOff = used.slice();
+        markDirty(); render(); flushSegs();
+      }, allOff ? "把已挂的图全部重新喂上" : "把已挂的图全部取消喂（仍挂在段上，出片不喂；点各张 × 才真正摘掉）"));
       rw.appendChild(onRow);
     }
     const offRow = el("div", "ref-strip");
