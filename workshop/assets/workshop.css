@@ -267,7 +267,10 @@ button { color: inherit; }
 .ref-frame { width: 100%; height: min(56vh, 520px); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-soft); }
 .ref-local { display: flex; flex-direction: column; gap: 10px; }
 .ref-local p { margin: 0; color: var(--muted); font-size: 13px; }
-.ref-local ul { margin: 0; padding-left: 20px; font-size: 13px; color: var(--text-soft); max-height: 40vh; overflow: auto; }
+.ref-local ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--text-soft); max-height: 40vh; overflow: auto; }
+.ref-local li { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 8px 4px 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.ref-local__thumb { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; flex: none; background: var(--bg-soft); }
+.ref-local__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
 
 /* grid-auto-rows 必须 max-content：定高网格 + 溢出 hidden 的 cell 会把 auto 行轨压扁到等分高度，
    cell 自身 overflow:hidden 先剪掉提示词（图越多越靠下越明显，且网格永不溢出＝滚不动）。 */

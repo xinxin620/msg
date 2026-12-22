@@ -672,6 +672,7 @@
   const refLocal = $("#refLocal");
   function openRefModal(card) {
     refTargetCard = card;
+    localPickFiles.forEach((it) => URL.revokeObjectURL(it.url));
     localPickFiles = [];
     renderLocalList();
     setRefSource("local");
@@ -700,14 +701,25 @@
       if (!/^image\//.test(f.type)) { toast(`「${f.name}」不是图片`, true); continue; }
       if (f.size > MAX_REF_MB * 1024 * 1024) { toast(`「${f.name}」超过 ${MAX_REF_MB}MB`, true); continue; }
       if (!addRefToCard(refTargetCard, f, f.name)) continue;
-      localPickFiles.push(f.name);
+      localPickFiles.push({ name: f.name, url: URL.createObjectURL(f) });
     }
     renderLocalList();
   });
   function renderLocalList() {
     const ul = $("#refLocalList");
     ul.replaceChildren();
-    localPickFiles.forEach((n) => ul.appendChild(el("li", null, n)));
+    localPickFiles.forEach((it) => {
+      const li = el("li");
+      const th = document.createElement("img");
+      th.className = "ref-local__thumb";
+      th.src = it.url;
+      th.alt = "";
+      th.addEventListener("error", () => th.remove(), { once: true });
+      const nm = el("span", "ref-local__name", it.name);
+      nm.title = it.name;
+      li.append(th, nm);
+      ul.appendChild(li);
+    });
   }
   function addRefToCard(card, blob, name) {
     card.refs = card.refs || [];
