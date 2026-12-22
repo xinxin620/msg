@@ -3458,8 +3458,8 @@
       const grow = groupRow();
       if (grow) sheet.appendChild(grow);
       sheet.appendChild(authRow());
-      if (!fields.length) { note.textContent = curOff.length ? `已关 ${curOff.length} 组` : ""; return; }
       const hit0 = cfg.tplHit ? cfg.tplHit() : null;
+      if (!fields.length) { note.textContent = hit0 ? "模板参数白名单未选项：面板不露参数，生成按工作流原值（去模板页 ☆ 收进要改的项）" : (curOff.length ? `已关 ${curOff.length} 组` : ""); return; }
       note.textContent = `共 ${fields.length} 项（清空即${hit0 ? "模板默认" : "工作流原值"}）`
         + (curOff.length ? `，已关 ${curOff.length} 组` : "")
         + (tplMissing.length ? `；白名单 ${tplMissing.length} 项当前不可见` : "");

@@ -1899,7 +1899,7 @@
     if (hit) {
       const r = WFT().filterFields(items, hit.mode.fields);
       tplMissing = r.missing;
-      return { items: r.list, groups, tplMissing };
+      return { items: r.list, groups, tplMissing, tplHit: true };
     }
     return { items, groups };
   }
@@ -2047,13 +2047,13 @@
     const wasOpen = !!(sheet.querySelector("." + CARD_CLASS + "__pall") || {}).open;
     sheet.innerHTML = "";
     const groups = model.groups || [];
-    if (groups.length) sheet.appendChild(buildGroupSwitches(groups));
+    if (groups.length) { const gs = buildGroupSwitches(groups); if (gs) sheet.appendChild(gs); }
     const items = model.items || [];
     items.forEach(it => { it.value = currentParamValue(it); });
     if (model.tplMissing && model.tplMissing.length) {
       sheet.appendChild(paramNote("模板白名单中不可见：" + model.tplMissing.join("、")));
     }
-    if (!items.length) { sheet.appendChild(paramNote("该工作流没有可编辑的标量参数。")); return; }
+    if (!items.length) { sheet.appendChild(paramNote(model.tplHit ? "模板参数白名单未选项：面板不露参数，生成按工作流原值（去模板页 ☆ 收进要改的项）。" : "该工作流没有可编辑的标量参数。")); return; }
     const ids = pinnedIds(items);
     if (paramsModel) paramsModel.pinnedIds = ids;
     const pinned = ids.map(id => items.find(it => it.id === id)).filter(Boolean);
@@ -2249,6 +2249,7 @@
     // 模板命中＝只显白名单组（未显示的组按文件旁路态，提交时 effectiveOff 兜底）
     const hit = node && wfTplHit(node.data.comfyWfSel || "");
     const vis = hit && WFT() ? WFT().visibleGroups(hit.mode, groups) : groups;
+    if (!vis.length) return null; // 模板命中且白名单为空＝不显分组行
     const grp = document.createElement("div"); grp.className = CARD_CLASS + "__group " + CARD_CLASS + "__groups";
     const lab = document.createElement("div"); lab.className = CARD_CLASS + "__group-label";
     lab.textContent = hit && groups.some(g => !vis.includes(g))

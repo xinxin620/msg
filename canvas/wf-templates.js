@@ -1,8 +1,8 @@
 // wf-templates.js：工作流虚拟模板公共层（data/wf-templates.json，templates 页维护）。
 // 五页（canvas/story/motion/workshop/templates）共用；story-img.js 的同名 API 薄转发到这里，画布页不加载 story-img 也直接用本模块。
 // 模板模式 token＝`tpl:<模板id>@<模式序号>`，裸 path＝原始工作流；offGroups/参数覆写/置顶一律按解析后真实 path 分桶。
-// fields[]＝参数白名单：空＝不收窄；{nodeId,key,label,def}：def＝模板默认值（面板基线+提交兜底），未设＝沿用工作流文件原值。
-// groups[]＝分组白名单：空/缺省＝不收窄（胶囊全显、开关沿用各页记录）；{name,def}：def＝true启用/false关闭（缺省启用）。
+// fields[]＝参数白名单（配了才显示）：空＝各页不露任何参数（生成走文件原值+def 兜底）；{nodeId,key,label,def}：def＝模板默认值（面板基线+提交兜底），未设＝沿用工作流文件原值。
+// groups[]＝分组白名单（配了才显示）：空＝各页不显分组胶囊（生成全听文件旁路态）；{name,def}：def＝true启用/false关闭（缺省启用）。
 // auth＝「以传入素材为准」模板默认（true/false；缺省＝沿用各页现值）。分组/auth 的 def 在**选入模板那一刻物化**进各页桶里，之后用户开关＝正常覆写。
 (() => {
   "use strict";
@@ -34,11 +34,11 @@
     const mode = tpl && tpl.modes[modeIdx];
     return tpl && mode ? { tpl, modeIdx, mode, path: mode.path } : null;
   }
-  // 白名单过滤：fields 空＝不收窄原样返回；否则按 nodeId+key 交集，顺序与中文名以白名单为准；
+  // 白名单过滤（配了才显示）：fields 空＝一项不露（生成走文件原值+def 兜底）；否则按 nodeId+key 交集，顺序与中文名以白名单为准；
   // 命中 def ≠ null 时把面板基线 value 换成模板默认值（消费端「清空覆写」即回落到它）。
   // 返回 { list, missing }：missing＝白名单声明了但当前字段列表没有的项（工作流改了/组被关），UI 提示用。
   function filterFields(fields, schemaFields) {
-    if (!Array.isArray(schemaFields) || !schemaFields.length) return { list: fields, missing: [] };
+    if (!Array.isArray(schemaFields) || !schemaFields.length) return { list: [], missing: [] };
     const byId = new Map(fields.map((f) => [`${f.nodeId}:${f.key}`, f]));
     const list = [];
     const missing = [];
@@ -73,15 +73,15 @@
     return out;
   }
   const groupNames = (mode) => (((mode && mode.groups) || []).map((g) => (typeof g === "string" ? g : g && g.name)).filter(Boolean));
-  // 面板胶囊：groups 白名单空＝全显（不收窄）；否则按模板顺序只显文件里存在的组
+  // 面板胶囊（配了才显示）：groups 空＝不显任何胶囊（生成全听文件旁路态）；否则按模板顺序只显文件里存在的组
   function visibleGroups(mode, groups) {
     const wl = groupNames(mode);
-    if (!wl.length) return groups;
+    if (!wl.length) return [];
     const set = new Set(groups || []);
     return wl.filter((n) => set.has(n));
   }
   // 选入模板时 offGroups 初值：非白名单组听文件旁路态（seed 原样），白名单组按 def（false＝关，其余＝开）。
-  // mode.groups 空＝不收窄，原样返回 seed（＝旧行为）。
+  // mode.groups 空＝全组非白名单，原样返回 seed（胶囊不显，生成听文件）。
   function seedOff(mode, groups, seed) {
     const s = Array.isArray(seed) ? seed.slice() : [];
     const schema = (mode && mode.groups) || [];
@@ -101,11 +101,10 @@
     return a === true || a === false ? a : null;
   }
   // 生成/面板统一口径：白名单组听用户记录（userOff∩白名单），未勾进白名单的组自动回落文件旁路态（seed∩非白名单）——
-  // 旧脏数据（以前手关、现不在白名单）不再生效。groups 空＝不收窄，原样返回 userOff（＝旧行为）。
+  // 旧脏数据（以前手关、现不在白名单）不再生效。groups 空＝全听文件（seed∩现存组），用户记录不掺和。
   function effectiveOff(mode, groups, seed, userOff) {
     const u = Array.isArray(userOff) ? userOff : [];
     const wl = groupNames(mode);
-    if (!wl.length) return u;
     const inWl = new Set(wl);
     const present = new Set(Array.isArray(groups) ? groups : []);
     const off = u.filter((n) => inWl.has(n));

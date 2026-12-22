@@ -483,7 +483,7 @@
         if (JSON.stringify(eff) !== JSON.stringify(card.offGroups || [])) { card.offGroups = eff; touch(card); }
       }
       const all = await I.comfyWorkflowFields(card.workflowPath, card.offGroups || []);
-      // 白名单收窄：模板模式配了 fields 才过滤（空＝沿用全字段），同数字人口径
+      // 白名单收窄（配了才显示）：fields 空＝一项不露，同数字人口径
       const { list: fieldsList, missing } = hit ? I.wfTplFilterFields(all, hit.mode.fields) : { list: all, missing: [] };
       paintParams(card, host, hit ? I.wfTplVisibleGroups(hit.mode, groups) : groups, seed, fieldsList, missing, hit);
     } catch (error) {
@@ -554,7 +554,7 @@
     auth.append(chk, el("span", null, "以传入素材为准"), el("span", "opt-label", "清理工作流自带媒体/文本模板"));
     host.appendChild(auth);
     if (!fieldsList.length) {
-      host.appendChild(el("span", "opt-label", card.offGroups.length ? `已关 ${card.offGroups.length} 组` : "该工作流没有可覆写的参数"));
+      host.appendChild(el("span", "opt-label", hit ? "模板参数白名单未选项：面板不露参数，生成按工作流原值（去模板页 ☆ 收进要改的项）" : (card.offGroups.length ? `已关 ${card.offGroups.length} 组` : "该工作流没有可覆写的参数")));
       return;
     }
     host.appendChild(el("div", "wp-note", `共 ${fieldsList.length} 项（清空即工作流原值）` + (card.offGroups.length ? `，已关 ${card.offGroups.length} 组` : "")));

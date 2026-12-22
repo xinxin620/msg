@@ -2048,7 +2048,7 @@
         persistOff();
       }
       const fsList = await IMG.comfyWorkflowFields(state.wf, state.offGroups);
-      // 白名单收窄：模板模式配了 fields 才过滤（空＝沿用全字段）；被关的组会连带隐藏其参数，missing 提示别当配置错
+      // 白名单收窄（配了才显示）：fields 空＝一项不露；被关的组会连带隐藏其参数，missing 提示别当配置错
       const filt = state.wfTpl ? IMG.wfTplFilterFields(fsList, state.wfTpl.mode.fields) : { list: fsList, missing: [] };
       state.wfFields = filt.list; // 不截断：常用置顶解决「参数太多翻不动」，截断会让被截项无法覆写
       state.wfMissing = filt.missing;
@@ -2173,7 +2173,7 @@
     auth.append(chk, el("b", null, "以传入素材为准"), el("span", null, "清理工作流自带媒体/文本模板"));
     host.appendChild(auth);
     if (!state.wfFields.length) {
-      host.appendChild(el("span", "hint", state.offGroups.length ? `已关 ${state.offGroups.length} 组` : "该工作流没有可覆写的参数"));
+      host.appendChild(el("span", "hint", state.wfTpl ? "模板参数白名单未选项：面板不露参数，生成按工作流原值（去模板页 ☆ 收进要改的项）" : (state.offGroups.length ? `已关 ${state.offGroups.length} 组` : "该工作流没有可覆写的参数")));
       return;
     }
     host.appendChild(el("div", "hint", `共 ${state.wfFields.length} 项（清空即工作流原值）` + (state.offGroups.length ? `，已关 ${state.offGroups.length} 组` : "")));

@@ -307,7 +307,7 @@
       const grow = el("div", "wf-groups");
       grow.appendChild(el("span", "tpl-hint",
         "分组开关（关掉的组不参与生成，其参数不露；与数字人弹层双向同步）。"
-        + "☆ 收进白名单＝各页只显示勾选项，未勾的组听工作流文件原样；收进后可设默认开/关＝各页选此模板时的初始态。"));
+        + "配了才显示：一个 ☆ 都没收成 ★＝各页不出现分组胶囊（生成全听工作流文件）；收进＝各页只显示勾选项，未勾的组听文件原样；★ 上可设默认开/关＝各页选此模板时的初始态。"));
       const pills = el("div", "chip-row");
       const schema = mode.groups || [];
       const gOf = (name) => schema.find((x) => (typeof x === "string" ? x : x && x.name) === name);
@@ -322,7 +322,7 @@
           slot.appendChild(btn("wp-pin", "☆", () => {
             (mode.groups = mode.groups || []).push({ name: g, def: true });
             markDirty(); render();
-          }, "收进模板白名单（各页只显示勾选项；未勾的组听工作流文件原样）"));
+          }, "收进模板白名单（配了才显示：一个不收＝各页不显分组胶囊；收进＝各页只显示勾选项，未勾的组听文件原样）"));
         } else {
           if (typeof entry === "string") { // 手改 JSON 的字符串项 → 点任一按钮先规范成对象
             entry = { name: g, def: true };
@@ -371,7 +371,7 @@
 
     wrap.appendChild(el("p", "tpl-hint",
       `共 ${cached.list.length} 项` + (cached.off.length ? `，已关 ${cached.off.length} 组` : "")
-      + `，已选 ${mode.fields.length} 项：各页（数字人/工坊/导演台/画布）参数弹层只露已选（顺序即面板顺序；不勾＝沿用全字段）。`
+      + `，已选 ${mode.fields.length} 项：各页（数字人/工坊/导演台/画布）参数弹层只露已选（顺序即面板顺序；配了才显示——一项不选＝各页不露参数，生成按工作流原值）。`
       + "已选项可直接改值＝模板默认值（留空＝沿用工作流原值）；各页基线与生成兜底都取此值。"));
     const gone = mode.fields.filter((s) => !isIn(cached.list, s));
     if (gone.length) {
