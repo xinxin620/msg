@@ -3,7 +3,7 @@
 > 域记忆。AGENTS.md 路由到此，再进 `studio/assets/studio.js`、`tasks/assets/task-jobs.js` 头注释。键位见 `docs/keys.md`。
 
 ## 定位
-零依赖外壳（IIFE 无构建）。frame 九页：`canvas`/`assets`/`workshop`/`voices`/`story`/`human`/`game`/`settings`/`tasks`（`soon` 无现役）。**只做外壳+路由**：不代理 API 配置、不复制资产索引、不重实现工作流——能力在 `canvas/`、`gallery/`、`story/`、`server.py`。导演台见 `docs/story.md`；音色库见 `docs/voices.md`；「设置」＝画布弹窗整页化（`canvas/settings.html`），配置与画布同源。
+零依赖外壳（IIFE 无构建）。frame 九页：`canvas`/`assets`/`workshop`/`voices`/`story`/`human`/`game`/`settings`/`tasks`。**只做外壳+路由**（能力在各页自身与 `server.py`，不代理 API 配置/资产索引/工作流）。导演台见 `docs/story.md`；音色库见 `docs/voices.md`；「设置」＝画布弹窗整页化，配置与画布同源。
 
 ## 外壳
 | 件 | 要点 |
@@ -21,6 +21,7 @@
 - 组成：`index.html` + `workshop-data.js`（纯逻辑）+ `workshop.js`（视图）+ `workshop.css`（同 story 浅色 token，禁紫）。载 story-fs/story-img/task-jobs 复用层，**不载 usage-meter**（story/motion 同口径）。
 - 卡＝一次出图任务：提示词+参考图（≤12）+后端（comfy/api）；一次生成＝新出一张并自动落盘（历史累积在卡内），每槽快照当次 `images[i].prompt`（详情可回看/「用这词」写回）；状态机 draft→queued→running→done|failed|stopped 与台账互转；每出一张＝台账一行（`work=card.id,segNo=i`）。
 - 结果缩略逐槽可删（`res-x`，非 running 时出；done 移出卡片磁盘留，failed/stopped 清记录，槽删空且卡 failed/stopped 回落 draft）。**删卡/删槽走页内确认弹层** `#confirmModal`——原生 confirm 会被 iframe/「禁止再创建对话框」静默吞。
+- 卡片结果缩略默认只露 **2 行**：`updateMoreChips()` 按 `offsetTop` 实测行口折叠（render/patchCard 后＋resize 防抖），超出补 `.res-more` 展开（`expandedCards` 仅内存）。禁 `max-height` 裁（每行张数随卡宽变）。
 - 卡上无提示词框，只有 `pc-promptbtn`（显首行预览）开 `#promptModal`：大编辑区 + 参考图/结果图缩略，点缩略图把**文件名插到光标处**（工作流按名引素材）；新建卡直接开此弹层。
 - 主题行左常驻搜索框 `#searchInput`（`matchSearch` 按标题、空标题回落首行）。参数弹层对齐 `wfSheet`（分组胶囊/`card.auth`/☆置顶 `workshop:wf-pins`/常用+全部折叠；`edits` 空值＝删键；播种同 `resolveOffGroups`）；`#paramsClear` 只清 `edits`。
 - 出图：`IMG.generateImageComfy({refs})`（refs 逐张 upload 本机→`applyRefImages`，无槽报错引导换流）/ `IMG.generateImage({refs})`（API 后端亦喂参考图，通道与限张见 `docs/story-image.md`）；卡内逐张串行，ComfyUI 每张走池（无假进度）。
@@ -36,14 +37,14 @@
 - 汇总视图（`DATA.scanAll(fs,render)`）：逐项目 `hasPermission` 先筛（未授权绝不调 `listDir`）→ `listDir("剧集")` → 各集并行 `listDirDetail` + 读 `H3分镜.md`/`资产生图提示词.md` 经 `parseH3`/`parseAssetPrompts` 取单元/IMG-ID
   → `listDir` 资产/成片目录按 ID 精确匹配（口径同 story `adoptedMap`：mtime 优先、`-N` 兜底、前缀不吞）→ 四列完成度（剧本/分镜/资产图/成片；成片＝`videos/`+`videos/manual/` 并集）
   → 单集失败只少计一集、缺 `剧集/` 当 0 集、`withTimeout 8000` 防 IDB 占锁。**只读，不写文件、不改 story 状态**。
-- 产物弹层：`scanEpisode` 回带 `unitIds/assetIds/videoFiles` 等，配 `groupAssets`/`groupVideos`/`assetDir`/`videoDir` 纯函数；`epRow` 的资产/成片列渲染成 `artifactEntry` 入口卡（**affordance 必须显式**，只加 `cursor:pointer` 被反馈「看不出能点」）→ `openArtifacts` 弹层。blob **点开才 `FS.readBlob`+`createObjectURL`**，关闭/Esc/重扫统一 `revokeObjectURL`。
+- 产物弹层：`scanEpisode` 回带 `unitIds/assetIds/videoFiles` 等，配 `groupAssets`/`groupVideos`/`assetDir`/`videoDir` 纯函数；`epRow` 资产/成片列渲染成 `artifactEntry` 入口卡（**affordance 必须显式**，只加 `cursor:pointer` 被反馈「看不出能点」）→ `openArtifacts`。blob **点开才 `FS.readBlob`+`createObjectURL`**，关闭/Esc/重扫统一 revoke。
 - 首页即汇总：`DATA.projectStats(p)` 驱动页顶 `.stat-bar` 四格 + 项目卡头 `.pipe` 四段徽标（绿=齐 蓝=部分 琥珀=0有需求 灰=无数据）；0 集项目 `.is-empty` 弱化。**教训：静态页别做「后续接入」占位 tab，tab 只在有真实视图时存在。**
 - 队列视图：筛选（模块×状态胶囊）+ 列表 + 行详情（阶段步骤条/meta/失败原因/日志/停止·重试·去模块页）；2s ticker 仅在本 tab 且有 live 行时跑，离开即 `clearInterval`＋摘 `storage` 监听；`storage` 防抖 200ms 重绘；删除一律 confirm；空态分「从没跑过」/「筛选无结果」。
 
 ## `task-jobs.js`（跨模块登记层，`window.__MS_TASK_JOBS__`）
-- **真相源＝localStorage**，键分冷热：冷＝任务数组（上限 120，先淘汰最老已结束）；热＝心跳（2s）、停止、重试、`prompt_id→{id,base}`。**不落作品目录 `jobs.json` 的理由**：登记要覆盖提交前就失败的行（那一刻没有可用目录句柄）+ 队列页零授权也能列历史 + 同源 localStorage 天然跨 frame 且自带 `storage` 推送。代价＝换浏览器丢台账（产物在磁盘，可接受）。
+- **真相源＝localStorage**，键分冷热：冷＝任务数组（上限 120，先淘汰最老已结束）；热＝心跳（2s）、停止、重试、`prompt_id→{id,base}`。**不落 `jobs.json`**：登记要覆盖提交前失败行（那刻无目录句柄）+ 队列页零授权列历史 + 同源 LS 跨 frame 自带 `storage` 推送；代价＝换浏览器丢台账（产物在盘，可接受）。
 - 记录形状：`{id, module, work, segNo, label, status(queued/running/done/failed/stopped), stage, note, stages[], log[], startedAt, endedAt, error, meta}`；`meta` 固定 `backend/file/wf`。
-- 阶段化进度取代假百分比：`STAGES.comfy`＝读工作流→上传素材→提交→排队→生成中→取回→落盘；`stage(id,name,note)` 同名只更新尾注，换名才追加。**别画按耗时线性涨封顶 99% 的假条。** motion 真信号经 `generateVideoComfy(args)` 的可选回调 `onStage`/`onSubmit`/`onBackend` 回传（不传＝零行为变化）。段卡 `.gen-live` 只在「本页 busy」或「心跳活着」时渲染。
+- 阶段化进度取代假百分比：`STAGES.comfy`＝读工作流→上传素材→提交→排队→生成中→取回→落盘；`stage(id,name,note)` 同名只更新尾注，换名才追加。**别画按耗时线性涨封顶 99% 的假条。** motion 真信号经 `generateVideoComfy(args)` 的可选回调 `onStage`/`onSubmit`/`onBackend` 回传（不传＝零变化）。`.gen-live` 只在「本页 busy」或「心跳活」时渲染。
 - 「已中断」不落库：running/queued 且心跳超 20s＝`stalled`，读侧 `decorate()` 现算——不造假状态。
 - 跨页停止：队列页写 stop 位 → owner 页取走 abort 本段（批量中**只掐本段继续跑下一段**）；owner 不在线→直接落 `stopped`。信号与 abort 解耦，写侧不等网络。
 - 重试：队列页写 retry 意图（10 分钟过期）→ motion 开对应作品 `takeRetries(work)` 消费 → 勾该段＋**复用旧 id**，`reopen(id)` 清终态重跑同一行（日志留滚动历史）。
