@@ -439,10 +439,28 @@
         let directory = defaultRecord.handle;
         for (const segment of segs.slice(0, -1)) directory = await directory.getDirectoryHandle(segment);
         const fileHandle = await directory.getFileHandle(segs[segs.length - 1]);
-        return await fileHandle.getFile();
+        return { file: await fileHandle.getFile(), segs, token: defaultRecord.token };
       } catch (_) { /* 换下一个候选 */ }
     }
     return null;
+  }
+
+  // 旧映射的句柄随目录改名/删除失效时，把这条脏记录清掉，避免挡住重定位
+  async function pruneMediaPath(raw) {
+    const key = normalizePathKey(isFileUrlPath(raw) ? decodeFileUrlPath(raw) : raw);
+    const index = await mediaPathIndex();
+    const before = index.records.length;
+    index.records = index.records.filter((item) => normalizePathKey(item?.path) !== key);
+    if (index.records.length !== before) await databasePut(MEDIA_PATHS_KEY, index);
+  }
+
+  // 重定位命中后把「原显示路径 -> 当前授权 token + 相对段」重新登记，下次直接精确命中
+  async function relearnMediaPath(raw, segs, token) {
+    const candidate = isFileUrlPath(raw) ? decodeFileUrlPath(raw) : String(raw || "").trim();
+    const parts = candidate.split(/[\\/]+/).filter(Boolean);
+    const root = parts.slice(0, parts.length - segs.length).join("\\");
+    if (!root) return;
+    try { await registerMediaPath(root, token, segs); } catch (_) { /* 登记失败不影响本次读取 */ }
   }
 
   async function readAssetBlob(value) {
@@ -451,9 +469,19 @@
     if (raw.startsWith("webdir:")) return readVirtualBlob(raw);
     if (isWindowsStylePath(raw) || isFileUrlPath(raw)) {
       const resolved = await resolveMediaPath(raw);
-      if (resolved) return readVirtualBlob(`${resolved.token}/${resolved.segments.join("/")}`);
+      if (resolved) {
+        try {
+          return await readVirtualBlob(`${resolved.token}/${resolved.segments.join("/")}`);
+        } catch (error) {
+          if (error?.name !== "NotFoundError") throw error;
+          await pruneMediaPath(raw); // 旧句柄目录已没了 → 清掉走重定位
+        }
+      }
       const relocated = await readRelocatedAsset(raw);
-      if (relocated) return relocated;
+      if (relocated) {
+        await relearnMediaPath(raw, relocated.segs, relocated.token);
+        return relocated.file;
+      }
       throw new Error(
         `本地素材“${raw}”在当前浏览器中没有对应的目录授权。请在画布设置中重新选择资产目录，并重新上传该素材。`,
       );
