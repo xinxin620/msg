@@ -1910,6 +1910,7 @@
       try { localStorage.setItem(LS.wf, state.wfSel); } catch (_) {}
       try {
         state.offGroups = state.wf ? await resolveOffGroups(state.wf) : [];
+        if (state.wfTpl) await materializeTplSel(state.wfTpl); // 切流即按模板 def 重播种（用户旧覆写作废）
       } catch (e) { toast(errText(e), true); state.offGroups = []; }
       await loadWfFields();
       render();
@@ -2003,6 +2004,22 @@
     }
     return store[path];
   }
+  /* 选入模板那一刻物化：白名单组按模板 def 写进本 path 桶（非白名单组听文件旁路态），旧覆写作废；
+     auth 同理（模板设了才覆盖）。读不到分组时保持 resolveOffGroups 结果，不拦选择。 */
+  async function materializeTplSel(hit) {
+    if (!state.wf || !hit) return;
+    const T = window.__MS_WF_TPL__;
+    try {
+      const g = await IMG.comfyWorkflowGroups(state.wf);
+      state.offGroups = T.seedOff(hit.mode, g.groups || [], g.seed);
+      persistOff();
+    } catch (_) { /* 保持现值 */ }
+    const a = T.authDef(hit.mode);
+    if (a != null) {
+      state.auth = a;
+      try { localStorage.setItem(LS.auth, a ? "1" : "0"); } catch (_) {}
+    }
+  }
   /* ---- 工作流虚拟模板选择（data/wf-templates.json，templates 页维护）----
      token＝`tpl:<id>@<n>` 或裸 path；state.wf 恒为解析后的真实 path，
      offGroups/wfparams/pins 按真实 path 分桶不变 → 天然「按模式记忆参数」。 */
@@ -2019,7 +2036,13 @@
   async function loadWfFields() {
     if (!state.wf || !IMG) { state.wfFields = []; state.groups = []; state.wfErr = ""; return; }
     try {
-      const [fsList, gm] = await Promise.all([IMG.comfyWorkflowFields(state.wf, state.offGroups), IMG.comfyWorkflowGroups(state.wf)]);
+      const gm = await IMG.comfyWorkflowGroups(state.wf);
+      // 模板命中＝活口径：白名单组听本页记录，未勾组回落文件旁路态（旧脏记录自动接管）
+      if (state.wfTpl && window.__MS_WF_TPL__) {
+        state.offGroups = window.__MS_WF_TPL__.effectiveOff(state.wfTpl.mode, gm.groups || [], gm.seed, state.offGroups);
+        persistOff();
+      }
+      const fsList = await IMG.comfyWorkflowFields(state.wf, state.offGroups);
       // 白名单收窄：模板模式配了 fields 才过滤（空＝沿用全字段）；被关的组会连带隐藏其参数，missing 提示别当配置错
       const filt = state.wfTpl ? IMG.wfTplFilterFields(fsList, state.wfTpl.mode.fields) : { list: fsList, missing: [] };
       state.wfFields = filt.list; // 不截断：常用置顶解决「参数太多翻不动」，截断会让被截项无法覆写
@@ -2093,6 +2116,7 @@
         try { localStorage.setItem(LS.wf, state.wfSel); } catch (_) {}
         try { state.offGroups = await resolveOffGroups(state.wf); } // 切模式必重播种（各文件自带旁路态不同）
         catch (e) { toast(errText(e), true); state.offGroups = []; }
+        await materializeTplSel(state.wfTpl); // 新模式的分组 def 生效
         await loadWfFields();
         paintWfSheet();
       });
@@ -2105,11 +2129,14 @@
         host.appendChild(el("p", "hint", `白名单里 ${state.wfMissing.length} 项当前不可见：${state.wfMissing.join("、")}（多为所在分组已关闭或工作流已改）`));
       }
     }
-    if (state.groups.length) {
+    const visGroups = state.wfTpl ? (window.__MS_WF_TPL__ || {}).visibleGroups?.(state.wfTpl.mode, state.groups) || state.groups : state.groups;
+    if (visGroups.length) {
       const row = el("div", "wf-groups");
-      row.appendChild(el("span", "hint", "分组开关（关掉的组不参与生成）"));
+      row.appendChild(el("span", "hint", state.wfTpl && state.groups.some((g) => !visGroups.includes(g))
+        ? "分组开关（模板白名单只显示勾选项；未显示的组按工作流文件原样）"
+        : "分组开关（关掉的组不参与生成）"));
       const pills = el("div", "row");
-      for (const g of state.groups) {
+      for (const g of visGroups) {
         const on = !state.offGroups.includes(g);
         const b = btn("chip" + (on ? " is-on" : ""), (on ? "启用 " : "关闭 ") + g, async () => {
           state.offGroups = on ? [...state.offGroups, g] : state.offGroups.filter((x) => x !== g);
@@ -2119,12 +2146,12 @@
         }, on ? "点击关闭该分组（组内节点本次生成不执行）" : "点击重新启用该分组");
         pills.appendChild(b);
       }
-      pills.appendChild(btn("chip", "重置", async () => { // 回到工作流文件自带旁路态（story「删记录重播种」同口径）
-        state.offGroups = state.wfSeed.slice();
+      pills.appendChild(btn("chip", "重置", async () => { // 回到工作流文件自带旁路态（story「删记录重播种」同口径）；模板命中＝回模板 def
+        state.offGroups = state.wfTpl ? (window.__MS_WF_TPL__ || {}).seedOff(state.wfTpl.mode, state.groups, state.wfSeed) : state.wfSeed.slice();
         persistOff();
         await loadWfFields();
         paintWfSheet();
-      }, "恢复该工作流文件自带的分组启用/旁路状态"));
+      }, state.wfTpl ? "恢复模板默认 + 工作流文件自带态" : "恢复该工作流文件自带的分组启用/旁路状态"));
       row.appendChild(pills);
       host.appendChild(row);
     }

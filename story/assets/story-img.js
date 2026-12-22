@@ -1470,6 +1470,11 @@
   function wfTplFilterFields(fields, schemaFields) {
     return WF_TPL() ? WF_TPL().filterFields(fields, schemaFields) : { list: fields, missing: [] };
   }
+  // 分组白名单（groups/auth）：胶囊过滤 / 选入模板播种 / auth 默认，契约见 wf-templates.js
+  function wfTplVisibleGroups(mode, groups) { return WF_TPL() ? WF_TPL().visibleGroups(mode, groups) : groups; }
+  function wfTplSeedOff(mode, groups, seed) { return WF_TPL() ? WF_TPL().seedOff(mode, groups, seed) : (Array.isArray(seed) ? seed.slice() : []); }
+  function wfTplEffectiveOff(mode, groups, seed, userOff) { return WF_TPL() ? WF_TPL().effectiveOff(mode, groups, seed, userOff) : (Array.isArray(userOff) ? userOff : []); }
+  function wfTplAuthDef(mode) { return WF_TPL() ? WF_TPL().authDef(mode) : null; }
 
   window.__MS_STORY_IMG__ = {
     imageConfig, generateImage, resultToBlob, familyOf, refCapFor,
@@ -1484,5 +1489,6 @@
     applyRefImages, applyRefAudios, hasAudioInput, hasImageInput, applyRefVideos, hasVideoInput, applyDtMediaState, clearBakedTemplates,
     // 工作流虚拟模板（data/wf-templates.json）
     wfTemplates, wfTplToken, wfTplResolve, wfTplFilterFields,
+    wfTplVisibleGroups, wfTplSeedOff, wfTplEffectiveOff, wfTplAuthDef,
   };
 })();

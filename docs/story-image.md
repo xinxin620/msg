@@ -40,6 +40,7 @@
 
 ## 确认台出图后端（ComfyUI）
 - **工作流下拉可列虚拟模板**（`data/wf-templates.json`，见 `docs/keys.md`）：选择键存 `tpl:<id>@<n>` token，`wfSelPath` 解析后真实 path——offGroups/参数覆写/耗时缓存全按真实 path；参数行 `comfyParamsRow` 经 `cfg.tplHit` 收窄白名单＋def 垫基线，提交 `wfSubmitEdits`（＝mergeEdits）兜底。裸 path 选择行为零变化。出片同口径（`video-comfy-workflow` 键、`videoComfyWorkflow` token）。
+- **分组开关/「以传入素材为准」也吃模板白名单**：`mode.groups` 非空＝胶囊只显白名单组（`visibleGroups`），未勾组听文件旁路态；有效关组＝`effectiveOff(白名单∩本页记录, 非白名单∩seed)`——**每次取用现算**，旧脏记录自动接管。分组 def 与 `mode.auth` 在**切到模板项那一刻物化**（`applyTplOnSelChange` 删记录重播种＋写 auth 键），之后用户开关＝正常覆写；「重置」模板命中＝回模板 def。
 - 工作流候选进下拉＝**生图/图像编辑**判定（`comfyImageWorkflows`）：先过在线清单（`comfyWorkflowList`）剔掉已删文件（勾选清单是本地的不随删，原文还可能缓存命中）；再要求有图片输出末端（SaveImage/PreviewImage，或类名同含图片格式词 jpg/png/webp/image + save/preview/show/display——第三方节点如 DT_SaveJPG 不带 image 字面，只认 image 会整批漏）**且无视频合成末端**；读失败/判不出保留（误删比多显更伤），断网时对账跳过＝全保留。
 - 注入提示词照搬画布的节点判定（正向提示词正则/系统槽/combo），**不另写一套**，否则与画布行为漂移。取图走 `/__comfy/` 代理（带选机 key 头），提交→轮询 history→取 view 第一张输出。
 - 两后端共用同一套落盘／保留历史／批量／停止；`generateOne` 只做后端分发。**别在某一后端分支里单独改落盘语义。**

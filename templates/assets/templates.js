@@ -282,20 +282,47 @@
     }
     if (cached.groups.length) {
       const grow = el("div", "wf-groups");
-      grow.appendChild(el("span", "tpl-hint", "分组开关（关掉的组不参与生成，其参数不露；与数字人弹层双向同步）"));
+      grow.appendChild(el("span", "tpl-hint",
+        "分组开关（关掉的组不参与生成，其参数不露；与数字人弹层双向同步）。"
+        + "☆ 收进白名单＝各页只显示勾选项，未勾的组听工作流文件原样；收进后可设默认开/关＝各页选此模板时的初始态。"));
       const pills = el("div", "chip-row");
+      const schema = mode.groups || [];
+      const gOf = (name) => schema.find((x) => (typeof x === "string" ? x : x && x.name) === name);
       for (const g of cached.groups) {
         const on = !cached.off.includes(g);
-        pills.appendChild(btn("chip" + (on ? " is-on" : ""), (on ? "启用 " : "关闭 ") + g, () => {
+        const slot = el("span", "tpl-grp");
+        slot.appendChild(btn("chip" + (on ? " is-on" : ""), (on ? "启用 " : "关闭 ") + g, () => {
           applyOff(mode.path, on ? [...cached.off, g] : cached.off.filter((x) => x !== g));
-        }, on ? "点击关闭该分组（组内节点本次生成不执行）" : "点击重新启用该分组"));
+        }, on ? "点击关闭该分组（本页预览：组内节点不执行、参数不露）" : "点击重新启用该分组（本页预览）"));
+        let entry = gOf(g);
+        if (!entry) {
+          slot.appendChild(btn("wp-pin", "☆", () => {
+            (mode.groups = mode.groups || []).push({ name: g, def: true });
+            markDirty(); render();
+          }, "收进模板白名单（各页只显示勾选项；未勾的组听工作流文件原样）"));
+        } else {
+          if (typeof entry === "string") { // 手改 JSON 的字符串项 → 点任一按钮先规范成对象
+            entry = { name: g, def: true };
+            schema[schema.findIndex((x) => x === g)] = entry;
+          }
+          slot.appendChild(btn("wp-pin is-on", "★", () => {
+            mode.groups = (mode.groups || []).filter((x) => (typeof x === "string" ? x : x && x.name) !== g);
+            markDirty(); render();
+          }, "已收进白名单：点击移出"));
+          const offDef = entry.def === false;
+          slot.appendChild(btn("wp-move" + (offDef ? "" : " is-on"), offDef ? "默认关" : "默认开", () => {
+            entry.def = !offDef; markDirty(); render();
+          }, "各页选此模板时该组的初始态（点击切换开/关）"));
+        }
+        pills.appendChild(slot);
       }
-      pills.appendChild(btn("chip", "重置", () => applyOff(mode.path, cached.seed.slice()), "恢复该工作流文件自带的分组启用/旁路状态"));
+      pills.appendChild(btn("chip", "重置", () => applyOff(mode.path, cached.seed.slice()), "恢复该工作流文件自带的分组启用/旁路状态（仅本页预览）"));
       grow.appendChild(pills);
       wrap.appendChild(grow);
     }
+    const authRow = el("div", "tpl-auth-row");
     const auth = el("label", "auth-line");
-    auth.title = "开：清掉工作流自带的多余图片/音频/视频节点与烧死的文本模板，只认本次实际传入的素材。关：完全按工作流原样生成。";
+    auth.title = "本页预览开关（与数字人双向同步）：开＝清掉工作流自带的多余图片/音频/视频节点与烧死的文本模板，只认本次实际传入的素材。关：完全按工作流原样生成。";
     const chk = document.createElement("input");
     chk.type = "checkbox"; chk.checked = state.auth;
     chk.addEventListener("change", () => {
@@ -303,7 +330,18 @@
       try { localStorage.setItem(MOTION_LS.auth, state.auth ? "1" : "0"); } catch (_) {}
     });
     auth.append(chk, el("b", null, "以传入素材为准"), el("span", null, "清理工作流自带媒体/文本模板"));
-    wrap.appendChild(auth);
+    authRow.appendChild(auth);
+    const authSel = document.createElement("select");
+    authSel.className = "wp-input tpl-auth-def";
+    [["", "模板默认：未设"], ["1", "默认开"], ["0", "默认关"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; authSel.appendChild(o); });
+    authSel.value = mode.auth == null ? "" : (mode.auth ? "1" : "0");
+    authSel.title = "各页选此模板时「以传入素材为准」的初始态；未设＝沿用各页自己的记忆（仍可现场改）。";
+    authSel.addEventListener("change", () => {
+      if (authSel.value === "") delete mode.auth; else mode.auth = authSel.value === "1";
+      markDirty();
+    });
+    authRow.appendChild(authSel);
+    wrap.appendChild(authRow);
 
     wrap.appendChild(el("p", "tpl-hint",
       `共 ${cached.list.length} 项` + (cached.off.length ? `，已关 ${cached.off.length} 组` : "")
@@ -312,6 +350,10 @@
     const gone = mode.fields.filter((s) => !isIn(cached.list, s));
     if (gone.length) {
       wrap.appendChild(el("p", "tpl-warn", `白名单里 ${gone.length} 项当前不可见：${gone.map((s) => s.label || s.key).join("、")}（多为所在分组已关闭，开组即回来；保存时保留）。`));
+    }
+    const goneG = (mode.groups || []).filter((x) => !cached.groups.includes(typeof x === "string" ? x : x && x.name));
+    if (goneG.length) {
+      wrap.appendChild(el("p", "tpl-warn", `分组白名单里 ${goneG.length} 项在当前工作流不存在：${goneG.map((x) => (typeof x === "string" ? x : x && x.name)).join("、")}（文件改了组名？保存时保留）。`));
     }
     const meta = (f) => {
       const m = el("div", "wl-meta");

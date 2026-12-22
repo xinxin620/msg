@@ -323,7 +323,10 @@
         card.wfSel = wfSel.value;
         const hit = IMG().wfTplResolve(state.wfTpls, wfSel.value);
         card.workflowPath = hit ? hit.path : wfSel.value;
-        card.edits = {}; card.offGroups = []; card.offSeeded = false; touch(card); patchCard(card);
+        card.edits = {}; card.offGroups = []; card.offSeeded = false;
+        const a = hit ? IMG().wfTplAuthDef(hit.mode) : null; // 模板设了 auth＝选入即生效（offGroups 待播种点物化）
+        if (a != null) card.auth = a;
+        touch(card); patchCard(card);
       });
       opts.appendChild(wfSel);
       // 全局开关（非按卡）：图落盘成功后删 ComfyUI 输出目录原件，防双份·不可还原
@@ -466,14 +469,19 @@
         const g = await I.comfyWorkflowGroups(card.workflowPath);
         groups = g.groups || []; seed = Array.isArray(g.seed) ? g.seed : null;
       } catch (_) { groups = []; seed = null; }
-      // 首次开层先按文件旁路态播种关组清单（导演台 resolveOffGroups 同口径）：空 offGroups convert 会把已静音组错误救活。
-      // 仅成功取到分组才置 offSeeded；取不到留待下次（含生成路径）重试。播种后再取字段，字段集与生成口径一致。
-      if (!card.offSeeded && seed) { card.offGroups = seed.slice(); card.offSeeded = true; touch(card); }
+      const hit = I.wfTplResolve(state.wfTpls, card.wfSel || "");
+      // 首次开层先播种关组清单（导演台 resolveOffGroups 同口径）：空 offGroups convert 会把已静音组错误救活。
+      // 模板命中＝按白名单 def 播种（非白名单组仍听文件）；仅成功取到分组才置 offSeeded，取不到留待下次（含生成路径）重试。
+      if (!card.offSeeded && seed) { card.offGroups = hit ? I.wfTplSeedOff(hit.mode, groups, seed) : seed.slice(); card.offSeeded = true; touch(card); }
+      // 模板命中＝活口径：白名单组听卡记录，未勾组回落文件旁路态（旧脏记录自动接管）
+      if (hit && seed) {
+        const eff = I.wfTplEffectiveOff(hit.mode, groups, seed, card.offGroups || []);
+        if (JSON.stringify(eff) !== JSON.stringify(card.offGroups || [])) { card.offGroups = eff; touch(card); }
+      }
       const all = await I.comfyWorkflowFields(card.workflowPath, card.offGroups || []);
       // 白名单收窄：模板模式配了 fields 才过滤（空＝沿用全字段），同数字人口径
-      const hit = I.wfTplResolve(state.wfTpls, card.wfSel || "");
       const { list: fieldsList, missing } = hit ? I.wfTplFilterFields(all, hit.mode.fields) : { list: all, missing: [] };
-      paintParams(card, host, groups, seed, fieldsList, missing);
+      paintParams(card, host, hit ? I.wfTplVisibleGroups(hit.mode, groups) : groups, seed, fieldsList, missing, hit);
     } catch (error) {
       host.replaceChildren();
       host.appendChild(el("span", "pc-err", `参数读取失败：${error?.message || error}`));
@@ -491,13 +499,15 @@
   }
 
   // 纯重绘（不重取字段）：置顶/改值/调序只走这里；分组开关改字段集才走 loadParamsInto
-  function paintParams(card, host, groups, seed, fieldsList, missing) {
+  // groups 已按模板白名单过滤（hit 非空时）；重置＝回「模板 def ∪ 文件原样」而非裸 seed
+  function paintParams(card, host, groups, seed, fieldsList, missing, hit) {
     const prevAll = host.querySelector(".wp-all");
     const prevPins = host.querySelector(".wp-pins");
     const allOpen = prevAll ? prevAll.open : false; // 全部参数默认折叠
     const justPin = host.dataset.justPin === "1";
     const pinsOpen = justPin || (prevPins ? prevPins.open : true); // 常用默认展开；新置顶必展开；否则记住上次折叠态
-    const repaint = () => paintParams(card, host, groups, seed, fieldsList, missing);
+    const repaint = () => paintParams(card, host, groups, seed, fieldsList, missing, hit);
+    const backOff = () => (hit ? IMG().wfTplSeedOff(hit.mode, groups, seed) : (Array.isArray(seed) ? seed.slice() : []));
     host.replaceChildren();
     if (missing && missing.length) {
       host.appendChild(el("p", "opt-label", `白名单里 ${missing.length} 项当前不可见：${missing.join("、")}（多为所在分组已关闭或工作流已改）`));
@@ -522,9 +532,9 @@
       });
       const rst = el("button", "ws-group ws-group-reset", "重置");
       rst.type = "button";
-      rst.title = "恢复该工作流文件自带的分组启用/旁路状态";
+      rst.title = hit ? "恢复模板默认 + 工作流文件自带态" : "恢复该工作流文件自带的分组启用/旁路状态";
       rst.addEventListener("click", () => {
-        card.offGroups = Array.isArray(seed) ? seed.slice() : [];
+        card.offGroups = backOff();
         touch(card);
         void loadParamsInto(card, host);
       });
@@ -904,8 +914,9 @@
     // 没开过参数层＝没播种过关组清单：先按文件旁路态播种再生成（空 offGroups convert 会错误救活静音组）
     if (!card.offSeeded) {
       try {
-        const { seed } = await I.comfyWorkflowGroups(card.workflowPath);
-        card.offGroups = Array.isArray(seed) ? seed.slice() : [];
+        const g = await I.comfyWorkflowGroups(card.workflowPath);
+        const h0 = I.wfTplResolve(state.wfTpls, card.wfSel || "");
+        card.offGroups = h0 ? I.wfTplSeedOff(h0.mode, g.groups || [], g.seed) : (Array.isArray(g.seed) ? g.seed.slice() : []);
         card.offSeeded = true;
         touch(card);
       } catch (_) { /* 播种失败按原样生成，别拦 */ }
@@ -913,11 +924,19 @@
     const T = window.__MS_WF_TPL__;
     const hit = T && card.wfSel ? T.resolve(state.wfTpls, card.wfSel) : null;
     const edits = hit ? T.mergeEdits(hit.mode, card.edits) : (card.edits || {});
+    let offGroups = card.offGroups || [];
+    if (hit) { // 生成前再对账一次（没开过参数层的卡也吃模板白名单口径）
+      try {
+        const g = await I.comfyWorkflowGroups(card.workflowPath);
+        offGroups = T.effectiveOff(hit.mode, g.groups || [], g.seed, offGroups);
+        if (JSON.stringify(offGroups) !== JSON.stringify(card.offGroups || [])) { card.offGroups = offGroups; touch(card); }
+      } catch (_) { /* 取不到分组按卡记录生成，别拦 */ }
+    }
     const res = await I.generateImageComfy({
       prompt: card.prompt,
       workflowPath: card.workflowPath,
       paramEdits: Object.keys(edits).length ? edits : null,
-      offGroups: card.offGroups || [],
+      offGroups,
       authoritative: card.auth !== false,
       refs: (card.refs || []).filter((r) => r.blob).map((r) => ({ blob: r.blob, name: r.name })),
       backend: "auto",

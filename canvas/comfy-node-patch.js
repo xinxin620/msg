@@ -1830,8 +1830,14 @@
     const path = node.data.comfyWorkflowPath || "";
     if (!helper || !profile || !normalizeComfyUrl(profile.baseUrl)) return { error: "请先配置 ComfyUI 服务地址并选择工作流。" };
     if (!path) return { error: "请先在上方选择一个 ComfyUI 工作流。" };
-    // 关组开关：分组成员按静音处理（不进参数列表），组名列表供面板渲染开关
-    const offGroups = Array.isArray(node.data.comfyOffGroups) ? node.data.comfyOffGroups : [];
+    // 关组开关：分组成员按静音处理（不进参数列表），组名列表供面板渲染开关。
+    // 模板命中＝活口径：白名单组听节点记录、未勾组回落文件旁路态（见 wf-templates.js effectiveOff）。
+    const offGroupsOf = (raw, groups) => {
+      const user = Array.isArray(node.data.comfyOffGroups) ? node.data.comfyOffGroups : [];
+      const hit = wfTplHit(node.data.comfyWfSel || "");
+      if (!hit || !WFT()) return user;
+      return WFT().effectiveOff(hit.mode, groups, helper.seedOffGroups ? helper.seedOffGroups(raw) : [], user);
+    };
     const url = normalizeComfyUrl(profile.baseUrl);
     const types = await ensureObjectInfo(url, profile); // convert 要靠它区分「真前端节点 vs 服务端同名类」
     let basePrompt = null;
@@ -1842,7 +1848,7 @@
       if (!verdict.ok) return { error: "该工作流不可直接编辑：" + blockerText(verdict.blockers) };
       groups = (Array.isArray(raw.groups) ? raw.groups : [])
         .map(g => String(g?.title || "").trim()).filter(Boolean);
-      basePrompt = helper.convert(raw, { offGroups, types });
+      basePrompt = helper.convert(raw, { offGroups: offGroupsOf(raw, groups), types });
     } catch (error) {
       return { error: "读取工作流失败：" + ((error && error.message) || "未知错误") };
     }
@@ -2240,11 +2246,17 @@
   function buildGroupSwitches(groups) {
     const node = getSelectedComfyNode();
     const off = (node && Array.isArray(node.data.comfyOffGroups)) ? node.data.comfyOffGroups : [];
+    // 模板命中＝只显白名单组（未显示的组按文件旁路态，提交时 effectiveOff 兜底）
+    const hit = node && wfTplHit(node.data.comfyWfSel || "");
+    const vis = hit && WFT() ? WFT().visibleGroups(hit.mode, groups) : groups;
     const grp = document.createElement("div"); grp.className = CARD_CLASS + "__group " + CARD_CLASS + "__groups";
-    const lab = document.createElement("div"); lab.className = CARD_CLASS + "__group-label"; lab.textContent = "分组开关（关掉的组不参与生成）";
+    const lab = document.createElement("div"); lab.className = CARD_CLASS + "__group-label";
+    lab.textContent = hit && groups.some(g => !vis.includes(g))
+      ? "分组开关（模板白名单只显示勾选项；未显示的组按工作流文件原样）"
+      : "分组开关（关掉的组不参与生成）";
     grp.appendChild(lab);
     const row = document.createElement("div"); row.className = CARD_CLASS + "__prow";
-    groups.forEach(name => {
+    vis.forEach(name => {
       const on = !off.includes(name);
       const b = document.createElement("button");
       b.type = "button"; b.className = CARD_CLASS + "__pgroup" + (on ? " is-on" : "");
@@ -2349,14 +2361,18 @@
       const prof = activeComfyProfile();
       const seed = globalPinsFor(readPinStore(), path);
       const helper = window.__MS_COMFY_WORKFLOW__;
+      const hit = token ? wfTplHit(token) : null;
       const apply = (offGroups) => {
-        patchNodeData(node.id, {
+        const patch = {
           comfyWorkflowPath: path,
           comfyWfSel: token || "", // 空＝裸工作流；非空＝模板 token（面板/提交据此收窄+垫默认值）
           comfyParams: {},
-          comfyOffGroups: offGroups, // 分组名按工作流走，切流后旧开关无意义
+          comfyOffGroups: offGroups, // 分组名按工作流走，切流后旧开关无意义；模板命中＝按白名单 def 播种
           comfyPinnedParams: Array.isArray(seed) ? seed.slice() : null,
-        });
+        };
+        const a = hit && WFT() ? WFT().authDef(hit.mode) : null; // 模板设了 auth＝选入即生效（节点仍可改）
+        if (a != null) patch.comfyCanvasAuthoritative = a;
+        patchNodeData(node.id, patch);
         paramsModel = null;
         closeMenu(); refreshCard();
         if (modeSheetOpen) { const n = getSelectedComfyNode(); if (n) renderParamSheet(n); }
@@ -2364,7 +2380,11 @@
       };
       if (helper?.seedOffGroups && prof && normalizeComfyUrl(prof.baseUrl)) {
         ensureWorkflowRaw(prof, path)
-          .then(raw => { const s = helper.seedOffGroups(raw); apply(Array.isArray(s) ? s : []); })
+          .then(raw => {
+            const s = helper.seedOffGroups(raw);
+            const gs = (Array.isArray(raw.groups) ? raw.groups : []).map(g => String(g?.title || "").trim()).filter(Boolean);
+            apply(hit && WFT() ? WFT().seedOff(hit.mode, gs, s) : (Array.isArray(s) ? s : []));
+          })
           .catch(() => apply([]));
       } else {
         apply([]);
@@ -2804,7 +2824,13 @@
       const verdict = helper.analyze(raw);
       if (!verdict.ok) throw new Error(blockerText(verdict.blockers));
       const types = await ensureObjectInfo(url, profile); // convert/预检/combo 自愈共用一份
-      const offGroups = Array.isArray(data.comfyOffGroups) ? data.comfyOffGroups : [];
+      const tplHit = wfTplHit(data.comfyWfSel || "");
+      const allGroups = (Array.isArray(raw.groups) ? raw.groups : []).map(g => String(g?.title || "").trim()).filter(Boolean);
+      const offGroups = (() => {
+        const user = Array.isArray(data.comfyOffGroups) ? data.comfyOffGroups : [];
+        if (!tplHit || !WFT()) return user;
+        return WFT().effectiveOff(tplHit.mode, allGroups, helper.seedOffGroups ? helper.seedOffGroups(raw) : [], user);
+      })();
       const basePrompt = helper.convert(raw, { offGroups, types });
       // 1) 工作流参数：节点上存过的标量覆盖（applyEdits 自动跳过工作流里不存在的 nodeId/key）
       const edits = {};
@@ -2819,7 +2845,6 @@
         if (any) edits[nodeId] = clean;
       }
       // 1b) 模板默认值垫底：白名单 def 只在节点没存过覆写时生效（节点值 > 模板默认 > 文件原值）
-      const tplHit = wfTplHit(data.comfyWfSel || "");
       if (tplHit) {
         for (const s of tplHit.mode.fields || []) {
           if (s.def == null || s.def === "") continue;
