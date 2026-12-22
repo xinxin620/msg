@@ -414,18 +414,49 @@
     return fileHandle.getFile();
   }
 
+  // 老工作流里写死的绝对路径（改名/换盘前的 漫时光\画布\images\...）精确查不到时，
+  // 按当前已授权的画布根（bridge:default）重定位：从路径里截出「类型段(images/videos/audio)起」
+  // 的尾段，再按授权根可能是 画布/images 还是 漫时光 逐级试读。真实读写仍走 handle。
+  async function readRelocatedAsset(raw) {
+    const candidate = isFileUrlPath(raw) ? decodeFileUrlPath(raw) : String(raw || "").trim();
+    if (!isWindowsStylePath(candidate)) return null;
+    const defaultRecord = await getDirectoryRecord(DEFAULT_DIRECTORY_KEY);
+    if (!defaultRecord?.handle) return null;
+    await ensureDirectoryPermission(defaultRecord.handle);
+    const parts = String(candidate).split(/[\\/]+/).filter(Boolean);
+    const fileName = parts[parts.length - 1];
+    if (!fileName) return null;
+    const lower = parts.map((s) => s.toLowerCase());
+    const ti = lower.findLastIndex((s) => s === "images" || s === "videos" || s === "audio");
+    const ci = lower.lastIndexOf("画布");
+    // 候选相对段：根=画布→[images,file]；根=漫时光→[画布,images,file]；根=images→[file]
+    const candidates = [];
+    if (ti >= 0) candidates.push(parts.slice(ti));
+    if (ci >= 0 && ti > ci) candidates.push(parts.slice(ci));
+    candidates.push([fileName]);
+    for (const segs of candidates) {
+      try {
+        let directory = defaultRecord.handle;
+        for (const segment of segs.slice(0, -1)) directory = await directory.getDirectoryHandle(segment);
+        const fileHandle = await directory.getFileHandle(segs[segs.length - 1]);
+        return await fileHandle.getFile();
+      } catch (_) { /* 换下一个候选 */ }
+    }
+    return null;
+  }
+
   async function readAssetBlob(value) {
     const raw = String(value || "").trim();
     if (!raw) throw new Error("本地媒体路径为空");
     if (raw.startsWith("webdir:")) return readVirtualBlob(raw);
     if (isWindowsStylePath(raw) || isFileUrlPath(raw)) {
       const resolved = await resolveMediaPath(raw);
-      if (!resolved) {
-        throw new Error(
-          `本地素材“${raw}”在当前浏览器中没有对应的目录授权。请在画布设置中重新选择资产目录，并重新上传该素材。`,
-        );
-      }
-      return readVirtualBlob(`${resolved.token}/${resolved.segments.join("/")}`);
+      if (resolved) return readVirtualBlob(`${resolved.token}/${resolved.segments.join("/")}`);
+      const relocated = await readRelocatedAsset(raw);
+      if (relocated) return relocated;
+      throw new Error(
+        `本地素材“${raw}”在当前浏览器中没有对应的目录授权。请在画布设置中重新选择资产目录，并重新上传该素材。`,
+      );
     }
     throw new Error(`不支持的文件路径格式：${raw}`);
   }
@@ -1705,9 +1736,26 @@
     );
   }
 
-  // 历史工作流里可能还留着旧版桥接写入的 webdir: 路径。打包画布只认识 file:// 和
-  // 「盘符:\\」，其余字符串会被原样塞进 src，导致图片位只剩文件名。
-  // 这里在元素层做一次兜底解析，让旧数据不必重新上传也能显示。
+  // 历史工作流里可能还留着旧版桥接写入的 webdir: 路径，或更早的绝对路径
+  // （改名/换盘前的 D:\...\漫时光\...）。打包画布有时把这类字符串直接塞进 <img/video src>，
+  // 浏览器禁止加载本地 file:// → 全裂。这里在元素层兜底：webdir: 与绝对路径都转成 blob URL，
+  // 绝对路径再经 readAssetBlob 的重定位逻辑命中当前授权根，旧数据不必重新上传也能显示。
+  const absoluteBlobUrls = new Map();
+  function absolutePathToObjectUrl(raw) {
+    const cached = absoluteBlobUrls.get(raw);
+    if (cached) return Promise.resolve(cached);
+    const pending = getLocalMediaFileUrl(raw).then((url) => {
+      absoluteBlobUrls.set(raw, url);
+      return url;
+    });
+    pending.catch(() => { if (absoluteBlobUrls.get(raw) === pending) absoluteBlobUrls.delete(raw); }); // 失败不永久缓存，下次可重试
+    absoluteBlobUrls.set(raw, pending);
+    return pending.then((url) => {
+      absoluteBlobUrls.set(raw, url);
+      return url;
+    });
+  }
+
   function installLocalPathSrcFallback(prototype) {
     const descriptor = Object.getOwnPropertyDescriptor(prototype, "src");
     if (!descriptor || descriptor.set === undefined || descriptor.get === undefined) return;
@@ -1721,7 +1769,9 @@
       },
       set(value) {
         const raw = String(value ?? "");
-        if (!raw.startsWith("webdir:")) {
+        const isWebdir = raw.startsWith("webdir:");
+        const isAbsolute = !isWebdir && (isWindowsStylePath(raw) || isFileUrlPath(raw));
+        if (!isWebdir && !isAbsolute) {
           nativeSet.call(this, raw);
           return;
         }
@@ -1729,14 +1779,16 @@
         token += 1;
         this.__manshiguangSrcToken = token;
         const element = this;
-        virtualPathToObjectUrl(raw)
+        const resolve = isWebdir ? virtualPathToObjectUrl(raw) : absolutePathToObjectUrl(raw);
+        resolve
           .then((objectUrl) => {
             if (element.__manshiguangSrcToken !== token) return;
             nativeSet.call(element, objectUrl);
           })
           .catch((error) => {
             console.warn("[画布] 旧素材路径无法读取", raw, error);
-            virtualBlobUrls.delete(raw);
+            if (isWebdir) virtualBlobUrls.delete(raw);
+            else absoluteBlobUrls.delete(raw);
             if (element.__manshiguangSrcToken === token) nativeSet.call(element, raw);
           });
       },
