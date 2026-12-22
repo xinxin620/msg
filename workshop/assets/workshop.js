@@ -29,6 +29,7 @@
     root: { granted: false, name: "" },
     comfy: { ready: false, missing: [], workflows: [], loading: false },
     wfTpls: [],           // data/wf-templates.json（image 类进工坊下拉；卡上 wfSel 现解，不落卡副本）
+    tplsLoaded: false,    // 模板表载成才允许判 tpl: 选择「失效」（boot 首渲染早于 refreshBackends，防误清）
     api: { transits: [], profileId: "" },
     slotProbe: new Map(), // workflowPath -> 有无参考图槽（null=未探/探败）
   };
@@ -115,6 +116,7 @@
   async function refreshBackends() {
     const I = IMG();
     try { state.wfTpls = await I.wfTemplates(); } catch (_) { state.wfTpls = []; }
+    state.tplsLoaded = true;
     const cfg = I.comfyConfig();
     state.comfy.ready = !!cfg.ready;
     state.comfy.missing = cfg.missing || [];
@@ -317,8 +319,19 @@
         });
         wfSel.appendChild(og2);
       }
+      // 已选但不在本页 kind 列表（如别页选的 video 类模板）＝补显一项，不判失效
+      if (card.wfSel && !Array.from(wfSel.options).some((o) => o.value === card.wfSel)) {
+        const hit0 = IMG().wfTplResolve(state.wfTpls, card.wfSel);
+        const op = el("option", null, hit0 ? `${hit0.tpl.name} · ${hit0.mode.label || "模式" + (hit0.modeIdx + 1)}` : card.wfSel);
+        op.value = card.wfSel; wfSel.appendChild(op);
+      }
       wfSel.value = card.wfSel || card.workflowPath || "";
-      if (wfSel.value !== (card.wfSel || "")) { // 选项已失效（模板删/取消勾选）→ 清回落
+      // 失效判定只在「数据载成后确实解析不出」才清（boot 首渲染早于加载，防误清丢选择）
+      const invalid = card.wfSel
+        ? (card.wfSel.startsWith("tpl:") ? state.tplsLoaded && !IMG().wfTplResolve(state.wfTpls, card.wfSel)
+          : state.comfy.ready && !state.comfy.workflows.some((w) => w.path === card.wfSel))
+        : false;
+      if (invalid) { // 选项已失效（模板删/取消勾选）→ 清回落
         card.wfSel = ""; card.workflowPath = ""; touch(card);
         wfSel.value = "";
       }

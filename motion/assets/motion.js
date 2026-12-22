@@ -96,6 +96,7 @@
     wfSel: "",              // 选择器 token：`tpl:<id>@<n>`＝虚拟模板，裸 path＝原始工作流（LS.wf 存它）
     wfTpl: null,            // 模板命中态 { tpl, modeIdx, mode, path }（原始工作流＝null）
     wfTpls: [],             // data/wf-templates.json 缓存
+    tplsLoaded: false,      // 载成才允许判 tpl: token「失效」（拉取失败/未载完时保留选择，防刷新丢）
     wfMissing: [],          // 白名单声明了但字段列表没有的项（工作流改了/组被关）
     wfList: [],
     offGroups: [],
@@ -1908,6 +1909,12 @@
       }
       wfSel.appendChild(og2);
     }
+    // 已选但不在本页 kind 列表（如 image 类模板/取消勾选的裸 path/未载完）＝补显一项，防「选项失效」检查误清丢选择
+    if (state.wfSel && !Array.from(wfSel.options).some((o) => o.value === state.wfSel)) {
+      const hit0 = IMG.wfTplResolve(state.wfTpls, state.wfSel);
+      const op = el("option", null, hit0 ? `${hit0.tpl.name} · ${hit0.mode.label || "模式" + (hit0.modeIdx + 1)}` : state.wfSel);
+      op.value = state.wfSel; wfSel.appendChild(op);
+    }
     wfSel.value = state.wfSel;
     if (wfSel.value !== state.wfSel) { applyWfSel(""); wfSel.value = ""; } // 选项已失效（模板删/取消勾选）
     wfSel.addEventListener("change", async () => {
@@ -2030,8 +2037,10 @@
      offGroups/wfparams/pins 按真实 path 分桶不变 → 天然「按模式记忆参数」。 */
   function applyWfSel(token) {
     const hit = token && IMG ? IMG.wfTplResolve(state.wfTpls, token) : null;
-    if (token && token.startsWith("tpl:") && !hit) token = "";       // 模板/模式已被删 → 回落未选
-    if (!hit && token && !state.wfList.some((w) => w.path === token)) token = ""; // 原始路径已失效（取消勾选）
+    // 模板表没载成（fetch 失败/未就绪）时不判失效——保留 token 等载成后重解，防刷新丢选择
+    if (token && token.startsWith("tpl:") && !hit && state.tplsLoaded) token = ""; // 模板/模式确已被删 → 回落未选
+    // 裸 path 只在「列表确实拿到了」时判失效（ComfyUI 没就绪＝wfList 空，别把选择抹了）
+    if (!hit && token && state.wfList.length && !state.wfList.some((w) => w.path === token)) token = "";
     state.wfSel = token;
     state.wfTpl = hit;
     state.wf = hit ? hit.path : token;
@@ -2998,7 +3007,7 @@
     try { state.skeletonId = localStorage.getItem(LS.skeleton) || ""; } catch (_) {}
 
     // 工作流列表（画布 ComfyUI 配置同域可读；没配则空列表，出片时报「未就绪」中文错误）
-    if (IMG) { try { state.wfTpls = await IMG.wfTemplates(); } catch (_) {} }
+    if (IMG) { try { state.wfTpls = await IMG.wfTemplates(); state.tplsLoaded = true; } catch (_) {} }
     if (IMG && VID) {
       try {
         const cfg = IMG.comfyConfig();

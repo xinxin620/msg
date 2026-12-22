@@ -2394,6 +2394,12 @@
 
     // 模板区（模板页维护，不必在 ComfyUI 设置勾选；生成按解析后真实 path 读盘）
     const tplModes = canvasTplModes();
+    const selTok = node.data.comfyWfSel || "";
+    // 已选模板不在本页 kind 列表（如 image 类）＝补显一项，菜单能高亮选中态
+    if (selTok.startsWith("tpl:") && !tplModes.some((t) => t.token === selTok)) {
+      const h = wfTplHit(selTok);
+      if (h) tplModes.unshift({ token: selTok, mode: h.mode, label: `${h.tpl.name} · ${h.mode.label || ("模式" + (h.modeIdx + 1))}`, path: h.path });
+    }
     let wfHeader = header;
     if (tplModes.length) {
       header.textContent = "工作流模板";
@@ -3372,6 +3378,8 @@
     setupClickCapture();
     setupMenuClose();
     window.addEventListener("manshiguang:comfy-changed", () => { if (card) refreshCard(); });
+    // 预热模板表：刷新后节点已绑 tpl: token 要能解析出「模板名 · 模式」（否则标签回落裸路径、菜单显不出选中项）
+    loadWfTpls().then(() => { if (card) refreshCard(); });
 
     document.addEventListener("pointermove", e => {
       lastPointer = { x: e.clientX, y: e.clientY };

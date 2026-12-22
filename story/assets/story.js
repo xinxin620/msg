@@ -3181,7 +3181,8 @@
     if (a != null) authSet(a);
   }
   // 出图/出片下拉选项：模板项置顶（kind 匹配，组头「工作流模板」），值＝token；再接原始工作流（裸 path，组头「原始工作流」）。
-  function wfSelOptions(kind, list) {
+  // saved 已选 token 若 kind 不符（如另一页选的 image/video 模板）也补进来——否则被「失效回落」覆写丢选择（刷新即回到首项）。
+  function wfSelOptions(kind, list, saved) {
     const T = WF_TPL();
     const out = [];
     if (T) for (const t of (storyWfTpls || [])) {
@@ -3190,6 +3191,10 @@
       (t.modes || []).forEach((m, i) => out.push({ value: T.token(t.id, i), label: `${t.name} · ${m.label || ("模式" + (i + 1))}`, title: m.path, group: "工作流模板" }));
     }
     for (const w of list) out.push({ value: w.path, label: w.name, group: "原始工作流" });
+    if (saved && String(saved).startsWith("tpl:") && !out.some((o) => o.value === saved)) {
+      const hit = T && T.resolve(storyWfTpls, saved);
+      if (hit) out.unshift({ value: saved, label: `${hit.tpl.name} · ${hit.mode.label || ("模式" + (hit.modeIdx + 1))}`, title: hit.path, group: "工作流模板" });
+    }
     return out;
   }
   // 提交链统一入口：模板命中＝白名单 def 垫底、本页覆写覆盖（用户没动的项也吃模板默认值）。
@@ -4422,7 +4427,7 @@
         const list = await IMG.comfyImageWorkflows(cfg.profile);
         const checkedCount = IMG.comfyCheckedWorkflows(cfg.profile).length;
         await ensureStoryWfTpls();
-        wfCombo.setOptions(wfSelOptions("image", list)); // 模板项置顶（值＝token），失效自动回落清单首项
+        wfCombo.setOptions(wfSelOptions("image", list, confirmComfyWorkflow)); // 模板项置顶（值＝token），失效自动回落清单首项
         const picked = wfCombo.hasOption(confirmComfyWorkflow) ? confirmComfyWorkflow : (list[0]?.path || "");
         wfCombo.value = picked;
         persistConfirmComfyWorkflow(picked);
@@ -5849,7 +5854,7 @@
       try {
         const list = await VID.comfyVideoWorkflows(cfg.profile);
         await ensureStoryWfTpls();
-        wfCombo.setOptions(wfSelOptions("video", list)); // 模板项置顶（值＝token），失效自动回落清单首项
+        wfCombo.setOptions(wfSelOptions("video", list, videoComfyWorkflow)); // 模板项置顶（值＝token），失效自动回落清单首项
         wfCombo.onChange((p) => {
           persistVideoComfyWorkflow(p);
           applyTplOnSelChange(p, wfOffVideo, WF_VIDEO_OFF_KEY, (v) => { videoComfyAuth = v; persistComfyAuth(VIDEO_AUTH_KEY, v); });
