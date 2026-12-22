@@ -2433,7 +2433,7 @@
       menu.appendChild(empty);
       return;
     }
-    wfHeader.textContent = `${profile.name || "ComfyUI"} · ${cache && cache.loadedAt ? visible.length + " 个已勾选工作流" : "工作流"}`;
+    wfHeader.textContent = `原始工作流 · ${profile.name || "ComfyUI"}${cache && cache.loadedAt ? " · " + visible.length + " 个已勾选" : ""}`;
     if (!cache || cache.loading) {
       const empty = document.createElement("div"); empty.className = CARD_CLASS + "__menu-empty";
       empty.textContent = "正在读取工作流列表…";

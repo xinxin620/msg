@@ -302,17 +302,21 @@
       ph.value = ""; wfSel.appendChild(ph);
       const tpls = state.wfTpls.filter((t) => t.kind === "image" && t.modes.length); // 工坊只列 image 类模板
       if (tpls.length) {
-        const og = document.createElement("optgroup"); og.label = "模板";
+        const og = el("optgroup"); og.label = "工作流模板";
         tpls.forEach((t) => t.modes.forEach((m, i) => {
           const op = el("option", null, `${t.name} · ${m.label || `模式${i + 1}`}`);
           op.value = IMG().wfTplToken(t.id, i); og.appendChild(op);
         }));
         wfSel.appendChild(og);
       }
-      state.comfy.workflows.forEach((w) => {
-        const op = el("option", null, w.name); op.value = w.path;
-        wfSel.appendChild(op);
-      });
+      if (state.comfy.workflows.length) {
+        const og2 = el("optgroup"); og2.label = "原始工作流";
+        state.comfy.workflows.forEach((w) => {
+          const op = el("option", null, w.name); op.value = w.path;
+          og2.appendChild(op);
+        });
+        wfSel.appendChild(og2);
+      }
       wfSel.value = card.wfSel || card.workflowPath || "";
       if (wfSel.value !== (card.wfSel || "")) { // 选项已失效（模板删/取消勾选）→ 清回落
         card.wfSel = ""; card.workflowPath = ""; touch(card);

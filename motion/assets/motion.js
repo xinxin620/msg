@@ -1890,7 +1890,7 @@
     const tpls = state.wfTpls.filter((t) => t.kind !== "image" && t.modes.length); // video 类模板（kind 缺省按 video）
     if (tpls.length) {
       const og = document.createElement("optgroup");
-      og.label = "模板";
+      og.label = "工作流模板";
       for (const t of tpls) for (let i = 0; i < t.modes.length; i++) {
         const o = el("option", null, `${t.name} · ${t.modes[i].label || `模式${i + 1}`}`);
         o.value = IMG.wfTplToken(t.id, i);
@@ -1898,10 +1898,15 @@
       }
       wfSel.appendChild(og);
     }
-    for (const w of state.wfList) {
-      const o = el("option", null, w.name);
-      o.value = w.path;
-      wfSel.appendChild(o);
+    if (state.wfList.length) {
+      const og2 = document.createElement("optgroup");
+      og2.label = "原始工作流";
+      for (const w of state.wfList) {
+        const o = el("option", null, w.name);
+        o.value = w.path;
+        og2.appendChild(o);
+      }
+      wfSel.appendChild(og2);
     }
     wfSel.value = state.wfSel;
     if (wfSel.value !== state.wfSel) { applyWfSel(""); wfSel.value = ""; } // 选项已失效（模板删/取消勾选）

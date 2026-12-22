@@ -69,8 +69,22 @@ button { color: inherit; }
 .tpl-card:hover { border-color: var(--border-strong); transform: translateY(-1px); box-shadow: var(--shadow-pop); }
 .tpl-card.is-sel { border-color: var(--secondary); box-shadow: inset 3px 0 0 var(--secondary); }
 .tpl-card strong { font-size: 15px; }
+.tpl-card-ttl { display: flex; align-items: center; gap: 6px; }
+.tpl-caret { font-size: 11px; color: var(--muted); transition: transform 0.15s; }
+.tpl-caret.is-open { transform: rotate(90deg); }
 .tpl-kind { font-size: 12px; color: var(--muted); }
 .tpl-add { align-self: stretch; justify-content: center; }
+.tpl-kids { display: flex; flex-direction: column; gap: 2px; margin: -2px 0 2px 14px; padding-left: 10px; border-left: 1px solid var(--border); }
+.tpl-mode-row {
+  display: flex; align-items: baseline; gap: 8px; padding: 5px 8px; border: 0; border-radius: var(--radius-sm);
+  background: none; cursor: pointer; text-align: left; font: inherit; font-size: 13px; color: var(--text-soft);
+  transition: background 0.15s, color 0.15s;
+}
+.tpl-mode-row:hover { background: var(--surface-raised); color: var(--text); }
+.tpl-mode-row.is-sel { background: var(--primary); color: #fff; }
+.tpl-mode-row .tm-label { font-weight: 600; white-space: nowrap; }
+.tpl-mode-row .tm-wf { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tpl-mode-row.is-sel .tm-wf { color: rgba(255, 255, 255, 0.75); }
 
 .tpl-edit { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .tpl-head { display: flex; gap: 10px; align-items: center; }

@@ -372,7 +372,13 @@
     }
     function renderList() {
       list.replaceChildren();
+      let lastGroup = null;
       items.forEach((it) => {
+        const g = it.group || null;
+        if (g !== lastGroup) {
+          lastGroup = g;
+          if (g) list.appendChild(el("div", "combo-grp", g));
+        }
         const row = el("button", "combo-opt" + (it.value === value ? " is-active" : ""));
         row.type = "button";
         row.setAttribute("role", "option");
@@ -3174,16 +3180,16 @@
     const a = WF_TPL() ? WF_TPL().authDef(hit.mode) : null;
     if (a != null) authSet(a);
   }
-  // 出图/出片下拉选项：模板项置顶（kind 匹配），值＝token；再接原始工作流（裸 path）。
+  // 出图/出片下拉选项：模板项置顶（kind 匹配，组头「工作流模板」），值＝token；再接原始工作流（裸 path，组头「原始工作流」）。
   function wfSelOptions(kind, list) {
     const T = WF_TPL();
     const out = [];
     if (T) for (const t of (storyWfTpls || [])) {
       const isImg = t.kind === "image";
       if (kind === "image" ? !isImg : isImg) continue;
-      (t.modes || []).forEach((m, i) => out.push({ value: T.token(t.id, i), label: `${t.name} · ${m.label || ("模式" + (i + 1))}`, title: m.path }));
+      (t.modes || []).forEach((m, i) => out.push({ value: T.token(t.id, i), label: `${t.name} · ${m.label || ("模式" + (i + 1))}`, title: m.path, group: "工作流模板" }));
     }
-    for (const w of list) out.push({ value: w.path, label: w.name });
+    for (const w of list) out.push({ value: w.path, label: w.name, group: "原始工作流" });
     return out;
   }
   // 提交链统一入口：模板命中＝白名单 def 垫底、本页覆写覆盖（用户没动的项也吃模板默认值）。

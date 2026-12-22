@@ -14,6 +14,7 @@
   const state = {
     list: [],            // 模板数组（编辑副本）
     sel: { t: -1, m: 0 },
+    expanded: {},        // 侧栏树折叠态（模板id -> false＝收起；缺省展开）
     wfList: [],          // ComfyUI 全量工作流 {path,name}
     fields: {},          // path -> { list, off, seed, groups }：list＝当前开组可见字段（＝弹层露的那些），off＝关着的组名，seed＝文件自带
     busy: false,
@@ -71,13 +72,35 @@
     body.replaceChildren();
     const aside = el("aside", "tpl-list");
     aside.appendChild(el("h2", "side-title", "模板"));
+    // 三级树：模板（分区标题）→ 模板名卡片（点击选中并展开/收起）→ 该模板下的模式（＝工作流文件）
     state.list.forEach((t, i) => {
+      const open = state.expanded[t.id] !== false;
       const card = el("button", "tpl-card" + (i === state.sel.t ? " is-sel" : ""));
       card.type = "button";
-      card.appendChild(el("strong", null, t.name || "（未命名）"));
+      const ttl = el("div", "tpl-card-ttl");
+      ttl.appendChild(el("span", "tpl-caret" + (open ? " is-open" : ""), "▸"));
+      ttl.appendChild(el("strong", null, t.name || "（未命名）"));
+      card.appendChild(ttl);
       card.appendChild(el("span", "tpl-kind", (t.kind === "image" ? "图片" : "视频") + ` · ${t.modes.length} 模式`));
-      card.addEventListener("click", () => { state.sel = { t: i, m: 0 }; render(); });
+      card.addEventListener("click", () => {
+        if (i === state.sel.t && open) state.expanded[t.id] = false;
+        else { state.expanded[t.id] = true; state.sel = { t: i, m: state.sel.t === i ? state.sel.m : 0 }; }
+        render();
+      });
       aside.appendChild(card);
+      if (open && t.modes.length) {
+        const kids = el("div", "tpl-kids");
+        t.modes.forEach((m, j) => {
+          const row = el("button", "tpl-mode-row" + (i === state.sel.t && j === state.sel.m ? " is-sel" : ""));
+          row.type = "button";
+          row.appendChild(el("span", "tm-label", m.label || `模式${j + 1}`));
+          const wfName = m.path ? String(m.path).split(/[\\/]/).pop() : "";
+          if (wfName) { row.appendChild(el("span", "tm-wf", wfName)); row.title = m.path; }
+          row.addEventListener("click", () => { state.sel = { t: i, m: j }; render(); });
+          kids.appendChild(row);
+        });
+        aside.appendChild(kids);
+      }
     });
     aside.appendChild(btn("btn-ghost tpl-add", "＋ 新建模板", () => {
       state.list.push({ id: `t${Date.now().toString(36)}`, name: "新模板", kind: "video", modes: [{ label: "模式1", path: "", fields: [] }] });
@@ -478,6 +501,7 @@
         const wf = q.get("wf");
         const m = wf ? state.list[i].modes.findIndex((x) => x.path === wf) : 0;
         state.sel = { t: i, m: m >= 0 ? m : 0 };
+        state.expanded[state.list[i].id] = true; // 深链跳来的模板强制展开
       }
     }
     render();
