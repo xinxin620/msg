@@ -169,6 +169,8 @@
     if (state.cards.some((c) => !c.topic)) topicPills.appendChild(mk("__none__", D().UNCLASSIFIED));
   }
   $("#searchInput").addEventListener("input", (e) => { state.search = e.target.value; render(); });
+  let moreTimer = 0; // 窄化窗口会改变每行缩略数 → 重算行数
+  window.addEventListener("resize", () => { clearTimeout(moreTimer); moreTimer = setTimeout(updateMoreChips, 200); });
 
   /* ===== 网格渲染（整块重建＋存/回填 scrollTop，同 story 口径；单卡局部刷新走 patchCard） ===== */
   function render() {
@@ -188,6 +190,7 @@
     list.forEach((card) => grid.appendChild(makeCard(card)));
     body.appendChild(grid);
     document.scrollingElement.scrollTop = keep;
+    updateMoreChips();
   }
   function patchCard(card) {
     const node = body.querySelector(`[data-card="${CSS.escape(card.id)}"]`);
@@ -195,10 +198,38 @@
     const keep = document.scrollingElement.scrollTop;
     node.replaceWith(makeCard(card));
     document.scrollingElement.scrollTop = keep;
+    updateMoreChips();
   }
 
   /* ===== 单卡 DOM ===== */
   const STATUS_TEXT = () => D().STATUS_TEXT;
+  const expandedCards = new Set(); // 本次会话内展开过结果区的卡
+  // 插入 DOM 后按 offsetTop 实际行数折叠：超过 2 行的卡只留前 2 行，末尾补「展开全部」条
+  function updateMoreChips() {
+    body.querySelectorAll(".pc-results").forEach((res) => {
+      const card = state.cards.find((c) => c.id === res.dataset.card);
+      if (!card) return;
+      res.querySelector(".res-more")?.remove();
+      const cells = [...res.children].filter((n) => n.classList.contains("res-thumb"));
+      cells.forEach((n) => n.style.removeProperty("display")); // 先全部可见再量行
+      const tops = [...new Set(cells.map((n) => n.offsetTop))].sort((a, b) => a - b);
+      if (tops.length <= 2) return; // 不足 2 行无需折叠
+      const expanded = expandedCards.has(card.id);
+      let hidden = 0;
+      if (!expanded) {
+        const cut = tops[2];
+        cells.forEach((n) => { if (n.offsetTop >= cut) { n.style.display = "none"; hidden++; } });
+      }
+      const chip = el("button", "res-more", expanded ? "收起" : `还有 ${hidden} 张 · 展开全部`);
+      chip.type = "button";
+      chip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        expanded ? expandedCards.delete(card.id) : expandedCards.add(card.id);
+        patchCard(card);
+      });
+      res.appendChild(chip);
+    });
+  }
   function makeCard(card) {
     const root = el("div", `ws-card is-${card.status}` + (card.backend === "comfy" && (card.status === "running" || card.status === "queued") ? " is-running" : ""));
     root.dataset.card = card.id;
@@ -425,9 +456,10 @@
     root.appendChild(acts);
     if (card.error && !isLive) root.appendChild(el("p", "pc-err", card.error));
 
-    // 结果缩略
+    // 结果缩略（默认只露 2 行，超出走「展开全部」胶囊，见 updateMoreChips）
     if (total) {
       const res = el("div", "pc-results");
+      res.dataset.card = card.id;
       card.images.forEach((im, i) => {
         const cell = el("div", "res-thumb " + (im.status === "done" ? "" : im.status === "failed" ? "is-failed" : "is-pending"));
         cell.title = [im.file, im.error, im.prompt && "当次提示词：" + im.prompt.split(/\r?\n/)[0]].filter(Boolean).join(" — ") || STATUS_TEXT()[card.status];
