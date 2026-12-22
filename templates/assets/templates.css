@@ -154,7 +154,6 @@ input[type="checkbox"].wp-check { width: 16px; height: 16px; accent-color: var(-
 .auth-line input { width: 15px; height: 15px; accent-color: var(--secondary); }
 .tpl-grp { display: inline-flex; align-items: center; gap: 4px; }
 .tpl-auth-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.tpl-auth-def { width: auto; flex: 0 0 auto; }
 .wp-move.is-on { border-color: var(--secondary); color: var(--secondary); }
 /* 常用/全部双折叠（motion 弹层同结构） */
 .tpl-wl details.wp-pins, .tpl-wl details.wp-all { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); padding: 10px 12px; }

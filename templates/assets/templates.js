@@ -331,16 +331,12 @@
     });
     auth.append(chk, el("b", null, "以传入素材为准"), el("span", null, "清理工作流自带媒体/文本模板"));
     authRow.appendChild(auth);
-    const authSel = document.createElement("select");
-    authSel.className = "wp-input tpl-auth-def";
-    [["", "模板默认：未设"], ["1", "默认开"], ["0", "默认关"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; authSel.appendChild(o); });
-    authSel.value = mode.auth == null ? "" : (mode.auth ? "1" : "0");
-    authSel.title = "各页选此模板时「以传入素材为准」的初始态；未设＝沿用各页自己的记忆（仍可现场改）。";
-    authSel.addEventListener("change", () => {
-      if (authSel.value === "") delete mode.auth; else mode.auth = authSel.value === "1";
-      markDirty();
-    });
-    authRow.appendChild(authSel);
+    // 单按钮循环三态：未设→默认开→默认关→未设（未设＝各页沿用各自记忆）。
+    const cyc = mode.auth == null ? 0 : (mode.auth ? 1 : 2);
+    authRow.appendChild(btn("wp-pin" + (cyc ? " is-on" : ""), ["模板默认：未设", "默认开", "默认关"][cyc], () => {
+      if (cyc === 0) mode.auth = true; else if (cyc === 1) mode.auth = false; else delete mode.auth;
+      markDirty(); render();
+    }, "各页选此模板时「以传入素材为准」的初始态；点击循环：未设→默认开→默认关（未设＝沿用各页自己的记忆）"));
     wrap.appendChild(authRow);
 
     wrap.appendChild(el("p", "tpl-hint",
