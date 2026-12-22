@@ -36,12 +36,14 @@
     { value: "English_compelling_lady1", label: "Compelling Lady（女）" },
     { value: "English_CalmWoman", label: "Calm Woman（女）" },
   ];
+  const EMOTION_LABELS = { happy: "开心", sad: "悲伤", angry: "愤怒", fearful: "害怕", disgusted: "厌恶", surprised: "惊讶", neutral: "平静" };
   const DEFAULT_MODELS = ["speech-2.8-hd", "speech-2.8-turbo", "speech-2.6-hd", "speech-2.6-turbo"];
   const AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|aac|flac|opus)$/i;
 
   const state = {
     cards: [],
-    group: "__all__",
+    group: "__all__",   // 项目筛选键：__all__ / __none__（未归档）/ 项目名
+    projects: [],       // 项目登记（group 值注册表，空壳占位）
     search: "",
     size: "standard",
     sub: "",            // voices 根塌陷快照（effectiveSubdir）
@@ -118,25 +120,100 @@
     render();
   }
 
-  /* ===== 分组行（搜索常驻，只重建药丸） ===== */
+  /* ===== 项目条：group 升级＝项目（登记表 ∪ 卡上实际分组；空壳项目也显示） ===== */
+  function syncProjects() {
+    const known = new Set(state.projects.map((p) => p.name));
+    let dirty = false;
+    D().groupsOf(state.cards).forEach((g) => {
+      if (!known.has(g)) { state.projects.push({ name: g, createdAt: Date.now() }); known.add(g); dirty = true; }
+    });
+    if (dirty) D().persistProjects(state.projects);
+  }
   function renderGroups() {
-    const groups = D().groupsOf(state.cards);
+    syncProjects();
     groupPills.replaceChildren();
-    const mk = (key, label) => {
-      const n = key === "__all__" ? state.cards.length
-        : key === "__none__" ? state.cards.filter((c) => !c.group).length
-        : state.cards.filter((c) => c.group === label).length;
+    const countOf = (key, label) => key === "__all__" ? state.cards.length
+      : key === "__none__" ? state.cards.filter((c) => !c.group).length
+      : state.cards.filter((c) => c.group === label).length;
+    const mk = (key, label, opts = {}) => {
       const btn = el("button", "topic-pill" + (state.group === key ? " is-active" : ""));
       btn.type = "button";
       btn.append(label);
-      btn.appendChild(el("span", "pill-n", String(n)));
+      btn.appendChild(el("span", "pill-n", String(countOf(key, label))));
       btn.addEventListener("click", () => { state.group = key; render(); });
+      if (opts.project) {
+        btn.classList.add("pill-proj");
+        btn.title = "项目「" + label + "」：右键改名 / 删除登记（卡保留）";
+        btn.addEventListener("contextmenu", (e) => { e.preventDefault(); projectMenu(label, e.clientX, e.clientY); });
+      }
       return btn;
     };
     groupPills.appendChild(mk("__all__", "全部"));
-    groups.forEach((g) => groupPills.appendChild(mk(g, g)));
+    state.projects.forEach((p) => groupPills.appendChild(mk(p.name, p.name, { project: true })));
     if (state.cards.some((c) => !c.group)) groupPills.appendChild(mk("__none__", D().UNCLASSIFIED));
+    const add = el("button", "topic-pill pill-add", "＋项目");
+    add.type = "button";
+    add.title = "新建项目（= 分组：落盘多一层目录，卡片归组管理）";
+    add.addEventListener("click", () => newProject());
+    groupPills.appendChild(add);
   }
+  async function newProject() {
+    const name = D().safeGroup(await askInput("新建项目", "项目名（一个剧/一期活动＝一个项目）", ""));
+    if (!name) return;
+    if (state.projects.some((p) => p.name === name)) { state.group = name; render(); toast("已切到项目「" + name + "」"); return; }
+    state.projects.push({ name, createdAt: Date.now() });
+    D().persistProjects(state.projects);
+    state.group = name; render();
+    toast("项目「" + name + "」已建，新建卡自动归入");
+  }
+  // 轻量输入框（页内弹层，避免原生 prompt 被 iframe 吞——confirmModal 同款理由）
+  let inputResolve = null;
+  function askInput(title, placeholder, initial) {
+    $("#inputTitle").textContent = title;
+    const inp = $("#inputBox");
+    inp.value = initial || ""; inp.placeholder = placeholder || "";
+    $("#inputModal").hidden = false;
+    window.setTimeout(() => { inp.focus(); inp.select(); }, 40);
+    return new Promise((resolve) => { inputResolve = resolve; });
+  }
+  function settleInput(ok) {
+    $("#inputModal").hidden = true;
+    const fn = inputResolve; inputResolve = null;
+    if (fn) fn(ok ? $("#inputBox").value.trim() : "");
+  }
+  function projectMenu(name, x, y) {
+    closeProjectMenu();
+    const menu = el("div", "proj-menu");
+    menu.id = "projMenu";
+    const mkItem = (label, fn, danger) => {
+      const b = el("button", "proj-menu-item" + (danger ? " is-danger" : ""), label);
+      b.type = "button";
+      b.addEventListener("click", async () => { closeProjectMenu(); await fn(); });
+      menu.appendChild(b);
+    };
+    mkItem("重命名项目", async () => {
+      const nn = D().safeGroup(await askInput("重命名项目", "新项目名", name));
+      if (!nn || nn === name) return;
+      state.projects = state.projects.map((p) => p.name === name ? { ...p, name: nn } : p);
+      state.cards.forEach((c) => { if (c.group === name) c.group = nn; });
+      D().persistProjects(state.projects); saveIndex();
+      if (state.group === name) state.group = nn;
+      render(); toast("项目已重命名（磁盘旧目录保留，新试听落新目录）");
+    });
+    mkItem("删除登记（卡移入未归类）", async () => {
+      const ok = await askConfirm("删除项目登记", `删除项目「${name}」？卡不删，统一移入「${D().UNCLASSIFIED}」；已落盘目录不动。`, "删除登记");
+      if (!ok) return;
+      state.projects = state.projects.filter((p) => p.name !== name);
+      state.cards.forEach((c) => { if (c.group === name) c.group = ""; });
+      D().persistProjects(state.projects); saveIndex();
+      if (state.group === name) state.group = "__all__";
+      render();
+    }, true);
+    menu.style.cssText = `left:${x}px;top:${y}px`;
+    document.body.appendChild(menu);
+    window.setTimeout(() => document.addEventListener("mousedown", closeProjectMenu, { once: true }), 0);
+  }
+  function closeProjectMenu() { const m = $("#projMenu"); if (m) m.remove(); }
   $("#searchInput").addEventListener("input", (e) => { state.search = e.target.value; render(); });
 
   /* ===== 网格渲染（整块重建＋存/回填 scrollTop；单卡局部刷新走 patchCard） ===== */
@@ -151,8 +228,8 @@
     if (!list.length) {
       const empty = el("div", "ws-empty");
       empty.appendChild(svgIcon(q ? "s-icon-search" : "s-icon-voice"));
-      empty.appendChild(el("strong", null, q ? `没有含「${q}」的音色卡` : (state.cards.length ? "该分组下还没有音色卡" : "还没有音色卡")));
-      empty.appendChild(el("p", null, q ? "换个关键词，或清空搜索框看全部。" : (state.cards.length ? "换个分组看看，或点右上 ＋ 新建。" : "点右上 ＋ 新建第一张：选音色、写试听文本，每点一次试听出一段并自动存盘。")));
+      empty.appendChild(el("strong", null, q ? `没有含「${q}」的音色卡` : (state.cards.length ? "该项目下还没有音色卡" : "还没有音色卡")));
+      empty.appendChild(el("p", null, q ? "换个关键词，或清空搜索框看全部。" : (state.cards.length ? "换个项目看看，或点右上 ＋ 新建。" : "点右上 ＋ 新建第一张：定音色（可选 AI 设计）、写人物设定与试听文本，每点一次试听出一段并自动存盘。")));
       grid.appendChild(empty);
     }
     list.forEach((card) => grid.appendChild(makeCard(card)));
@@ -191,6 +268,11 @@
       star.style.cssText = "border-color:#e3cfa8;color:var(--gold);background:rgba(178,107,0,.06)";
       top.appendChild(star);
     }
+    if (card.design || card.clone) {
+      const tag = el("span", "pc-badge is-custom", card.design ? "AI 定制" : "已克隆");
+      tag.title = card.design ? "音色由 AI 描述设计生成（voice_design）" : "定制音色（参考音频克隆）";
+      top.appendChild(tag);
+    }
     const del = el("button", "pc-del");
     del.type = "button";
     del.title = "删除卡片";
@@ -208,6 +290,18 @@
     vBtn.appendChild(svgIcon("s-icon-expand"));
     vBtn.addEventListener("click", stop(() => openVoiceModal(card)));
     root.appendChild(vBtn);
+
+    // persona 行（人物设定：性别·年龄·气质；编辑弹层常驻，防 patchCard 重挂丢焦点）
+    const perBtn = el("button", "pc-persona");
+    perBtn.type = "button";
+    perBtn.title = "编辑人物设定（用于 AI 音色设计；期2 剧本分析自动填）";
+    const pv = card.persona || {};
+    const ptext = [pv.gender, pv.age && pv.age + "岁", pv.temperament].filter(Boolean).join(" · ");
+    perBtn.appendChild(el("span", "pb-label", "人设"));
+    perBtn.appendChild(el("span", "pb-text" + (ptext ? "" : " is-empty"), ptext || "男/女 · 年龄 · 气质…"));
+    perBtn.appendChild(svgIcon("s-icon-expand"));
+    perBtn.addEventListener("click", stop(() => openPersonaModal(card)));
+    root.appendChild(perBtn);
 
     // 试听文本按钮
     const pBtn = el("button", "pc-promptbtn");
@@ -248,7 +342,8 @@
     // 选项行：分组 / 配置卡 / 模型 / 语速
     const opts = el("div", "pc-opts");
     const group = el("input", "pc-group-input");
-    group.type = "text"; group.value = card.group || ""; group.placeholder = "分组（可空）";
+    group.type = "text"; group.value = card.group || ""; group.placeholder = "项目（可空）";
+    group.title = "所属项目（= 分组）：留空＝未归类";
     group.setAttribute("list", "ws-group-datalist");
     group.style.cssText = "font:inherit;font-size:12.5px;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:5px 8px;width:100px";
     group.addEventListener("change", () => { card.group = D().safeGroup(group.value); touch(card); renderGroups(); });
@@ -278,6 +373,14 @@
     spd.title = "语速（空＝1.0）"; spd.style.cssText = "font:inherit;font-size:12.5px;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:5px 8px;width:58px";
     spd.addEventListener("change", () => { const v = spd.value.trim(); card.speed = v === "" ? "" : (isNaN(Number(v)) ? "" : v); touch(card); });
     opts.appendChild(spd);
+
+    // 语气（MiniMax emotion，实测网关透传；其他协议忽略）
+    const emo = el("select");
+    const eph = el("option", null, "语气·默认"); eph.value = ""; emo.appendChild(eph);
+    D().EMOTIONS.forEach((v) => { const op = el("option", null, EMOTION_LABELS[v] || v); op.value = v; if (card.emotion === v) op.selected = true; emo.appendChild(op); });
+    emo.title = "语气（仅 MiniMax t2a 生效，其他协议自动忽略）";
+    emo.addEventListener("change", () => { card.emotion = emo.value; touch(card); });
+    opts.appendChild(emo);
     if (!state.profiles.length) opts.appendChild(el("span", "opt-label", "先到 设置→API 设置 配语音"));
     root.appendChild(opts);
 
@@ -360,7 +463,7 @@
     return DEFAULT_MODELS;
   }
   function paramsText(p) {
-    return [`模型 ${p.model || "默认"}`, `语速 ${p.speed || 1}`, `音调 ${p.pitch || 0}`, `音量 ${p.vol || 1}`, `格式 ${p.format || "?"}`].join(" · ");
+    return [`模型 ${p.model || "默认"}`, `语速 ${p.speed || 1}`, `音调 ${p.pitch || 0}`, `音量 ${p.vol || 1}`, p.emotion && `语气 ${EMOTION_LABELS[p.emotion] || p.emotion}`, `格式 ${p.format || "?"}`].filter(Boolean).join(" · ");
   }
 
   /* ===== 播放（卡上钮 = 单曲互斥；详情内原生 <audio>） ===== */
@@ -485,19 +588,28 @@
     input.click();
   }
 
-  /* ===== 音色选择弹层 ===== */
+  /* ===== 音色选择弹层（预设 / 端点列表 / AI 设计 / 手输） ===== */
   const voiceModal = $("#voiceModal");
   let voiceCard = null;
   let voiceSrc = "preset";
+  // AI 设计进行态（跨 paintVoiceBody 重绘存活；切卡重开弹层即复位）
+  let design = { cardId: "", busy: false, error: "", result: null };
+  function resetDesign() {
+    if (design.ctrl) design.ctrl.abort();
+    if (design.beat) { clearInterval(design.beat); design.beat = null; }
+    design = { cardId: "", busy: false, error: "", result: null };
+  }
   function setVoiceSrc(src) {
     voiceSrc = src;
     voiceModal.querySelectorAll("#voiceSource button").forEach((b) => b.classList.toggle("is-active", b.dataset.src === src));
     if (src === "remote" && !state.remoteLoading && state.remoteVoices === null) void loadRemoteVoices();
+    if (src !== "design") design.cardId = ""; // 离 tab 即弃进行态结果（不落卡的东西）
     paintVoiceBody();
   }
   voiceModal.querySelectorAll("#voiceSource button").forEach((b) => b.addEventListener("click", () => setVoiceSrc(b.dataset.src)));
   function openVoiceModal(card) {
     voiceCard = card;
+    if (design.cardId !== card.id) resetDesign();
     $("#voiceTitle").textContent = "选择音色 · " + (card.title || D().autoTitle(card));
     voiceModal.hidden = false;
     setVoiceSrc(card.voiceId && !PRESET_VOICES.some((v) => v.value === card.voiceId) ? "manual" : "preset");
@@ -543,6 +655,7 @@
       host.appendChild(grid);
       return;
     }
+    if (voiceSrc === "design") { paintDesignBody(host); return; }
     // preset：搜索 + 分组（男/女/英）
     const search = el("input", "voice-search");
     search.type = "search"; search.placeholder = "搜预设音色…";
@@ -582,7 +695,112 @@
     state.remoteLoading = false;
     if (!voiceModal.hidden) paintVoiceBody();
   }
-  $("#voiceClose").addEventListener("click", () => { voiceModal.hidden = true; voiceCard = null; });
+  $("#voiceClose").addEventListener("click", () => { voiceModal.hidden = true; voiceCard = null; if (design.busy) resetDesign(); });
+
+  /* ===== AI 设计 tab：文字描述 → voice_design → 预览试听 → 采用到卡 ===== */
+  function paintDesignBody(host) {
+    const card = voiceCard;
+    if (!card) return;
+    if (design.cardId !== card.id) design = { cardId: card.id, busy: false, error: "", result: null, prompt: D().designPrompt(card) };
+    host.appendChild(el("p", "voice-empty", "用一句话描述想要的人声（性别、年龄、音色气质），MiniMax voice_design 生成全新音色 ID 与预览。需语音 Key 已开通「MiniMax-Voice-Design」模型。"));
+
+    const box = el("textarea", "design-prompt");
+    box.rows = 3;
+    box.placeholder = "如：二十五六岁女性，音色清冷疏离，语速偏慢，带书卷气，适合古风仙子";
+    box.value = design.prompt || "";
+    box.addEventListener("input", () => { design.prompt = box.value; });
+    host.appendChild(box);
+
+    const pRow = el("div", "design-preview-row");
+    pRow.appendChild(el("label", "design-lbl", "预览台词"));
+    const pv = el("input");
+    pv.type = "text";
+    pv.value = card.sampleText || "山月不知心里事，水风空落眼前花。";
+    pv.placeholder = "生成音色时念这句试听";
+    pRow.appendChild(pv);
+    host.appendChild(pRow);
+
+    const acts = el("div", "design-acts");
+    const gen = el("button", "btn-gen", design.busy ? "设计中…" : "生成音色");
+    gen.type = "button";
+    if (design.busy) gen.disabled = true;
+    gen.addEventListener("click", () => void runDesign(card, design.prompt, pv.value));
+    acts.appendChild(gen);
+    host.appendChild(acts);
+
+    if (design.error) host.appendChild(el("p", "design-err", design.error));
+
+    if (design.result) {
+      const res = el("div", "design-result");
+      const idRow = el("div", "dr-id");
+      idRow.appendChild(el("span", "dr-lbl", "新音色 ID"));
+      idRow.appendChild(el("code", null, design.result.voiceId));
+      res.appendChild(idRow);
+      if (design.result.blob) {
+        const audio = el("audio", "dr-audio");
+        audio.controls = true;
+        audio.src = URL.createObjectURL(design.result.blob);
+        res.appendChild(audio);
+      } else {
+        res.appendChild(el("p", "design-err", "网关没回预览音频，可直接「采用」后在卡上试听。"));
+      }
+      const use = el("button", "btn-gen", "采用到卡");
+      use.type = "button";
+      use.addEventListener("click", () => {
+        const vid = design.result.voiceId;
+        card.voiceId = vid;
+        card.design = true; card.clone = false;
+        touch(card); patchCard(card);
+        voiceModal.hidden = true; voiceCard = null; resetDesign();
+        toast("已采用 AI 设计音色：" + vid);
+      });
+      res.appendChild(use);
+      host.appendChild(res);
+    }
+    if (design.busy) {
+      const st = el("div", "design-acts");
+      const stopBtn = el("button", "btn-ghost", "停止");
+      stopBtn.type = "button";
+      stopBtn.addEventListener("click", () => design.ctrl && design.ctrl.abort());
+      st.appendChild(stopBtn);
+      host.appendChild(st);
+    }
+  }
+  async function runDesign(card, prompt, previewText) {
+    if (design.busy) return;
+    design.busy = true; design.error = ""; design.result = null;
+    design.ctrl = new AbortController();
+    paintVoiceBody();
+    const jobId = JOBS().start({
+      module: "voice", work: card.id, segNo: -1,
+      label: `${card.title || D().autoTitle(card)} · AI 设计`, status: "running",
+      meta: { backend: "voice_design", wf: "", file: "" },
+    });
+    design.beat = setInterval(() => JOBS().beat(jobId), 2000);
+    try {
+      const res = await T().designVoice({
+        profileId: card.profileId || "", prompt, previewText,
+        voiceId: slugVoiceId(card.title || D().autoTitle(card)),
+        signal: design.ctrl.signal,
+      });
+      design.result = res;
+      JOBS().finish(jobId, { note: "voice_id:" + res.voiceId });
+    } catch (error) {
+      const msg = error?.message || String(error);
+      design.error = design.ctrl.signal.aborted ? "已停止。" : msg;
+      if (design.ctrl.signal.aborted) JOBS().stopped(jobId, "手动停止");
+      else JOBS().fail(jobId, error);
+    } finally {
+      design.busy = false;
+      if (design.beat) { clearInterval(design.beat); design.beat = null; }
+      if (!voiceModal.hidden && voiceSrc === "design") paintVoiceBody();
+    }
+  }
+  // 卡名 → MiniMax voice_id 合法 slug（≤40，字母数字下划线）；留空让网关自动分配
+  function slugVoiceId(raw) {
+    const s = String(raw || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 30);
+    return s ? "ms_" + s : "";
+  }
 
   /* ===== 试听文本弹层（常驻节点只绑一次，写当前卡） ===== */
   const sampleModal = $("#sampleModal");
@@ -610,6 +828,63 @@
     sampleModal.hidden = true;
     const card = sampleCard; sampleCard = null;
     if (card) { touch(card); patchCard(card); }
+  });
+
+  /* ===== 人物设定弹层（常驻节点绑一次；期2 剧本分析的落点） ===== */
+  const personaModal = $("#personaModal");
+  let personaCard = null;
+  function fillPersonaFields(card) {
+    const p = card.persona || {};
+    $("#pfGender").value = p.gender || "";
+    $("#pfAge").value = p.age || "";
+    $("#pfTemp").value = p.temperament || "";
+    $("#pfNote").value = p.note || "";
+  }
+  function readPersonaFields() {
+    return {
+      gender: $("#pfGender").value,
+      age: String($("#pfAge").value).replace(/[^\d\-~～至岁 ]/g, "").trim().slice(0, 16),
+      temperament: $("#pfTemp").value.trim().slice(0, 60),
+      note: $("#pfNote").value.trim().slice(0, 200),
+    };
+  }
+  function openPersonaModal(card) {
+    personaCard = card;
+    $("#personaTitle").textContent = "人物设定 · " + (card.title || D().autoTitle(card));
+    fillPersonaFields(card);
+    personaModal.hidden = false;
+    window.setTimeout(() => $("#pfGender").focus(), 40);
+  }
+  ["#pfGender", "#pfAge", "#pfTemp", "#pfNote"].forEach((sel) => {
+    $(sel).addEventListener("input", () => {
+      if (personaCard) { personaCard.persona = readPersonaFields(); touch(personaCard); }
+    });
+  });
+  function closePersonaModal() {
+    personaModal.hidden = true;
+    const card = personaCard; personaCard = null;
+    if (card) { touch(card); patchCard(card); void writeRecord(card).catch(() => {}); }
+  }
+  $("#personaClose").addEventListener("click", closePersonaModal);
+  personaModal.addEventListener("click", (e) => { if (e.target === personaModal) closePersonaModal(); });
+  $("#personaDesign").addEventListener("click", () => {
+    const card = personaCard;
+    if (!card) return;
+    card.persona = readPersonaFields();
+    touch(card);
+    personaModal.hidden = true; personaCard = null;
+    patchCard(card);
+    openVoiceModal(card);
+    setVoiceSrc("design"); // 带人设直接进 AI 设计
+  });
+
+  /* ===== 页内轻输入（项目名等；原生 prompt 在 iframe 会被吞） ===== */
+  $("#inputOk").addEventListener("click", () => settleInput(true));
+  $("#inputCancel").addEventListener("click", () => settleInput(false));
+  $("#inputModal").addEventListener("click", (e) => { if (e.target === $("#inputModal")) settleInput(false); });
+  $("#inputBox").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") settleInput(true);
+    else if (e.key === "Escape") settleInput(false);
   });
 
   /* ===== 页内确认弹层 ===== */
@@ -655,6 +930,7 @@
         speed: card.speed === "" ? 1 : Number(card.speed),
         vol: card.vol === "" ? 1 : Number(card.vol),
         pitch: card.pitch === "" ? 0 : Number(card.pitch),
+        emotion: card.emotion || "",
         sampleRate: card.sampleRate === "" ? 24000 : Number(card.sampleRate),
         signal: ctrl.signal,
       });
@@ -664,7 +940,7 @@
       im.blob = res.blob;
       im.url = URL.createObjectURL(res.blob);
       im.status = "done";
-      im.params = { model: card.model || (profile && profile.voiceModel) || "默认", voice: card.voiceId, speed: card.speed || "1", vol: card.vol || "1", pitch: card.pitch || "0", format: res.format };
+      im.params = { model: card.model || (profile && profile.voiceModel) || "默认", voice: card.voiceId, speed: card.speed || "1", vol: card.vol || "1", pitch: card.pitch || "0", emotion: card.emotion || "", format: res.format };
       if (!card.starred) card.starred = im.file; // 首版默认转正样本，后续手动换
       if (state.root.granted) {
         J.stage(jobId, "save");
@@ -726,9 +1002,13 @@
   async function writeRecord(card) {
     if (!state.root.granted) return;
     const F = FS();
+    const p = card.persona || {};
+    const personaLine = [p.gender, p.age && p.age + "岁", p.temperament, p.note].filter(Boolean).join("，");
     const lines = [
       `# ${card.title || D().autoTitle(card)}`,
       `- 分组：${card.group || D().UNCLASSIFIED}`,
+      ...(personaLine ? [`- 人物设定：${personaLine}`] : []),
+      ...(card.design ? ["- 音色来源：AI 设计（voice_design）"] : card.clone ? ["- 音色来源：克隆定制"] : []),
       `- 时间：${new Date(card.updatedAt).toLocaleString("zh-CN")}`,
       `- 音色 ID：${card.voiceId}`,
       `- 模型：${card.model || "配置默认"}`,
@@ -844,15 +1124,17 @@
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (!confirmModal.hidden) settleConfirm(false);
+    else if (!$("#inputModal").hidden) settleInput(false);
+    else if (!personaModal.hidden) closePersonaModal();
     else if (!sampleModal.hidden) { sampleModal.hidden = true; const c = sampleCard; sampleCard = null; if (c) { touch(c); patchCard(c); } }
     else if (!detailModal.hidden) { detailModal.hidden = true; detailCard = null; }
-    else if (!voiceModal.hidden) { voiceModal.hidden = true; voiceCard = null; }
+    else if (!voiceModal.hidden) { voiceModal.hidden = true; voiceCard = null; if (design.busy) resetDesign(); }
   });
   [detailModal, voiceModal].forEach((m) => m.addEventListener("click", (e) => {
     if (e.target !== m) return;
     m.hidden = true;
     if (m === detailModal) detailCard = null;
-    else voiceCard = null;
+    else { voiceCard = null; if (design.busy) resetDesign(); }
   }));
 
   /* ===== 卡片增删 ===== */
@@ -867,7 +1149,9 @@
   }
   function newCard() {
     const card = D().normalize(D().newCard());
-    card.group = (() => { try { return localStorage.getItem(D().GROUP_KEY) || ""; } catch (_) { return ""; } })();
+    // 项目优先：选中具体项目时新卡归入该项目，否则回落脚本默认分组
+    card.group = (state.group !== "__all__" && state.group !== "__none__") ? state.group
+      : (() => { try { return localStorage.getItem(D().GROUP_KEY) || ""; } catch (_) { return ""; } })();
     try { card.sampleText = localStorage.getItem(D().DEFAULT_TEXT_KEY) || ""; } catch (_) {}
     state.cards.unshift(card);
     saveIndex(); render();
@@ -927,6 +1211,7 @@
   /* ===== boot ===== */
   (async function boot() {
     setupSize();
+    state.projects = D().loadProjects();
     state.cards = D().loadCards().map((c) => {
       // 重开页：上轮 running/queued 回落 stopped（owner 已死，台账读侧同口径判「已中断」）
       if (c.status === "running" || c.status === "queued") { c.status = "stopped"; c.error = c.error || "页面重载，任务已中断"; }

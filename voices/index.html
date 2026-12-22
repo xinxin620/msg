@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>音色库 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
-    <link rel="stylesheet" href="assets/voices.css?v=20261219-1" />
+    <link rel="stylesheet" href="assets/voices.css?v=20261223-1" />
     <script>
       (() => {
-        const currentVersion = "20261221-1";
+        const currentVersion = "20261223-1";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -84,6 +84,7 @@
           <div class="modal-actions">
             <div class="seg" id="voiceSource" role="group">
               <button type="button" class="is-active" data-src="preset">预设音色</button>
+              <button type="button" data-src="design">AI 设计</button>
               <button type="button" data-src="remote">端点列表</button>
               <button type="button" data-src="manual">手输</button>
             </div>
@@ -91,6 +92,40 @@
           </div>
         </div>
         <div class="voice-body" id="voiceBody"></div>
+      </div>
+    </div>
+
+    <!-- 人物设定弹层：性别/年龄/气质/补充（AI 音色设计的描述来源） -->
+    <div class="ws-modal" id="personaModal" hidden>
+      <div class="modal-panel persona-panel">
+        <div class="modal-head">
+          <strong id="personaTitle">人物设定</strong>
+          <p class="modal-note">写清这个人是谁：性别、年龄、气质。AI 设计音色时自动拼成描述；后续台词演绎也读这里。</p>
+          <div class="modal-actions">
+            <button type="button" class="ghost-btn" id="personaDesign">用设定去 AI 设计音色</button>
+            <button type="button" class="ghost-btn" id="personaClose">完成</button>
+          </div>
+        </div>
+        <div class="persona-grid">
+          <label class="pf-item"><span>性别</span>
+            <select id="pfGender"><option value="">未定</option><option value="男">男</option><option value="女">女</option></select>
+          </label>
+          <label class="pf-item"><span>年龄</span><input type="text" id="pfAge" placeholder="如 25 / 少年 / 老" maxlength="16" /></label>
+          <label class="pf-item pf-wide"><span>气质关键词</span><input type="text" id="pfTemp" placeholder="清冷疏离 / 活泼跳脱 / 沉稳厚…（≤60 字）" maxlength="60" /></label>
+          <label class="pf-item pf-wide"><span>补充（口音/语速/角色感）</span><input type="text" id="pfNote" placeholder="带一点江南口音，适合旁白（≤200 字）" maxlength="200" /></label>
+        </div>
+      </div>
+    </div>
+
+    <!-- 页内轻输入弹层（项目名；原生 prompt 在 iframe 里会被静默吞） -->
+    <div class="ws-modal confirm-modal" id="inputModal" hidden>
+      <div class="modal-panel confirm-panel">
+        <div class="modal-head"><strong id="inputTitle">输入</strong></div>
+        <input type="text" class="input-box" id="inputBox" maxlength="40" />
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" id="inputCancel">取消</button>
+          <button type="button" class="ghost-btn" id="inputOk">确定</button>
+        </div>
       </div>
     </div>
 
@@ -136,14 +171,15 @@
       <symbol id="s-icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-3.6-3.6" /></symbol>
       <symbol id="s-icon-warn" viewBox="0 0 24 24"><path d="M12 9v5M12 17h.01M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></symbol>
       <symbol id="s-icon-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9Z" /></symbol>
+      <symbol id="s-icon-wand" viewBox="0 0 24 24"><path d="M5 19 16 8M14 4l.8 2.2L17 7l-2.2.8L14 10l-.8-2.2L11 7l2.2-.8ZM19 12l.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5Z" /></symbol>
     </svg>
 
     <!-- 链路复用：落盘 story-fs（vroot: 域）+ 台账 task-jobs（module:"voice"）；
          协议层 voice-tts.js 自持三协议，不载画布补丁（那份靠劫持 bundle fetch 生效）。 -->
     <script src="../story/assets/story-fs.js?v=20261217-3"></script>
     <script src="../tasks/assets/task-jobs.js?v=20261219-1"></script>
-    <script src="assets/voice-tts.js?v=20261221-1"></script>
-    <script src="assets/voice-card-data.js?v=20261219-1"></script>
-    <script src="assets/voices.js?v=20261221-1" defer></script>
+    <script src="assets/voice-tts.js?v=20261223-1"></script>
+    <script src="assets/voice-card-data.js?v=20261223-1"></script>
+    <script src="assets/voices.js?v=20261223-1" defer></script>
   </body>
 </html>

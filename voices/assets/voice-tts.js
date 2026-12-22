@@ -178,11 +178,13 @@
   function openaiVoice(v) { const t = String(v || "").trim(); return /^[a-z][a-z0-9_-]{1,31}$/i.test(t) && !/^zh$/i.test(t) ? t : OPENAI_DEFAULT_VOICE; }
 
   async function tryMiniMax(ctx) {
+    const voiceSetting = { voice_id: ctx.voice || "Chinese (Mandarin)_Reliable_Executive", speed: ctx.speed, vol: ctx.vol, pitch: ctx.pitch };
+    if (ctx.emotion) voiceSetting.emotion = ctx.emotion; // 实测 openlux 网关透传生效（happy 使同句时长+37%）
     const body = {
       model: ctx.model,
       text: ctx.text,
       stream: false,
-      voice_setting: { voice_id: ctx.voice || "Chinese (Mandarin)_Reliable_Executive", speed: ctx.speed, vol: ctx.vol, pitch: ctx.pitch },
+      voice_setting: voiceSetting,
       audio_setting: { sample_rate: ctx.sampleRate, bitrate: 128000, format: "mp3" },
       output_format: "hex",
     };
@@ -305,6 +307,7 @@
       profile, key, root, model, text,
       voice: String(args.voice || "").trim(),
       minimaxVoice: String(args.voice || profile.voiceName || "").trim(),
+      emotion: String(args.emotion || "").trim(),
       speed: Number(args.speed) || 1, vol: Number(args.vol) || 1, pitch: Number(args.pitch) || 0,
       sampleRate: Number(args.sampleRate) || 24000,
     };
@@ -325,6 +328,68 @@
       }
     }
     throw new Error(`语音生成失败（模型「${model || "未选定"}」）。${errors.join("；")}`);
+  }
+
+  /* ---------- AI 音色设计：MiniMax /voice_design（文字描述→新 voice_id+预览音） ---------- */
+  // 实测（2026-12-23）：openlux 网关把 /minimax/v1/voice_design 路由到模型 MiniMax-Voice-Design，
+  // token 未开通该模型时 403——端点/路由就位，开通即用。响应形状未能实测，解析多形状兜底。
+  function designModelError(status, text) {
+    const t = String(text || "");
+    if (status === 403 || /no access/i.test(t)) return "当前语音 Key 未开通「MiniMax-Voice-Design」模型——到 openlux 控制台给该令牌勾选此模型后重试（音色仍可用 预设/克隆/手输）。";
+    if (status === 404) return "语音网关没有 voice_design 端点（直连与转发都 404）——仅 MiniMax 官方 Key 与 openlux 类网关支持。";
+    return `voice_design HTTP ${status}：${t.slice(0, 160)}`;
+  }
+  async function designVoice(args) {
+    const prompt = String(args?.prompt || "").trim();
+    if (prompt.length < 10) throw new Error("音色描述太短——写清性别、年龄、音色气质（≥10 字），如「二十五六岁女性，清冷疏离，带书卷气」。");
+    const profile = (args.profileId && profileFor(args.profileId)) || activeProfile();
+    if (!profile) throw new Error("没有可用的语音 API 配置，先到 设置→API 设置 添加并启用一张。");
+    const key = voiceKey(profile);
+    if (!key) throw new Error(`语音配置「${profile.name || profile.id}」没有可用密钥。`);
+    const root = apiRoot(effectiveBase(profile));
+    if (!root) throw new Error(`语音配置「${profile.name || profile.id}」缺少接口地址。`);
+    const origin = (() => { try { return new URL(root).origin; } catch (_) { return ""; } })();
+    const voiceId = String(args.voiceId || "").trim();
+    const body = {
+      model: "voice-design", prompt,
+      preview_text: String(args.previewText || "").trim(),
+      audio_setting: { sample_rate: 24000, bitrate: 128000, format: "mp3" },
+    };
+    if (voiceId) body.voice_id = voiceId;
+    const urls = [];
+    if (/openlux\.ai/i.test(origin)) urls.push(origin + "/minimax/v1/voice_design");
+    urls.push(root + "/voice_design");
+    if (!/openlux\.ai/i.test(origin)) urls.push(origin + "/minimax/v1/voice_design");
+    const ctrl = args.signal;
+    let lastError = "";
+    for (const endpoint of [...new Set(urls)]) {
+      if (ctrl?.aborted) throw new Error("已停止。");
+      let resp;
+      try {
+        resp = await requestUpstream(endpoint, { method: "POST", headers: jsonHeaders(key), body: JSON.stringify(body), credentials: "omit" });
+      } catch (error) { lastError = `${error?.message || error}`; continue; }
+      const raw = await resp.text().catch(() => "");
+      if (!resp.ok) { lastError = designModelError(resp.status, raw); if (resp.status === 403) break; continue; }
+      let data = null;
+      try { data = JSON.parse(raw); } catch (_) { lastError = "voice_design 返回内容不是 JSON。"; continue; }
+      if (data?.base_resp?.status_code && data.base_resp.status_code !== 0) { lastError = "MiniMax：" + (data.base_resp.status_msg || "设计失败"); continue; }
+      const d = data?.data || data;
+      const newId = String(d?.voice_id || d?.input?.voice_id || data?.voice_id || "").trim();
+      if (!newId) { lastError = "voice_design 没有返回新音色 ID。"; continue; }
+      const audioRaw = d?.demo_audio || d?.preview_audio || d?.audio || "";
+      let blob = null, format = "mp3";
+      if (typeof audioRaw === "string" && audioRaw.length > 64) {
+        let bytes = /^[0-9a-f\s]+$/i.test(audioRaw.slice(0, 32)) ? hexToBytes(audioRaw) : base64ToBytes(audioRaw);
+        const sniffed = sniffFormat(bytes);
+        if (!sniffed) { bytes = wrapPcmToWav(bytes, 24000, 1); format = "wav"; } else format = sniffed;
+        blob = new Blob([bytes], { type: formatMime(format) });
+      } else if (/^https?:/i.test(String(audioRaw))) {
+        const fetched = await fetchAudioBytes(audioRaw, key).catch(() => null);
+        if (fetched) { blob = new Blob([fetched.bytes], { type: formatMime(fetched.format) }); format = fetched.format; }
+      }
+      return { voiceId: newId, blob, format };
+    }
+    throw new Error(`音色设计失败：${lastError || "端点都不可用。"}`);
   }
 
   /**
@@ -358,6 +423,6 @@
   window.__MS_VOICE_TTS__ = {
     VOICE_PROFILES_KEY, BUILTIN_ID,
     readProfiles, profileFor, activeProfile, voiceKey, effectiveBase, apiRoot,
-    synthesize, listRemoteVoices, formatMime,
+    synthesize, designVoice, listRemoteVoices, formatMime,
   };
 })();

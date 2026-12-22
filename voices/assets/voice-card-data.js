@@ -4,6 +4,7 @@
   "use strict";
 
   const CARDS_KEY = "manshiguang:voice:cards";
+  const PROJECTS_KEY = "manshiguang:voice:projects"; // 项目登记（group 值升级：空壳项目也占位）[{name,createdAt}]
   const SIZE_KEY = "manshiguang:voice:size";
   const GROUP_KEY = "manshiguang:voice:group";
   const MAX_CARDS = 80;
@@ -29,6 +30,22 @@
 
   const uid = () => `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
+  // MiniMax voice_setting.emotion 枚举（实测 openlux 网关透传生效；Gemini/OpenAI 无此参数由协议层忽略）。
+  const EMOTIONS = ["happy", "sad", "angry", "fearful", "disgusted", "surprised", "neutral"];
+  const P0 = (v) => String(v || "").trim();
+
+  // 项目登记：group 值的注册表（空壳项目也占位，卡片仍各带 group 字符串——删登记不动卡片）。
+  function loadProjects() {
+    const bag = readJson(PROJECTS_KEY, { v: 1, projects: [] });
+    const list = (Array.isArray(bag.projects) ? bag.projects : [])
+      .map((p) => ({ name: safeGroup(p?.name), createdAt: Number(p?.createdAt) || 0 }))
+      .filter((p) => p.name);
+    return list;
+  }
+  function persistProjects(list) {
+    return writeJson(PROJECTS_KEY, { v: 1, projects: (Array.isArray(list) ? list : []).slice(0, 40) });
+  }
+
   // Windows 目录/文件名非法字符过滤（口径同 workshop safeTopic）。
   function safeGroup(raw) {
     let t = String(raw || "").trim();
@@ -48,7 +65,10 @@
       profileId: "",        // 语音 API 配置卡（只读自画布同键）
       model: "",            // TTS 模型（空＝配置卡默认）
       speed: "", vol: "", pitch: "", sampleRate: "", // 参数覆写（空串＝协议默认）
-      clone: false,         // 克隆音色标记（参考音频喂 t2a 需 file_id，暂存意标记）
+      clone: false,         // 定制音色标记（克隆/AI 设计产物，区别于预设/手输）
+      design: false,        // 本 voiceId 来自 AI 音色设计（voice_design）
+      persona: { gender: "", age: "", temperament: "", note: "" }, // 人物设定（期2 剧本分析自动填）
+      emotion: "",          // 默认语气（MiniMax voice_setting.emotion；空＝协议默认）
       refs: [],             // 参考音频 [{name, rid, size}]（blob 在 IndexedDB）
       clips: [],            // [{file, status(pending|done|failed|stopped), saved, error, params快照, starred}]
       starred: "",          // 正式样本：clips 里某条 file（story/画布取音口径）
@@ -67,6 +87,15 @@
     c.group = safeGroup(c.group) || "";
     c.voiceId = String(c.voiceId || "").trim();
     c.clone = !!c.clone;
+    c.design = !!c.design;
+    const P = c.persona && typeof c.persona === "object" ? c.persona : {};
+    c.persona = {
+      gender: ["男", "女"].includes(P.gender) ? P.gender : "",
+      age: String(P.age || "").slice(0, 16),
+      temperament: String(P.temperament || "").slice(0, 60),
+      note: String(P.note || "").slice(0, 200),
+    };
+    c.emotion = EMOTIONS.includes(P0(c.emotion)) ? P0(c.emotion) : "";
     c.refs = Array.isArray(c.refs) ? c.refs.slice(0, MAX_REFS).map((r) => ({
       name: String(r?.name || "").slice(0, 120), rid: String(r?.rid || ""), size: Number(r?.size) || 0,
     })) : [];
@@ -170,10 +199,20 @@
   function countTotal(card) { return (card.clips || []).length; }
 
   const api = {
-    CARDS_KEY, SIZE_KEY, GROUP_KEY, DEFAULT_TEXT_KEY, MAX_CARDS, MAX_REFS, UNCLASSIFIED, DOMAIN, STATUS_TEXT,
-    uid, safeGroup, newCard, normalize, persistCards, loadCards, pruneCards,
+    CARDS_KEY, PROJECTS_KEY, SIZE_KEY, GROUP_KEY, DEFAULT_TEXT_KEY, MAX_CARDS, MAX_REFS, UNCLASSIFIED, DOMAIN, STATUS_TEXT, EMOTIONS,
+    uid, safeGroup, newCard, normalize, persistCards, loadCards, pruneCards, loadProjects, persistProjects,
     sortCards, groupsOf, filterCards, matchSearch, autoTitle, cardDirRel, relToken,
     nextClipName, extFromMime, extFromFormat, countDone, countTotal,
+    // persona → voice_design 的音色描述文本（设计提示词同源，避免两处漂移）
+    designPrompt(card) {
+      const p = card?.persona || {};
+      const parts = [];
+      if (p.gender) parts.push(`${p.gender}声`);
+      if (p.age) parts.push(`${p.age}岁`);
+      if (p.temperament) parts.push(p.temperament);
+      if (p.note) parts.push(p.note);
+      return parts.join("，");
+    },
   };
 
   if (typeof window !== "undefined") window.__MS_VOICE_CARDS__ = api;
