@@ -1756,6 +1756,26 @@
     });
   }
 
+  // 失败（冷启动无用户手势弹不出授权确认）先记下来，用户任意一次点击后重试，
+  // 让 requestPermission 借到手势；重试成功后元素拿到 blob URL，不再回退原路径。
+  const pendingSrcRetries = new Set();
+  function queueSrcRetry(task) {
+    if (pendingSrcRetries.size >= 300) pendingSrcRetries.clear();
+    pendingSrcRetries.add(task);
+  }
+  document.addEventListener(
+    "click",
+    () => {
+      if (!pendingSrcRetries.size) return;
+      const items = [...pendingSrcRetries];
+      pendingSrcRetries.clear();
+      for (const task of items) {
+        try { task(); } catch (_) { /* 元素已卸载 */ }
+      }
+    },
+    true,
+  );
+
   function installLocalPathSrcFallback(prototype) {
     const descriptor = Object.getOwnPropertyDescriptor(prototype, "src");
     if (!descriptor || descriptor.set === undefined || descriptor.get === undefined) return;
@@ -1786,10 +1806,14 @@
             nativeSet.call(element, objectUrl);
           })
           .catch((error) => {
-            console.warn("[画布] 旧素材路径无法读取", raw, error);
+            // 不回写原始 file:// 路径（浏览器必拒并刷屏报错）；排队等下次点击带手势重试，
+            // 冷启动「授权待确认」这时就能弹出一键确认条。
+            console.warn("[画布] 旧素材路径暂不可读，点击页面后重试", raw, error);
             if (isWebdir) virtualBlobUrls.delete(raw);
             else absoluteBlobUrls.delete(raw);
-            if (element.__manshiguangSrcToken === token) nativeSet.call(element, raw);
+            queueSrcRetry(() => {
+              if (element.isConnected) element.src = raw;
+            });
           });
       },
     });
@@ -1797,6 +1821,62 @@
 
   installLocalPathSrcFallback(window.HTMLImageElement?.prototype);
   installLocalPathSrcFallback(window.HTMLMediaElement?.prototype);
+
+  // 打包画布（React）走 setAttribute("src"/"srcset") 写属性，绕开上面的属性拦截；
+  // 这里在 setAttribute 层同样截胡：src 转走属性 setter 的统一链路，srcset 直接吞掉
+  // （blob URL 进不了 srcset，src 会负责出图）。
+  const nativeSetAttribute = Element.prototype.setAttribute;
+  function looksLocalSrc(value) {
+    const raw = String(value ?? "");
+    return raw.startsWith("webdir:") || isWindowsStylePath(raw) || isFileUrlPath(raw);
+  }
+  function adoptLocalSrcElement(element) {
+    if (!element || element.nodeType !== 1) return;
+    const tag = element.tagName;
+    if (tag !== "IMG" && tag !== "VIDEO" && tag !== "AUDIO") return;
+    const raw = element.getAttribute("src") || "";
+    // innerHTML 直接写死 file:// 时属性通道拦不到；这里用属性 setter 重设一次走拦截链路
+    if (looksLocalSrc(raw)) element.src = raw;
+  }
+  Element.prototype.setAttribute = function (name, value) {
+    const attr = String(name || "").toLowerCase();
+    if (attr === "src" || attr === "srcset") {
+      const tag = this.tagName;
+      if (tag === "IMG" || tag === "VIDEO" || tag === "AUDIO") {
+        const raw = String(value ?? "");
+        if (looksLocalSrc(raw)) {
+          if (attr === "src") this.src = raw;
+          return;
+        }
+      }
+    }
+    return nativeSetAttribute.call(this, name, value);
+  };
+
+  // 兜底清扫：innerHTML/解析器写入的本地路径不经过上面两条拦截，观察 DOM 补上。
+  // 属性变 blob: 后 looksLocalSrc 为假，不会再触发，无循环风险。
+  const srcSweepObserver = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      if (mutation.type === "attributes") {
+        adoptLocalSrcElement(mutation.target);
+        continue;
+      }
+      for (const node of mutation.addedNodes) {
+        adoptLocalSrcElement(node);
+        if (node.querySelectorAll) {
+          node.querySelectorAll("img[src],video[src],audio[src]").forEach(adoptLocalSrcElement);
+        }
+      }
+    }
+  });
+  if (document.documentElement) {
+    srcSweepObserver.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["src"],
+    });
+  }
 
   document.addEventListener("click", handleMediaDownload, true);
 
