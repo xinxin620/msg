@@ -9,11 +9,12 @@
   const DEFAULT_DIRECTORY_KEY = "bridge:default";
   const MEDIA_PATHS_KEY = "bridge:mediaPaths";
   const MAX_MEDIA_PATH_RECORDS = 1200;
-  const ASSET_DISPLAY_ROOT = "D:\\data\\workData\\漫时光\\画布";
+  const ASSET_DISPLAY_ROOT = "E:\\workData\\漫时光\\画布";
   const virtualBlobUrls = new Map();
   const LOCAL_FOLDER_OPEN_PATHS = {
-    images: "D:\\data\\workData\\漫时光\\画布\\images", // 旧根名（根=画布\images）仍映射，历史登记路径不失效
-    画布: "D:\\data\\workData\\漫时光\\画布",
+    images: "E:\\workData\\漫时光\\画布\\images", // 旧根名（根=画布\images）仍映射，历史登记路径不失效
+    画布: "E:\\workData\\漫时光\\画布",
+    "漫时光(1)": "E:\\workData\\漫时光\\画布", // E 盘复制时撞名的根，显示路径归一
     msg: "C:\\Users\\liliang\\msg",
   };
   const nativeFetch = window.fetch.bind(window);

@@ -8,7 +8,7 @@
   const API_CONFIG_APP_DATA_DIR = "C:\\Users\\liliang\\msg";
   // 浏览器不会暴露目录的 Windows 绝对路径。这里按用户确认的实际位置做
   // 显示层固定标注；它不参与读写，真实读写仍以 File System Access handle 为准。
-  const ASSET_DIRECTORY_DISPLAY_PATH = "D:\\data\\workData\\漫时光\\画布\\images";
+  const ASSET_DIRECTORY_DISPLAY_PATH = "E:\\workData\\漫时光\\画布\\images";
   const LOCAL_FOLDER_OPEN_PATHS = {
     images: ASSET_DIRECTORY_DISPLAY_PATH,
   };
