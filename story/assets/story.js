@@ -3144,6 +3144,43 @@
     }
   }
 
+  /* ---- 工作流虚拟模板接确认台（canvas/wf-templates.js，data/wf-templates.json，templates 页维护）----
+     选择变量存 token（`tpl:<id>@<n>`＝模板模式，裸 path＝原始工作流）；
+     wfSelPath(token)＝解析后真实 path，store/offStore/pins/提交一律按它分桶（同 motion/workshop 口径）。 */
+  const WF_TPL = () => window.__MS_WF_TPL__;
+  let storyWfTpls = [];
+  async function ensureStoryWfTpls() {
+    const T = WF_TPL(); if (!T) return;
+    try { storyWfTpls = await T.load(); } catch (_) {}
+  }
+  function resolveWfSel(sel) {
+    const T = WF_TPL();
+    const raw = String(sel || "");
+    if (!T || !raw.startsWith("tpl:")) return { hit: null, path: raw }; // 裸 path（含空）原样
+    const hit = T.resolve(storyWfTpls, raw);
+    return hit ? { hit, path: hit.path } : { hit: null, path: "" }; // 模板被删→失效（调用方回落）
+  }
+  const wfSelPath = (sel) => resolveWfSel(sel).path;
+  const wfSelHit = (sel) => resolveWfSel(sel).hit;
+  // 出图/出片下拉选项：模板项置顶（kind 匹配），值＝token；再接原始工作流（裸 path）。
+  function wfSelOptions(kind, list) {
+    const T = WF_TPL();
+    const out = [];
+    if (T) for (const t of (storyWfTpls || [])) {
+      const isImg = t.kind === "image";
+      if (kind === "image" ? !isImg : isImg) continue;
+      (t.modes || []).forEach((m, i) => out.push({ value: T.token(t.id, i), label: `${t.name} · ${m.label || ("模式" + (i + 1))}`, title: m.path }));
+    }
+    for (const w of list) out.push({ value: w.path, label: w.name });
+    return out;
+  }
+  // 提交链统一入口：模板命中＝白名单 def 垫底、本页覆写覆盖（用户没动的项也吃模板默认值）。
+  function wfSubmitEdits(sel, pageEdits) {
+    const hit = wfSelHit(sel);
+    const T = WF_TPL();
+    return hit && T ? T.mergeEdits(hit.mode, pageEdits) : { ...(pageEdits || {}) };
+  }
+
   // 取某工作流的关闭分组清单：没记过就先按文件旁路态播种（seedOffGroups），存下后用户开关跨刷新保留。
   // 生成/面板都走它——带分组的工作流若用空 offGroups convert 会把旁路组错误救活，故必须先播种。
   async function resolveOffGroups(path, offStore, offKey) {
@@ -3218,6 +3255,7 @@
     let fields = [];
     let groups = [];
     let curOff = [];
+    let tplMissing = []; // 白名单里当前不可见的项（组关/工作流改了），note 提示
     let pinsOpen = false; // 常用参数区折叠态（默认收起，置顶时自动展开）
     const PINS = () => paramsKey + ":pins";
     const readPins = () => {
@@ -3386,7 +3424,10 @@
       if (groups.length) sheet.appendChild(groupRow());
       sheet.appendChild(authRow());
       if (!fields.length) { note.textContent = curOff.length ? `已关 ${curOff.length} 组` : ""; return; }
-      note.textContent = `共 ${fields.length} 项（清空即工作流原值）` + (curOff.length ? `，已关 ${curOff.length} 组` : "");
+      const hit0 = cfg.tplHit ? cfg.tplHit() : null;
+      note.textContent = `共 ${fields.length} 项（清空即${hit0 ? "模板默认" : "工作流原值"}）`
+        + (curOff.length ? `，已关 ${curOff.length} 组` : "")
+        + (tplMissing.length ? `；白名单 ${tplMissing.length} 项当前不可见` : "");
       const ids = pins();
       const pinned = ids.map((id) => fields.find((f) => f.id === id)).filter(Boolean);
       if (pinned.length) {
@@ -3423,7 +3464,12 @@
         note.textContent = "读取参数…";
         try {
           const [fs, gm] = await Promise.all([api.comfyWorkflowFields(path, off), api.comfyWorkflowGroups(path)]);
-          fields = fs; groups = gm.groups;
+          // 模板命中＝白名单收窄（def 同步改基线），同 motion/workshop 口径；getPath 已是解析后真实 path
+          const hit = cfg.tplHit ? cfg.tplHit() : null;
+          const T = WF_TPL();
+          const filt = hit && T ? T.filterFields(fs, hit.mode.fields) : { list: fs, missing: [] };
+          tplMissing = filt.missing;
+          fields = filt.list; groups = gm.groups;
           loadedPath = path; loadedOffSig = offSig;
           if (pathChanged) pinsOpen = false; // 换工作流：常用区回落折叠（仅切组开关不重置）
         } catch (error) {
@@ -3634,12 +3680,13 @@
     const prompt = item.bodyEn || item.body;
     const aspectRatio = ctx.ratioOf ? ctx.ratioOf(item) : (ctx.aspectRatio || "16:9");
     if (confirmBackend === "comfy") {
-      if (!confirmComfyWorkflow) throw new Error("ComfyUI 没选工作流，请到顶部「ComfyUI 工作流」下拉选一个。");
-      const offGroups = await resolveOffGroups(confirmComfyWorkflow, wfOffImage, WF_IMAGE_OFF_KEY);
+      const imgWf = wfSelPath(confirmComfyWorkflow); // 选择项＝token，按解析后真实 path 取覆写/关组/垫默认值
+      if (!imgWf) throw new Error("ComfyUI 没选工作流，请到顶部「ComfyUI 工作流」下拉选一个。");
+      const offGroups = await resolveOffGroups(imgWf, wfOffImage, WF_IMAGE_OFF_KEY);
       const result = await IMG.generateImageComfy({
         prompt,
-        workflowPath: confirmComfyWorkflow,
-        paramEdits: wfParamsImage[confirmComfyWorkflow] || {},
+        workflowPath: imgWf,
+        paramEdits: wfSubmitEdits(confirmComfyWorkflow, wfParamsImage[imgWf]),
         offGroups, authoritative: confirmComfyAuth,
         // 批量并发时 story-img 侧从池里挑空闲机（worker 数已按池大小封顶）。
         backend: ctx.backend || "auto",
@@ -4152,9 +4199,10 @@
       () => confirmImageSize, (v) => { confirmImageSize = v; persistConfirmImageParams(); });
     batch.appendChild(imgParamRow);
 
-    // ComfyUI 工作流参数覆写，仅 comfy 后端 + 选了工作流时显示。
-    const imgWfParams = comfyParamsRow(IMG, wfParamsImage, WF_IMAGE_PARAMS_KEY, () => confirmComfyWorkflow,
-      { offStore: wfOffImage, offKey: WF_IMAGE_OFF_KEY, authGet: () => confirmComfyAuth, authSet: (v) => { confirmComfyAuth = v; persistComfyAuth(CONFIRM_AUTH_KEY, v); } });
+    // ComfyUI 工作流参数覆写，仅 comfy 后端 + 选了工作流时显示。confirmComfyWorkflow＝token（tpl:… 或裸 path），
+    // getPath 交解析后真实 path → 覆写/关组/置顶按 path 分桶；cfg.tplHit 供白名单收窄。
+    const imgWfParams = comfyParamsRow(IMG, wfParamsImage, WF_IMAGE_PARAMS_KEY, () => wfSelPath(confirmComfyWorkflow),
+      { offStore: wfOffImage, offKey: WF_IMAGE_OFF_KEY, authGet: () => confirmComfyAuth, authSet: (v) => { confirmComfyAuth = v; persistComfyAuth(CONFIRM_AUTH_KEY, v); }, tplHit: () => wfSelHit(confirmComfyWorkflow) });
     if (confirmBackend === "comfy") imgWfParams.classList.remove("is-hidden");
     batch.appendChild(imgWfParams);
 
@@ -4330,8 +4378,9 @@
       try {
         const list = await IMG.comfyImageWorkflows(cfg.profile);
         const checkedCount = IMG.comfyCheckedWorkflows(cfg.profile).length;
-        wfCombo.setOptions(list.map((w) => ({ value: w.path, label: w.name })));
-        const picked = list.some((w) => w.path === confirmComfyWorkflow) ? confirmComfyWorkflow : (list[0]?.path || "");
+        await ensureStoryWfTpls();
+        wfCombo.setOptions(wfSelOptions("image", list)); // 模板项置顶（值＝token），失效自动回落清单首项
+        const picked = wfCombo.hasOption(confirmComfyWorkflow) ? confirmComfyWorkflow : (list[0]?.path || "");
         wfCombo.value = picked;
         persistConfirmComfyWorkflow(picked);
         wfNote.textContent = list.length
@@ -5141,10 +5190,10 @@
   const IMG_SEC_PER_STEP = 2.5; // 出图冷启动按步数折算（无同工作流历史时）；跑过就以实测 EMA 为准
   let wfElapsed = readWfParams(WF_ELAPSED_KEY);
   let imgElapsed = readWfParams(IMG_ELAPSED_KEY);
-  const elapsedKey = () => (videoBackend === "comfy" ? (videoComfyWorkflow || "comfy") : "api");
+  const elapsedKey = () => (videoBackend === "comfy" ? (wfSelPath(videoComfyWorkflow) || "comfy") : "api");
   // 出图耗时主要由步数（ComfyUI）/画质档（API）决定，故 key 带这两者：4 步加速流与 50 步流各记各的。
   const imgElapsedKey = (steps) => (confirmBackend === "comfy"
-    ? (confirmComfyWorkflow || "comfy") + "@" + (steps == null ? "?" : steps)
+    ? (wfSelPath(confirmComfyWorkflow) || "comfy") + "@" + (steps == null ? "?" : steps)
     : "api:" + (confirmApiModel || "auto") + "@" + (confirmImageSize || "2K"));
   function imgEstSec(key, steps) {
     const direct = Number(imgElapsed[key]);
@@ -5164,13 +5213,15 @@
   }
   // 当前出图工作流的有效步数（参数覆写 > 工作流原值）；拿不到返回 null（退「?」档）。
   async function imgComfySteps() {
-    if (confirmBackend !== "comfy" || !confirmComfyWorkflow) return null;
+    const imgWf = wfSelPath(confirmComfyWorkflow);
+    if (confirmBackend !== "comfy" || !imgWf) return null;
     try {
-      const offGroups = await resolveOffGroups(confirmComfyWorkflow, wfOffImage, WF_IMAGE_OFF_KEY);
-      const fields = await IMG.comfyWorkflowFields(confirmComfyWorkflow, offGroups);
+      const offGroups = await resolveOffGroups(imgWf, wfOffImage, WF_IMAGE_OFF_KEY);
+      const fields = await IMG.comfyWorkflowFields(imgWf, offGroups);
       const f = fields.find((x) => /^steps$/i.test(String(x.key))) || fields.find((x) => /steps/i.test(String(x.key)));
       if (!f) return null;
-      const ov = (wfParamsImage[confirmComfyWorkflow] || {})[f.nodeId]?.[f.key];
+      // 有效值优先级：用户覆写 > 模板默认（经 wfSubmitEdits 合并） > 文件原值
+      const ov = (wfSubmitEdits(confirmComfyWorkflow, wfParamsImage[imgWf])[f.nodeId] || {})[f.key];
       const n = Number(ov != null && ov !== "" ? ov : f.value);
       return Number.isFinite(n) && n > 0 ? n : null;
     } catch (_) { return null; }
@@ -5221,12 +5272,13 @@
     const { dataUrls, blobs } = buildUnitImages(unit, slots);
     const prompt = unit.prompt;
     if (videoBackend === "comfy") {
-      if (!videoComfyWorkflow) throw new Error("ComfyUI 没选视频工作流，请到顶部「ComfyUI 工作流」下拉选一个。");
-      const offGroups = await resolveOffGroups(videoComfyWorkflow, wfOffVideo, WF_VIDEO_OFF_KEY);
-      let edits = wfParamsVideo[videoComfyWorkflow] || {};
+      const vidWf = wfSelPath(videoComfyWorkflow);
+      if (!vidWf) throw new Error("ComfyUI 没选视频工作流，请到顶部「ComfyUI 工作流」下拉选一个。");
+      const offGroups = await resolveOffGroups(vidWf, wfOffVideo, WF_VIDEO_OFF_KEY);
+      let edits = wfSubmitEdits(videoComfyWorkflow, wfParamsVideo[vidWf]); // 模板 def 垫底、覆写覆盖
       const sec = unitSeconds(unit); // 分镜有秒数→覆写工作流秒数字段；没有→用面板值
       if (sec != null && IMG.comfySecondsField) {
-        const f = await IMG.comfySecondsField(videoComfyWorkflow, offGroups); // 带 offGroups：关掉的组里秒数字段不注入
+        const f = await IMG.comfySecondsField(vidWf, offGroups); // 带 offGroups：关掉的组里秒数字段不注入
         if (f) edits = { ...edits, [f.nodeId]: { ...(edits[f.nodeId] || {}), [f.key]: sec } };
       }
       // 参考音频此刻才读盘（渲染期不碰 blob）：缺一个音色不该毁掉整段片，读失败跳过并告警。
@@ -5242,7 +5294,7 @@
         }
       }
       const result = await VID.generateVideoComfy({
-        prompt, images: blobs, audios, workflowPath: videoComfyWorkflow,
+        prompt, images: blobs, audios, workflowPath: vidWf,
         paramEdits: edits, offGroups, authoritative: videoComfyAuth,
         onWarn: (msg) => toast(msg, true),
         backend: "auto", // 任务池自动挑空闲机（批量并发由 runVideoBatch 限路）
@@ -5697,9 +5749,9 @@
     vidParamRow.appendChild(el("span", "task-hint", "固定时长会盖过分镜秒数；每镜可在出片卡上单独改秒数"));
     batch.appendChild(vidParamRow);
 
-    // ComfyUI 工作流参数覆写，仅 comfy 后端 + 选了工作流时显示。
-    const vidWfParams = comfyParamsRow(VID, wfParamsVideo, WF_VIDEO_PARAMS_KEY, () => videoComfyWorkflow,
-      { offStore: wfOffVideo, offKey: WF_VIDEO_OFF_KEY, authGet: () => videoComfyAuth, authSet: (v) => { videoComfyAuth = v; persistComfyAuth(VIDEO_AUTH_KEY, v); } });
+    // ComfyUI 工作流参数覆写，仅 comfy 后端 + 选了工作流时显示。选择项＝token，同出图口径。
+    const vidWfParams = comfyParamsRow(VID, wfParamsVideo, WF_VIDEO_PARAMS_KEY, () => wfSelPath(videoComfyWorkflow),
+      { offStore: wfOffVideo, offKey: WF_VIDEO_OFF_KEY, authGet: () => videoComfyAuth, authSet: (v) => { videoComfyAuth = v; persistComfyAuth(VIDEO_AUTH_KEY, v); }, tplHit: () => wfSelHit(videoComfyWorkflow) });
     if (videoBackend === "comfy") vidWfParams.classList.remove("is-hidden");
     batch.appendChild(vidWfParams);
 
@@ -5753,9 +5805,10 @@
       wfNote.textContent = "正在筛选出视频工作流…";
       try {
         const list = await VID.comfyVideoWorkflows(cfg.profile);
-        wfCombo.setOptions(list.map((w) => ({ value: w.path, label: w.name })));
+        await ensureStoryWfTpls();
+        wfCombo.setOptions(wfSelOptions("video", list)); // 模板项置顶（值＝token），失效自动回落清单首项
         wfCombo.onChange((p) => { persistVideoComfyWorkflow(p); vidWfParams.reload(); });
-        const picked = list.some((w) => w.path === videoComfyWorkflow) ? videoComfyWorkflow : (list[0]?.path || "");
+        const picked = wfCombo.hasOption(videoComfyWorkflow) ? videoComfyWorkflow : (list[0]?.path || "");
         videoComfyWorkflow = picked;
         if (picked) wfCombo.value = picked;
         persistVideoComfyWorkflow(picked);

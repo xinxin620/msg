@@ -303,6 +303,29 @@
     return headers;
   }
 
+  // ======= 工作流虚拟模板（canvas/wf-templates.js ＝ __MS_WF_TPL__，data/wf-templates.json，模板页维护）=======
+  // 节点 data.comfyWfSel＝选择 token（`tpl:<id>@<n>` 或裸 path），comfyWorkflowPath 恒为解析后真实 path：
+  // 生成/pins/关组全按真实 path 分桶（同 motion/workshop 口径），未绑模板的老节点 comfyWfSel 缺省＝零变化。
+  let wfTpls = [];
+  let wfTplsLoaded = false;
+  const WFT = () => window.__MS_WF_TPL__;
+  function loadWfTpls(force) {
+    const T = WFT(); if (!T) return Promise.resolve([]);
+    if (wfTplsLoaded && !force) return Promise.resolve(wfTpls);
+    return T.load(force).then(list => { wfTpls = list; wfTplsLoaded = true; return list; }).catch(() => wfTpls);
+  }
+  function wfTplHit(sel) { return sel && WFT() ? WFT().resolve(wfTpls, sel) : null; }
+  // 视频类模板进画布（kind 缺省按 video，同 motion 下拉口径）；每项带模板/模式引用供点击解析。
+  function canvasTplModes() {
+    const T = WFT(); if (!T) return [];
+    const out = [];
+    for (const t of wfTpls) {
+      if (t.kind === "image") continue;
+      (t.modes || []).forEach((m, i) => out.push({ token: T.token(t.id, i), mode: m, label: `${t.name} · ${m.label || ("模式" + (i + 1))}`, path: m.path }));
+    }
+    return out;
+  }
+
   function viewUrl(baseUrl, item) {
     const params = new URLSearchParams({
       filename: String(item.filename || ""),
@@ -1767,8 +1790,11 @@
     const results = Array.isArray(node.data.results) ? node.data.results.length : 0;
     const edited = node.data.comfyParams ? Object.keys(node.data.comfyParams).length : 0;
     const path = node.data.comfyWorkflowPath || "";
-    const unchecked = !!path && !checkedPathsOf(activeComfyProfile()).has(path);
-    ml.innerHTML = '<strong>工作流:</strong> ' + escapeHtml(path || "未选择")
+    const hit = wfTplHit(node.data.comfyWfSel || "");
+    const label = hit ? `${hit.tpl.name} · ${hit.mode.label || "模式" + (hit.modeIdx + 1)}` : (path || "未选择");
+    const unchecked = !hit && !!path && !checkedPathsOf(activeComfyProfile()).has(path);
+    ml.innerHTML = '<strong>工作流:</strong> ' + escapeHtml(label)
+      + (hit ? ' <span style="color:var(--accent);font-size:11px">（模板）</span>' : "")
       + (unchecked ? ' · <strong style="color:#d15a4a">已取消勾选（本节点仍按它生成）</strong>' : "")
       + (edited ? ` · <strong>参数:</strong> ${edited} 节点已改` : "")
       + (results ? ` · <strong>结果:</strong> ${results} 个` : "");
@@ -1861,11 +1887,19 @@
       items.push(fieldMeta(f));
     }
 
+    // 模板命中：面板只留白名单项，def 换基线（清空覆写/恢复默认都回落到模板默认值）
+    let tplMissing = [];
+    const hit = WFT() ? WFT().resolve(wfTpls, node.data.comfyWfSel || "") : null;
+    if (hit) {
+      const r = WFT().filterFields(items, hit.mode.fields);
+      tplMissing = r.missing;
+      return { items: r.list, groups, tplMissing };
+    }
     return { items, groups };
   }
 
   function paramSheetKey(node) {
-    return node.id + "::" + (node.data.comfyWorkflowPath || "");
+    return node.id + "::" + (node.data.comfyWfSel || "") + "::" + (node.data.comfyWorkflowPath || "");
   }
 
   function renderParamSheet(node) {
@@ -1888,7 +1922,8 @@
     sheet.innerHTML = "";
     paramsModel = { key, loading: true };
     sheet.appendChild(paramNote("正在读取工作流参数…"));
-    ensureParamModel(node).then(model => {
+    const build = () => (node.data.comfyWfSel && !wfTplsLoaded ? loadWfTpls() : Promise.resolve()).then(() => ensureParamModel(node));
+    build().then(model => {
       if (!card || !modeSheetOpen || paramSheetKey(getSelectedComfyNode() || node) !== key) return;
       paramsModel = Object.assign({ key, loading: false }, model);
       if (paramsModel.error) {
@@ -2009,6 +2044,9 @@
     if (groups.length) sheet.appendChild(buildGroupSwitches(groups));
     const items = model.items || [];
     items.forEach(it => { it.value = currentParamValue(it); });
+    if (model.tplMissing && model.tplMissing.length) {
+      sheet.appendChild(paramNote("模板白名单中不可见：" + model.tplMissing.join("、")));
+    }
     if (!items.length) { sheet.appendChild(paramNote("该工作流没有可编辑的标量参数。")); return; }
     const ids = pinnedIds(items);
     if (paramsModel) paramsModel.pinnedIds = ids;
@@ -2131,11 +2169,14 @@
       if (capped.capped) { showToast(`${capped.name}不能超过 ${capped.max}，已自动回退。`, "error"); value = capped.value; }
       if (paramsModel) {
         if (!paramsModel.overrides) paramsModel.overrides = {};
-        paramsModel.overrides[item.nodeId + ":" + item.key] = value; // 重画立即显示新值
+        const ovKey = item.nodeId + ":" + item.key;
+        if (value === "" && item.kind === "text") delete paramsModel.overrides[ovKey]; // 清缓存让重画读回落值
+        else paramsModel.overrides[ovKey] = value; // 重画立即显示新值
       }
       const params = JSON.parse(JSON.stringify(n.data.comfyParams || {}));
       if (!params[item.nodeId]) params[item.nodeId] = {};
-      params[item.nodeId][item.key] = value;
+      if (value === "" && item.kind === "text") delete params[item.nodeId][item.key]; // 清空＝删覆写，回落模板默认/文件原值（同各页口径）
+      else params[item.nodeId][item.key] = value;
       patchNodeData(n.id, { comfyParams: params });
       repaintParams();
       refreshModelLine();
@@ -2300,6 +2341,61 @@
     const header = document.createElement("div"); header.className = CARD_CLASS + "__menu-header";
     menu.appendChild(header);
 
+    // 选流共用动作：token（模板项）或裸 path。旧 comfyParams 的 nodeId 多半对不上，清空避免脏参数。
+    // 置顶此刻用全局默认「播种」一次（无记录则留空，常用参数由用户自己点 ☆），
+    // 此后本节点独立演化，全局再变也不会同步过来——只有新选工作流的节点才继承。
+    // 先按工作流真实旁路态算分组开关初值，再一次性写入：raw 多半已缓存，读不到就退回空（全部启用）。
+    const pickWorkflow = (path, name, token) => {
+      const prof = activeComfyProfile();
+      const seed = globalPinsFor(readPinStore(), path);
+      const helper = window.__MS_COMFY_WORKFLOW__;
+      const apply = (offGroups) => {
+        patchNodeData(node.id, {
+          comfyWorkflowPath: path,
+          comfyWfSel: token || "", // 空＝裸工作流；非空＝模板 token（面板/提交据此收窄+垫默认值）
+          comfyParams: {},
+          comfyOffGroups: offGroups, // 分组名按工作流走，切流后旧开关无意义
+          comfyPinnedParams: Array.isArray(seed) ? seed.slice() : null,
+        });
+        paramsModel = null;
+        closeMenu(); refreshCard();
+        if (modeSheetOpen) { const n = getSelectedComfyNode(); if (n) renderParamSheet(n); }
+        showToast("已选择工作流：" + name, "success");
+      };
+      if (helper?.seedOffGroups && prof && normalizeComfyUrl(prof.baseUrl)) {
+        ensureWorkflowRaw(prof, path)
+          .then(raw => { const s = helper.seedOffGroups(raw); apply(Array.isArray(s) ? s : []); })
+          .catch(() => apply([]));
+      } else {
+        apply([]);
+      }
+    };
+
+    // 模板区（模板页维护，不必在 ComfyUI 设置勾选；生成按解析后真实 path 读盘）
+    const tplModes = canvasTplModes();
+    let wfHeader = header;
+    if (tplModes.length) {
+      header.textContent = "工作流模板";
+      tplModes.forEach(t => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = CARD_CLASS + "__menu-item" + (node.data.comfyWfSel === t.token ? " is-active" : "");
+        btn.title = t.path;
+        const nm = document.createElement("span"); nm.className = CARD_CLASS + "__menu-name";
+        nm.textContent = t.label;
+        btn.appendChild(nm);
+        const badge = document.createElement("span"); badge.className = CARD_CLASS + "__menu-badge"; badge.textContent = "模板";
+        btn.appendChild(badge);
+        btn.addEventListener("click", ev => {
+          ev.preventDefault(); ev.stopPropagation();
+          pickWorkflow(t.path, t.label, t.token);
+        }, true);
+        menu.appendChild(btn);
+      });
+      wfHeader = document.createElement("div"); wfHeader.className = CARD_CLASS + "__menu-header";
+      menu.appendChild(wfHeader);
+    }
+
     // 工作流菜单
     const profile = activeComfyProfile();
     const url = profile ? normalizeComfyUrl(profile.baseUrl) : "";
@@ -2311,13 +2407,13 @@
     // 节点已绑定的路径存在 comfyWorkflowPath，不受下拉显隐影响。
     const visible = (cache && Array.isArray(cache.items) ? cache.items : []).filter(item => checked.has(item.path));
     if (!url) {
-      header.textContent = "工作流";
+      wfHeader.textContent = "工作流";
       const empty = document.createElement("div"); empty.className = CARD_CLASS + "__menu-empty is-error";
       empty.textContent = "当前配置没有服务地址，请先在「ComfyUI 设置」里配置。";
       menu.appendChild(empty);
       return;
     }
-    header.textContent = `${profile.name || "ComfyUI"} · ${cache && cache.loadedAt ? visible.length + " 个已勾选工作流" : "工作流"}`;
+    wfHeader.textContent = `${profile.name || "ComfyUI"} · ${cache && cache.loadedAt ? visible.length + " 个已勾选工作流" : "工作流"}`;
     if (!cache || cache.loading) {
       const empty = document.createElement("div"); empty.className = CARD_CLASS + "__menu-empty";
       empty.textContent = "正在读取工作流列表…";
@@ -2365,33 +2461,7 @@
       }
       btn.addEventListener("click", ev => {
         ev.preventDefault(); ev.stopPropagation();
-        // 切工作流：旧 comfyParams 的 nodeId 多半对不上，清空避免脏参数。
-        // 置顶此刻用全局默认「播种」一次（无记录则留空，常用参数由用户自己点 ☆），
-        // 此后本节点独立演化，全局再变也不会同步过来——只有新选工作流的节点才继承。
-        // 先按工作流真实旁路态算分组开关初值（首次启用/关闭与工作流里面保持一致），
-        // 再一次性写入：raw 多半已缓存，读不到就退回空（全部启用）。
-        const profile = activeComfyProfile();
-        const seed = globalPinsFor(readPinStore(), item.path);
-        const helper = window.__MS_COMFY_WORKFLOW__;
-        const apply = (offGroups) => {
-          patchNodeData(node.id, {
-            comfyWorkflowPath: item.path,
-            comfyParams: {},
-            comfyOffGroups: offGroups, // 分组名按工作流走，切流后旧开关无意义
-            comfyPinnedParams: Array.isArray(seed) ? seed.slice() : null,
-          });
-          paramsModel = null;
-          closeMenu(); refreshCard();
-          if (modeSheetOpen) { const n = getSelectedComfyNode(); if (n) renderParamSheet(n); }
-          showToast("已选择工作流：" + item.name, "success");
-        };
-        if (helper?.seedOffGroups && profile && normalizeComfyUrl(profile.baseUrl)) {
-          ensureWorkflowRaw(profile, item.path)
-            .then(raw => { const s = helper.seedOffGroups(raw); apply(Array.isArray(s) ? s : []); })
-            .catch(() => apply([]));
-        } else {
-          apply([]);
-        }
+        pickWorkflow(item.path, item.name, ""); // 裸工作流：清空模板 token
       }, true);
       menu.appendChild(btn);
     });
@@ -2490,6 +2560,10 @@
     menuAnchor = anchor;
     document.body.appendChild(menu);
     buildMenuBody();
+    if (kind === "workflow") {
+      // 每次开菜单重读模板 JSON：模板页保存后画布刷新即见（文件小、仅打开菜单时读）
+      loadWfTpls(true).then(() => { if (menu && menu.dataset.kind === "workflow") buildMenuBody(); });
+    }
     void menu.offsetWidth;
     positionMenu();
     menu.classList.add("is-visible");
@@ -2743,6 +2817,16 @@
           clean[key] = capParamValue(key, value).value; any = true;
         }
         if (any) edits[nodeId] = clean;
+      }
+      // 1b) 模板默认值垫底：白名单 def 只在节点没存过覆写时生效（节点值 > 模板默认 > 文件原值）
+      const tplHit = wfTplHit(data.comfyWfSel || "");
+      if (tplHit) {
+        for (const s of tplHit.mode.fields || []) {
+          if (s.def == null || s.def === "") continue;
+          if (edits[s.nodeId] && edits[s.nodeId][s.key] !== undefined) continue;
+          if (!edits[s.nodeId]) edits[s.nodeId] = {};
+          edits[s.nodeId][s.key] = capParamValue(s.key, s.def).value;
+        }
       }
       // 2) 卡片提示词 + 上游连线文本（与参数键互斥：参数面板不暴露正向提示词字段）
       const authoritative = data.comfyCanvasAuthoritative !== false; // 默认开

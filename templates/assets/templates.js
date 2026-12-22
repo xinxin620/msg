@@ -147,38 +147,59 @@
   }
 
   /* ---- 白名单：现场拉字段勾选；顺序即面板顺序；网格与图片工坊「全部参数」同口径 ---- */
-  function fieldControl(f) { // 只读展示工作流默认值（模板只配白名单，不改参数值）
+  // 已选项（s≠null）＝可编辑模板默认值（写 s.def，空＝删回落工作流原值）；未选项只读展示文件原值。
+  // 消费端（数字人/工坊/导演台/画布）只显示白名单项，面板基线与生成兜底都取 def（见 canvas/wf-templates.js）。
+  function fieldControl(f, s) {
     const box = el("div", "wp-param");
-    const v = f.value;
+    const writable = !!s;
+    const cur = writable ? (s.def != null && s.def !== "" ? s.def : f.value) : f.value;
+    const commit = (val) => {
+      if (!writable) return;
+      if (val === "" || val == null) delete s.def; else s.def = val;
+      markDirty();
+    };
     if (f.kind === "combo" && f.options) {
       const sel = el("select", "wp-input");
       f.options.forEach((o) => { const op = el("option"); op.value = String(o); op.textContent = String(o); sel.appendChild(op); });
-      sel.value = String(v ?? "");
-      sel.disabled = true;
+      sel.value = String(cur ?? "");
+      sel.disabled = !writable;
+      if (writable) sel.addEventListener("change", () => commit(sel.value));
       box.appendChild(sel);
     } else if (f.kind === "range") {
-      const rng = el("input", "wp-rng"); rng.type = "range"; rng.disabled = true;
-      const num = el("input", "wp-input wp-num"); num.type = "number"; num.step = "any"; num.disabled = true;
+      const rng = el("input", "wp-rng"); rng.type = "range"; rng.disabled = !writable;
+      const num = el("input", "wp-input wp-num"); num.type = "number"; num.step = "any"; num.disabled = !writable;
       if (f.min != null) { rng.min = String(f.min); num.min = String(f.min); }
       if (f.max != null) { rng.max = String(f.max); num.max = String(f.max); }
       if (f.step != null) rng.step = String(f.step);
-      rng.value = String(v ?? ""); num.value = v == null ? "" : String(v);
+      rng.value = String(cur ?? ""); num.value = cur == null ? "" : String(cur);
+      if (writable) {
+        rng.addEventListener("input", () => { num.value = rng.value; });
+        rng.addEventListener("change", () => commit(Number(rng.value)));
+        num.addEventListener("change", () => commit(num.value === "" ? "" : Number(num.value)));
+      }
       box.append(rng, num);
     } else if (f.kind === "bool") {
-      const c2 = document.createElement("input"); c2.type = "checkbox"; c2.className = "wp-check"; c2.checked = !!v; c2.disabled = true;
+      const c2 = document.createElement("input"); c2.type = "checkbox"; c2.className = "wp-check"; c2.checked = !!cur; c2.disabled = !writable;
+      if (writable) c2.addEventListener("change", () => commit(c2.checked));
       box.appendChild(c2);
     } else if (f.kind === "text") {
-      const inp = el("input", "wp-input"); inp.type = "text"; inp.value = String(v ?? ""); inp.disabled = true;
+      const inp = el("input", "wp-input"); inp.type = "text"; inp.value = String(cur ?? ""); inp.disabled = !writable;
+      if (writable) inp.addEventListener("change", () => commit(inp.value === "" ? "" : inp.value));
       box.appendChild(inp);
     } else {
-      const num = el("input", "wp-input"); num.type = "number"; num.step = "any"; num.disabled = true;
+      const num = el("input", "wp-input"); num.type = "number"; num.step = "any"; num.disabled = !writable;
       if (f.min != null) num.min = String(f.min);
       if (f.max != null) num.max = String(f.max);
-      num.value = v == null ? "" : String(v);
+      num.value = cur == null ? "" : String(cur);
+      if (writable) num.addEventListener("change", () => commit(num.value === "" ? "" : Number(num.value)));
       box.appendChild(num);
       if (f.seed) {
         const rnd = el("button", "wp-rand", "随机");
-        rnd.type = "button"; rnd.disabled = true;
+        rnd.type = "button"; rnd.disabled = !writable;
+        if (writable) rnd.addEventListener("click", () => {
+          const nv = Math.floor(Math.random() * 2 ** 31);
+          num.value = String(nv); commit(nv);
+        });
         box.appendChild(rnd);
       }
     }
@@ -286,7 +307,8 @@
 
     wrap.appendChild(el("p", "tpl-hint",
       `共 ${cached.list.length} 项` + (cached.off.length ? `，已关 ${cached.off.length} 组` : "")
-      + `，已选 ${mode.fields.length} 项：数字人/工坊参数弹层只露已选（顺序即面板顺序；不勾＝沿用全字段）。`));
+      + `，已选 ${mode.fields.length} 项：各页（数字人/工坊/导演台/画布）参数弹层只露已选（顺序即面板顺序；不勾＝沿用全字段）。`
+      + "已选项可直接改值＝模板默认值（留空＝沿用工作流原值）；各页基线与生成兜底都取此值。"));
     const gone = mode.fields.filter((s) => !isIn(cached.list, s));
     if (gone.length) {
       wrap.appendChild(el("p", "tpl-warn", `白名单里 ${gone.length} 项当前不可见：${gone.map((s) => s.label || s.key).join("、")}（多为所在分组已关闭，开组即回来；保存时保留）。`));
@@ -296,15 +318,16 @@
       m.append(el("code", "wl-id", `${f.classType} #${f.nodeId} · ${f.key}`), el("span", "wl-kind", f.kind));
       return m;
     };
-    const cell = (f) => { // 已选＝is-on（可改名/调序/移出）；未选＝☆ 显示加入。两区共用
+    const cell = (f) => { // 已选＝is-on（可改名/调序/移出/设默认值）；未选＝☆ 显示加入（只读展示文件原值）。两区共用
       const i = mode.fields.findIndex((x) => x.nodeId === f.nodeId && x.key === f.key);
       const c = el("div", "wp-cell" + (i >= 0 ? " is-on" : ""));
       const cap = el("div", "wp-cap");
       const act = el("span", "wp-cap-act");
+      let sel = null;
       if (i >= 0) {
-        const s = mode.fields[i];
+        const s = mode.fields[i]; sel = s;
         const lab = el("input", "ti-wl-label"); lab.value = s.label || f.label; lab.placeholder = f.label;
-        lab.title = "点此改展示名（数字人/工坊弹层里显示的名字）";
+        lab.title = "点此改展示名（各页参数弹层里显示的名字）";
         lab.addEventListener("input", () => { s.label = lab.value; markDirty(); });
         const swap = (d) => {
           const j = i + d;
@@ -316,7 +339,12 @@
         up.disabled = i <= 0;
         const down = btn("wp-move", "▶", () => swap(1), "下移");
         down.disabled = i >= mode.fields.length - 1;
-        act.append(up, down, btn("wp-pin is-on", "★", () => {
+        act.append(up, down);
+        if (s.def != null && s.def !== "") {
+          act.appendChild(btn("wp-move", "↺", () => { delete s.def; markDirty(); render(); },
+            `已设模板默认值，点击回落工作流原值（${f.value}）`));
+        }
+        act.appendChild(btn("wp-pin is-on", "★", () => {
           mode.fields.splice(i, 1);
           markDirty(); render();
         }, "已选：点击移出白名单（弹层不再显示）"));
@@ -326,10 +354,10 @@
         act.appendChild(btn("wp-pin", "☆ 显示", () => {
           mode.fields.push({ nodeId: f.nodeId, key: f.key, label: f.label });
           markDirty(); render();
-        }, "加入白名单（数字人/工坊参数弹层显示此项）"));
+        }, "加入白名单（各页参数弹层只显示此项；加入后可在卡片上设模板默认值）"));
         cap.appendChild(act);
       }
-      c.append(cap, fieldControl(f), meta(f));
+      c.append(cap, fieldControl(f, sel), meta(f));
       return c;
     };
     const picked = mode.fields

@@ -2818,7 +2818,10 @@
         try { images.push(await FS.readBlob(state.token, r.path)); } catch (_) { toast(`参考图 ${r.name} 读不到，本段不带它`, true); }
       }
 
-      let edits = { ...(state.wfEdits || {}) };
+      // 模板命中＝白名单 def 垫底、本页覆写覆盖（用户没动的项也吃模板默认值；空覆写回落 def/文件原值）
+      let edits = state.wfTpl && window.__MS_WF_TPL__
+        ? __MS_WF_TPL__.mergeEdits(state.wfTpl.mode, state.wfEdits)
+        : { ...(state.wfEdits || {}) };
       const secF = await IMG.comfySecondsField(state.wf, offGroups);
       if (secF) {
         // 段时长一位小数直注（别学 story 的 parseInt——截掉 0.5 秒嘴就对不上/动作少一帧）

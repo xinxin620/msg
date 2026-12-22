@@ -910,10 +910,13 @@
         touch(card);
       } catch (_) { /* 播种失败按原样生成，别拦 */ }
     }
+    const T = window.__MS_WF_TPL__;
+    const hit = T && card.wfSel ? T.resolve(state.wfTpls, card.wfSel) : null;
+    const edits = hit ? T.mergeEdits(hit.mode, card.edits) : (card.edits || {});
     const res = await I.generateImageComfy({
       prompt: card.prompt,
       workflowPath: card.workflowPath,
-      paramEdits: card.edits && Object.keys(card.edits).length ? card.edits : null,
+      paramEdits: Object.keys(edits).length ? edits : null,
       offGroups: card.offGroups || [],
       authoritative: card.auth !== false,
       refs: (card.refs || []).filter((r) => r.blob).map((r) => ({ blob: r.blob, name: r.name })),
