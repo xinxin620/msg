@@ -1884,39 +1884,26 @@
     const fields = el("div", "fields");
     const wfF = el("div", "field");
     wfF.appendChild(el("label", null, "视频工作流（模板置顶；原始＝画布 ComfyUI 设置里勾选过的）"));
+    const SEL = window.__MS_WF_SELECT__;
     const wfSel = document.createElement("select");
     const ph = el("option", null, state.wfList.length || state.wfTpls.length ? "（选工作流）" : "（画布里没勾选任何出视频的工作流）");
     ph.value = "";
     wfSel.appendChild(ph);
-    const tpls = state.wfTpls.filter((t) => t.kind !== "image" && t.modes.length); // video 类模板（kind 缺省按 video）
-    if (tpls.length) {
-      const og = document.createElement("optgroup");
-      og.label = "工作流模板";
-      for (const t of tpls) for (let i = 0; i < t.modes.length; i++) {
-        const o = el("option", null, `${t.name} · ${t.modes[i].label || `模式${i + 1}`}`);
-        o.value = IMG.wfTplToken(t.id, i);
-        og.appendChild(o);
-      }
-      wfSel.appendChild(og);
-    }
-    if (state.wfList.length) {
-      const og2 = document.createElement("optgroup");
-      og2.label = "原始工作流";
-      for (const w of state.wfList) {
-        const o = el("option", null, w.name);
-        o.value = w.path;
-        og2.appendChild(o);
-      }
-      wfSel.appendChild(og2);
-    }
-    // 已选但不在本页 kind 列表（如 image 类模板/取消勾选的裸 path/未载完）＝补显一项，防「选项失效」检查误清丢选择
-    if (state.wfSel && !Array.from(wfSel.options).some((o) => o.value === state.wfSel)) {
-      const hit0 = IMG.wfTplResolve(state.wfTpls, state.wfSel);
-      const op = el("option", null, hit0 ? `${hit0.tpl.name} · ${hit0.mode.label || "模式" + (hit0.modeIdx + 1)}` : state.wfSel);
-      op.value = state.wfSel; wfSel.appendChild(op);
-    }
+    // 列表数据（video 类模板过滤/已选补显）唯一在公共层；没载上＝只列原始保底
+    const items = SEL
+      ? SEL.buildItems({ kind: "video", templates: state.wfTpls, raws: state.wfList, saved: state.wfSel, savedFirst: false, keepBare: true })
+      : state.wfList.map((w) => ({ value: w.path, label: w.name, title: w.path, group: "原始工作流", badge: "" }));
+    let ogCur = null;
+    items.forEach((it) => {
+      if (!ogCur || ogCur.label !== it.group) { ogCur = document.createElement("optgroup"); ogCur.label = it.group; wfSel.appendChild(ogCur); }
+      const o = el("option", null, it.label); o.value = it.value; o.title = it.title || "";
+      ogCur.appendChild(o);
+    });
     wfSel.value = state.wfSel;
-    if (wfSel.value !== state.wfSel) { applyWfSel(""); wfSel.value = ""; } // 选项已失效（模板删/取消勾选）
+    // 选项已失效（模板删/取消勾选；门禁＝数据载成才判）→ 回落未选
+    if (SEL && state.wfSel && SEL.isInvalid(state.wfSel, { templates: state.wfTpls, tplLoaded: state.tplsLoaded, rawPaths: new Set(state.wfList.map((w) => w.path)), rawLoaded: state.wfList.length > 0 })) {
+      applyWfSel(""); wfSel.value = "";
+    } else if (wfSel.value !== state.wfSel) { applyWfSel(""); wfSel.value = ""; }
     wfSel.addEventListener("change", async () => {
       applyWfSel(wfSel.value);
       try { localStorage.setItem(LS.wf, state.wfSel); } catch (_) {}
@@ -2036,14 +2023,18 @@
      token＝`tpl:<id>@<n>` 或裸 path；state.wf 恒为解析后的真实 path，
      offGroups/wfparams/pins 按真实 path 分桶不变 → 天然「按模式记忆参数」。 */
   function applyWfSel(token) {
-    const hit = token && IMG ? IMG.wfTplResolve(state.wfTpls, token) : null;
-    // 模板表没载成（fetch 失败/未就绪）时不判失效——保留 token 等载成后重解，防刷新丢选择
-    if (token && token.startsWith("tpl:") && !hit && state.tplsLoaded) token = ""; // 模板/模式确已被删 → 回落未选
-    // 裸 path 只在「列表确实拿到了」时判失效（ComfyUI 没就绪＝wfList 空，别把选择抹了）
-    if (!hit && token && state.wfList.length && !state.wfList.some((w) => w.path === token)) token = "";
+    const SEL = window.__MS_WF_SELECT__;
+    // 失效判定唯一口径：tpl＝表载成才判删（不比对勾选清单），裸 path＝列表确实拿到才判（ComfyUI 没就绪别抹选择）
+    if (SEL && token) {
+      if (SEL.isInvalid(token, { templates: state.wfTpls, tplLoaded: state.tplsLoaded, rawPaths: new Set(state.wfList.map((w) => w.path)), rawLoaded: state.wfList.length > 0 })) token = "";
+    } else if (!SEL && token) { // 公共层没载上＝旧保底口径
+      const hit0 = IMG.wfTplResolve(state.wfTpls, token);
+      if (token.startsWith("tpl:") ? (!hit0 && state.tplsLoaded) : (state.wfList.length && !state.wfList.some((w) => w.path === token))) token = "";
+    }
+    const r = SEL ? SEL.resolveSelection(token, state.wfTpls) : { hit: IMG ? IMG.wfTplResolve(state.wfTpls, token) : null, path: token, auth: null };
     state.wfSel = token;
-    state.wfTpl = hit;
-    state.wf = hit ? hit.path : token;
+    state.wfTpl = r.hit;
+    state.wf = r.hit ? r.hit.path : token;
     state.wfMissing = [];
   }
 

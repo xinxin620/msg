@@ -3160,11 +3160,13 @@
     try { storyWfTpls = await T.load(); } catch (_) {}
   }
   function resolveWfSel(sel) {
+    const SEL = window.__MS_WF_SELECT__;
+    if (SEL) return SEL.resolveSelection(sel, storyWfTpls); // tpl 命中→真实 path；已删→path 空串（调用方回落）；裸 path 原样
     const T = WF_TPL();
     const raw = String(sel || "");
-    if (!T || !raw.startsWith("tpl:")) return { hit: null, path: raw }; // 裸 path（含空）原样
+    if (!T || !raw.startsWith("tpl:")) return { hit: null, path: raw }; // 公共层没载上＝旧保底口径
     const hit = T.resolve(storyWfTpls, raw);
-    return hit ? { hit, path: hit.path } : { hit: null, path: "" }; // 模板被删→失效（调用方回落）
+    return hit ? { hit, path: hit.path } : { hit: null, path: "" };
   }
   const wfSelPath = (sel) => resolveWfSel(sel).path;
   const wfSelHit = (sel) => resolveWfSel(sel).hit;
@@ -3180,10 +3182,12 @@
     const a = WF_TPL() ? WF_TPL().authDef(hit.mode) : null;
     if (a != null) authSet(a);
   }
-  // 出图/出片下拉选项：模板项置顶（kind 匹配，组头「工作流模板」），值＝token；再接原始工作流（裸 path，组头「原始工作流」）。
-  // saved 已选 token 若 kind 不符（如另一页选的 image/video 模板）也补进来——否则被「失效回落」覆写丢选择（刷新即回到首项）。
+  // 出图/出片下拉选项：过滤/补显逻辑唯一在公共层 canvas/wf-select.js（kind 匹配模板置顶组，再接原始工作流；
+  // saved 跨 kind 补到队头，防 comboSelect.setOptions 静默回落挤掉选择）。
   function wfSelOptions(kind, list, saved) {
-    const T = WF_TPL();
+    const SEL = window.__MS_WF_SELECT__;
+    if (SEL) return SEL.buildItems({ kind, templates: storyWfTpls, raws: list, saved, savedFirst: true });
+    const T = WF_TPL(); // 公共层没载上＝旧保底口径
     const out = [];
     if (T) for (const t of (storyWfTpls || [])) {
       const isImg = t.kind === "image";

@@ -315,15 +315,13 @@
     return T.load(force).then(list => { wfTpls = list; wfTplsLoaded = true; return list; }).catch(() => wfTpls);
   }
   function wfTplHit(sel) { return sel && WFT() ? WFT().resolve(wfTpls, sel) : null; }
-  // 视频类模板进画布（kind 缺省按 video，同 motion 下拉口径）；每项带模板/模式引用供点击解析。
+  // 画布节点图/视频通用＝列**全部**模板（公共层 kind:"all"，每项带「图片/视频」角标）；过滤/补显唯一在 canvas/wf-select.js。
   function canvasTplModes() {
-    const T = WFT(); if (!T) return [];
-    const out = [];
-    for (const t of wfTpls) {
-      if (t.kind === "image") continue;
-      (t.modes || []).forEach((m, i) => out.push({ token: T.token(t.id, i), mode: m, label: `${t.name} · ${m.label || ("模式" + (i + 1))}`, path: m.path }));
-    }
-    return out;
+    const SEL = window.__MS_WF_SELECT__;
+    if (!SEL) return [];
+    const node = getSelectedComfyNode();
+    return SEL.buildItems({ kind: "all", templates: wfTpls, raws: [], saved: node ? node.data.comfyWfSel || "" : "", savedFirst: true })
+      .map((o) => ({ token: o.value, mode: o.mode, label: o.label, path: o.title, badge: o.badge }));
   }
 
   function viewUrl(baseUrl, item) {
@@ -2392,14 +2390,8 @@
       }
     };
 
-    // 模板区（模板页维护，不必在 ComfyUI 设置勾选；生成按解析后真实 path 读盘）
+    // 模板区（模板页维护，不必在 ComfyUI 设置勾选；生成按解析后真实 path 读盘；已选跨类补显在公共层内做）
     const tplModes = canvasTplModes();
-    const selTok = node.data.comfyWfSel || "";
-    // 已选模板不在本页 kind 列表（如 image 类）＝补显一项，菜单能高亮选中态
-    if (selTok.startsWith("tpl:") && !tplModes.some((t) => t.token === selTok)) {
-      const h = wfTplHit(selTok);
-      if (h) tplModes.unshift({ token: selTok, mode: h.mode, label: `${h.tpl.name} · ${h.mode.label || ("模式" + (h.modeIdx + 1))}`, path: h.path });
-    }
     let wfHeader = header;
     if (tplModes.length) {
       header.textContent = "工作流模板";
@@ -2411,7 +2403,7 @@
         const nm = document.createElement("span"); nm.className = CARD_CLASS + "__menu-name";
         nm.textContent = t.label;
         btn.appendChild(nm);
-        const badge = document.createElement("span"); badge.className = CARD_CLASS + "__menu-badge"; badge.textContent = "模板";
+        const badge = document.createElement("span"); badge.className = CARD_CLASS + "__menu-badge"; badge.textContent = t.badge || "模板";
         btn.appendChild(badge);
         btn.addEventListener("click", ev => {
           ev.preventDefault(); ev.stopPropagation();

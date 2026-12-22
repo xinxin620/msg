@@ -133,10 +133,12 @@
       const active = state.api.transits.find((t) => t.active) || state.api.transits[0] || null;
       state.api.profileId = active ? active.id : "";
     } catch (_) { state.api.transits = []; }
-    // 卡上的失效选择回落：工作流被取消勾选→清空；中转被删→回落 active
+    // 卡上的失效选择回落：工作流被取消勾选→清空；中转被删→回落 active（判定口径唯一在 __MS_WF_SELECT__）
+    const SEL = window.__MS_WF_SELECT__;
+    const rawPaths = new Set(state.comfy.workflows.map((w) => w.path));
     for (const c of state.cards) {
       // 模板卡（wfSel=tpl:…）失效判定走模板本身，不比对勾选清单；模板被删→清回落
-      if (c.wfSel && c.wfSel.startsWith("tpl:") && !IMG().wfTplResolve(state.wfTpls, c.wfSel)) {
+      if (SEL && c.wfSel && SEL.isInvalid(c.wfSel, { templates: state.wfTpls, tplLoaded: state.tplsLoaded, rawPaths, rawLoaded: state.comfy.ready })) {
         c.wfSel = ""; c.workflowPath = "";
       }
       if (c.backend === "comfy" && c.workflowPath && !c.wfSel && state.comfy.ready &&
@@ -330,50 +332,33 @@
     opts.appendChild(backendSel);
 
     if (card.backend === "comfy") {
+      const SEL = window.__MS_WF_SELECT__;
       const wfSel = el("select");
       const ph = el("option", null, state.comfy.loading ? "工作流读取中…" : (state.comfy.ready ? (state.comfy.workflows.length || state.wfTpls.length ? "选择工作流…" : "没有已勾选的出图工作流") : "ComfyUI 未就绪"));
       ph.value = ""; wfSel.appendChild(ph);
-      const tpls = state.wfTpls.filter((t) => t.kind === "image" && t.modes.length); // 工坊只列 image 类模板
-      if (tpls.length) {
-        const og = el("optgroup"); og.label = "工作流模板";
-        tpls.forEach((t) => t.modes.forEach((m, i) => {
-          const op = el("option", null, `${t.name} · ${m.label || `模式${i + 1}`}`);
-          op.value = IMG().wfTplToken(t.id, i); og.appendChild(op);
-        }));
-        wfSel.appendChild(og);
-      }
-      if (state.comfy.workflows.length) {
-        const og2 = el("optgroup"); og2.label = "原始工作流";
-        state.comfy.workflows.forEach((w) => {
-          const op = el("option", null, w.name); op.value = w.path;
-          og2.appendChild(op);
-        });
-        wfSel.appendChild(og2);
-      }
-      // 已选但不在本页 kind 列表（如别页选的 video 类模板）＝补显一项，不判失效
-      if (card.wfSel && !Array.from(wfSel.options).some((o) => o.value === card.wfSel)) {
-        const hit0 = IMG().wfTplResolve(state.wfTpls, card.wfSel);
-        const op = el("option", null, hit0 ? `${hit0.tpl.name} · ${hit0.mode.label || "模式" + (hit0.modeIdx + 1)}` : card.wfSel);
-        op.value = card.wfSel; wfSel.appendChild(op);
-      }
+      // 列表数据（kind 过滤/补显）唯一在公共层；工坊只列 image 类模板
+      const items = SEL
+        ? SEL.buildItems({ kind: "image", templates: state.wfTpls, raws: state.comfy.workflows, saved: card.wfSel, savedFirst: false, keepBare: true })
+        : state.comfy.workflows.map((w) => ({ value: w.path, label: w.name, title: w.path, group: "原始工作流", badge: "" })); // 公共层没载上＝只列原始，保底可用
+      let ogCur = null;
+      items.forEach((it) => {
+        if (!ogCur || ogCur.label !== it.group) { ogCur = el("optgroup"); ogCur.label = it.group; wfSel.appendChild(ogCur); }
+        const op = el("option", null, it.label); op.value = it.value; op.title = it.title || "";
+        ogCur.appendChild(op);
+      });
       wfSel.value = card.wfSel || card.workflowPath || "";
       // 失效判定只在「数据载成后确实解析不出」才清（boot 首渲染早于加载，防误清丢选择）
-      const invalid = card.wfSel
-        ? (card.wfSel.startsWith("tpl:") ? state.tplsLoaded && !IMG().wfTplResolve(state.wfTpls, card.wfSel)
-          : state.comfy.ready && !state.comfy.workflows.some((w) => w.path === card.wfSel))
-        : false;
-      if (invalid) { // 选项已失效（模板删/取消勾选）→ 清回落
+      if (SEL && SEL.isInvalid(card.wfSel, { templates: state.wfTpls, tplLoaded: state.tplsLoaded, rawPaths: new Set(state.comfy.workflows.map((w) => w.path)), rawLoaded: state.comfy.ready })) {
         card.wfSel = ""; card.workflowPath = ""; touch(card);
         wfSel.value = "";
       }
       wfSel.disabled = !state.comfy.ready;
       wfSel.addEventListener("change", () => {
         card.wfSel = wfSel.value;
-        const hit = IMG().wfTplResolve(state.wfTpls, wfSel.value);
-        card.workflowPath = hit ? hit.path : wfSel.value;
+        const r = SEL ? SEL.resolveSelection(wfSel.value, state.wfTpls) : { hit: null, path: wfSel.value, auth: null };
+        card.workflowPath = r.path;
         card.edits = {}; card.offGroups = []; card.offSeeded = false;
-        const a = hit ? IMG().wfTplAuthDef(hit.mode) : null; // 模板设了 auth＝选入即生效（offGroups 待播种点物化）
-        if (a != null) card.auth = a;
+        if (r.auth != null) card.auth = r.auth; // 模板设了 auth＝选入即生效（offGroups 待播种点物化）
         touch(card); patchCard(card);
       });
       opts.appendChild(wfSel);
