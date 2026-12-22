@@ -674,7 +674,7 @@
     refTargetCard = card;
     localPickFiles = [];
     renderLocalList();
-    setRefSource("gallery");
+    setRefSource("local");
     setRefTab("poses");
     refModal.hidden = false;
   }
