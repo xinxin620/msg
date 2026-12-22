@@ -546,13 +546,16 @@
       row.appendChild(pills);
       host.appendChild(row);
     }
-    const auth = el("label", "ws-auth");
-    auth.title = "开：清掉工作流自带的多余图片节点与烧死的文本模板，只认本次实际传入的参考图/提示词。关：完全按工作流原样生成。";
-    const chk = document.createElement("input");
-    chk.type = "checkbox"; chk.checked = card.auth !== false;
-    chk.addEventListener("change", () => { card.auth = chk.checked; touch(card); });
-    auth.append(chk, el("span", null, "以传入素材为准"), el("span", "opt-label", "清理工作流自带媒体/文本模板"));
-    host.appendChild(auth);
+    // 素材为准行（配了才显示）：模板命中且未收进＝不显（生成走默认开，播种点已强制）；裸工作流照旧
+    if (!hit || (IMG().wfTplAuthDef(hit.mode) != null)) {
+      const auth = el("label", "ws-auth");
+      auth.title = "开：清掉工作流自带的多余图片节点与烧死的文本模板，只认本次实际传入的参考图/提示词。关：完全按工作流原样生成。";
+      const chk = document.createElement("input");
+      chk.type = "checkbox"; chk.checked = card.auth !== false;
+      chk.addEventListener("change", () => { card.auth = chk.checked; touch(card); });
+      auth.append(chk, el("span", null, "以传入素材为准"), el("span", "opt-label", "清理工作流自带媒体/文本模板"));
+      host.appendChild(auth);
+    }
     if (!fieldsList.length) {
       host.appendChild(el("span", "opt-label", hit ? "模板参数白名单未选项：面板不露参数，生成按工作流原值（去模板页 ☆ 收进要改的项）" : (card.offGroups.length ? `已关 ${card.offGroups.length} 组` : "该工作流没有可覆写的参数")));
       return;

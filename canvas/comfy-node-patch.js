@@ -2704,6 +2704,13 @@
     if (refValue) refValue.textContent = statsText(upstreamStats(node.id));
     const refStrip = card.querySelector("." + CARD_CLASS + "__ref-strip");
     if (refStrip) renderRefStrip(refStrip, node.id);
+    // 素材为准行（配了才显示）：模板命中且未收进 auth＝隐藏（生成沿用节点现值）；裸工作流照旧
+    const arow = card.querySelector("." + CARD_CLASS + "__auth-row");
+    if (arow) {
+      const hitA = wfTplHit(node.data.comfyWfSel || "");
+      const a = hitA && WFT() ? WFT().authDef(hitA.mode) : null;
+      arow.style.display = hitA && a == null ? "none" : "";
+    }
     const ta = card.querySelector("." + CARD_CLASS + "__prompt-input");
     if (ta && document.activeElement !== ta && ta.value !== (node.data.comfyPrompt || "")) ta.value = node.data.comfyPrompt || "";
     const ph = card.querySelector("." + CARD_CLASS + "__prompt-ph");

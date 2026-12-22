@@ -344,7 +344,7 @@
       wrap.appendChild(grow);
     }
     wrap.appendChild(el("p", "tpl-hint",
-      "素材为准：开＝提交前清掉工作流自带的多余图片/音频/视频加载节点、素材包里烧死的旧文件名、示例文本节点里写死的模板文案（CLIP 提示词编码不动），只认本次实际传入的素材与提示词；关＝完全按工作流原样生成。"));
+      "素材为准（配了才显示）：不收进＝各页不出现该行（生成沿用各页现值/默认）；收进＝各页显示该行且选模板时按默认态播种。开＝提交前清掉工作流自带的多余图片/音频/视频加载节点、素材包里烧死的旧文件名、示例文本节点里写死的模板文案（CLIP 提示词编码不动），只认本次实际传入的素材与提示词；关＝完全按工作流原样生成。"));
     const authRow = el("div", "tpl-auth-row");
     // 与分组胶囊同款：黑底胶囊＝本页预览开关（写数字人共享键，双向同步）；☆/★＝收进/移出模板 + 默认开/关。
     const slot = el("span", "tpl-grp");
@@ -356,11 +356,11 @@
     if (mode.auth == null) {
       slot.appendChild(btn("wp-pin", "☆", () => {
         mode.auth = true; markDirty(); render();
-      }, "收进模板（各页选此模板时按默认态播种初始值；不收进＝沿用各页自己的记忆）"));
+      }, "收进模板（配了才显示：不收进＝各页不出现该行；收进＝各页选此模板时按默认态播种，之后可改）"));
     } else {
       slot.appendChild(btn("wp-pin is-on", "★", () => {
         delete mode.auth; markDirty(); render();
-      }, "已收进模板：点击移出（各页恢复沿用各自记忆）"));
+      }, "已收进模板：点击移出（各页恢复不显示该行）"));
       const on = mode.auth !== false;
       slot.appendChild(btn("wp-move" + (on ? " is-on" : ""), on ? "默认开" : "默认关", () => {
         mode.auth = !on; markDirty(); render();

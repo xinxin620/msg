@@ -2160,18 +2160,21 @@
       row.appendChild(pills);
       host.appendChild(row);
     }
-    const auth = el("label", "hint");
-    auth.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;width:fit-content";
-    auth.title = "开：清掉工作流自带的多余图片/音频/视频节点与烧死的文本模板，只认本次实际传入的参考图/切片。关：完全按工作流原样生成。";
-    const chk = document.createElement("input");
-    chk.type = "checkbox";
-    chk.checked = state.auth;
-    chk.addEventListener("change", () => {
-      state.auth = chk.checked;
-      try { localStorage.setItem(LS.auth, state.auth ? "1" : "0"); } catch (_) {}
-    });
-    auth.append(chk, el("b", null, "以传入素材为准"), el("span", null, "清理工作流自带媒体/文本模板"));
-    host.appendChild(auth);
+    // 素材为准行（配了才显示）：模板命中且未收进（auth 缺省）＝不显，生成沿用本页现值；裸工作流照旧
+    if (!state.wfTpl || (window.__MS_WF_TPL__ || {}).authDef(state.wfTpl.mode) != null) {
+      const auth = el("label", "hint");
+      auth.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;width:fit-content";
+      auth.title = "开：清掉工作流自带的多余图片/音频/视频节点与烧死的文本模板，只认本次实际传入的参考图/切片。关：完全按工作流原样生成。";
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.checked = state.auth;
+      chk.addEventListener("change", () => {
+        state.auth = chk.checked;
+        try { localStorage.setItem(LS.auth, state.auth ? "1" : "0"); } catch (_) {}
+      });
+      auth.append(chk, el("b", null, "以传入素材为准"), el("span", null, "清理工作流自带媒体/文本模板"));
+      host.appendChild(auth);
+    }
     if (!state.wfFields.length) {
       host.appendChild(el("span", "hint", state.wfTpl ? "模板参数白名单未选项：面板不露参数，生成按工作流原值（去模板页 ☆ 收进要改的项）" : (state.offGroups.length ? `已关 ${state.offGroups.length} 组` : "该工作流没有可覆写的参数")));
       return;

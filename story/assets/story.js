@@ -3439,7 +3439,10 @@
     }
 
     // 「以连线为准」勾选（画布 comfyCanvasAuthoritative）：开＝清掉工作流自带多余图片节点与烧死文本模板，只认本次传入；关＝完全按工作流原样。
+    // 配了才显示：模板命中且未收进 auth＝不显（生成沿用本页现值）；裸工作流照旧。
     function authRow() {
+      const hitA = cfg.tplHit ? cfg.tplHit() : null;
+      if (hitA && !(WF_TPL() && WF_TPL().authDef(hitA.mode) != null)) return null;
       const row = el("label", "wp-auth");
       const chk = el("input", "wp-check"); chk.type = "checkbox"; chk.checked = !!cfg.authGet();
       chk.addEventListener("change", () => cfg.authSet(chk.checked));
@@ -3457,7 +3460,8 @@
       // 分组开关 + 以连线为准 排在参数区最前（画布同款顺序），即使该流没有可改标量参数也显示。
       const grow = groupRow();
       if (grow) sheet.appendChild(grow);
-      sheet.appendChild(authRow());
+      const arow = authRow();
+      if (arow) sheet.appendChild(arow);
       const hit0 = cfg.tplHit ? cfg.tplHit() : null;
       if (!fields.length) { note.textContent = hit0 ? "模板参数白名单未选项：面板不露参数，生成按工作流原值（去模板页 ☆ 收进要改的项）" : (curOff.length ? `已关 ${curOff.length} 组` : ""); return; }
       note.textContent = `共 ${fields.length} 项（清空即${hit0 ? "模板默认" : "工作流原值"}）`
