@@ -150,8 +150,6 @@ input[type="checkbox"].wp-check { width: 16px; height: 16px; accent-color: var(-
 }
 .chip:hover { border-color: var(--text); color: var(--text); }
 .chip.is-on { background: var(--primary); border-color: var(--primary); color: #fff; }
-.auth-line { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; width: fit-content; font-size: 13px; color: var(--text-soft); }
-.auth-line input { width: 15px; height: 15px; accent-color: var(--secondary); }
 .tpl-grp { display: inline-flex; align-items: center; gap: 4px; }
 .tpl-auth-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .wp-move.is-on { border-color: var(--secondary); color: var(--secondary); }

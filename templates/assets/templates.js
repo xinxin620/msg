@@ -320,23 +320,30 @@
       grow.appendChild(pills);
       wrap.appendChild(grow);
     }
+    wrap.appendChild(el("p", "tpl-hint",
+      "素材为准：开＝提交前清掉工作流自带的多余图片/音频/视频加载节点、素材包里烧死的旧文件名、示例文本节点里写死的模板文案（CLIP 提示词编码不动），只认本次实际传入的素材与提示词；关＝完全按工作流原样生成。"));
     const authRow = el("div", "tpl-auth-row");
-    const auth = el("label", "auth-line");
-    auth.title = "本页预览开关（与数字人双向同步）：开＝清掉工作流自带的多余图片/音频/视频节点与烧死的文本模板，只认本次实际传入的素材。关：完全按工作流原样生成。";
-    const chk = document.createElement("input");
-    chk.type = "checkbox"; chk.checked = state.auth;
-    chk.addEventListener("change", () => {
-      state.auth = chk.checked;
+    // 与分组胶囊同款：黑底胶囊＝本页预览开关（写数字人共享键，双向同步）；☆/★＝收进/移出模板 + 默认开/关。
+    const slot = el("span", "tpl-grp");
+    slot.appendChild(btn("chip" + (state.auth ? " is-on" : ""), (state.auth ? "启用 " : "关闭 ") + "素材为准", () => {
+      state.auth = !state.auth;
       try { localStorage.setItem(MOTION_LS.auth, state.auth ? "1" : "0"); } catch (_) {}
-    });
-    auth.append(chk, el("b", null, "以传入素材为准"), el("span", null, "清理工作流自带媒体/文本模板"));
-    authRow.appendChild(auth);
-    // 单按钮循环三态：未设→默认开→默认关→未设（未设＝各页沿用各自记忆）。
-    const cyc = mode.auth == null ? 0 : (mode.auth ? 1 : 2);
-    authRow.appendChild(btn("wp-pin" + (cyc ? " is-on" : ""), ["模板默认：未设", "默认开", "默认关"][cyc], () => {
-      if (cyc === 0) mode.auth = true; else if (cyc === 1) mode.auth = false; else delete mode.auth;
-      markDirty(); render();
-    }, "各页选此模板时「以传入素材为准」的初始态；点击循环：未设→默认开→默认关（未设＝沿用各页自己的记忆）"));
+      render();
+    }, state.auth ? "点击关闭该预览（与数字人弹层双向同步）" : "点击启用该预览（与数字人弹层双向同步）"));
+    if (mode.auth == null) {
+      slot.appendChild(btn("wp-pin", "☆", () => {
+        mode.auth = true; markDirty(); render();
+      }, "收进模板（各页选此模板时按默认态播种初始值；不收进＝沿用各页自己的记忆）"));
+    } else {
+      slot.appendChild(btn("wp-pin is-on", "★", () => {
+        delete mode.auth; markDirty(); render();
+      }, "已收进模板：点击移出（各页恢复沿用各自记忆）"));
+      const on = mode.auth !== false;
+      slot.appendChild(btn("wp-move" + (on ? " is-on" : ""), on ? "默认开" : "默认关", () => {
+        mode.auth = !on; markDirty(); render();
+      }, "各页选此模板时「素材为准」的初始态（点击切换开/关）"));
+    }
+    authRow.appendChild(slot);
     wrap.appendChild(authRow);
 
     wrap.appendChild(el("p", "tpl-hint",
