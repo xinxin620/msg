@@ -17,7 +17,7 @@
     list: [],            // 模板数组（编辑副本）
     sel: { t: -1, m: 0 },
     expanded: {},        // 侧栏树折叠态（模板id -> false＝收起；缺省展开）
-    wfList: [],          // ComfyUI 全量工作流 {path,name}
+    wfList: [],          // 勾选且启用的 ComfyUI 工作流 {path,name}（与各页下拉同口径 comfyCheckedWorkflows）
     fields: {},          // path -> { list, off, seed, groups }：list＝当前开组可见字段（＝弹层露的那些），off＝关着的组名，seed＝文件自带
     busy: false,
     dirty: false,
@@ -62,7 +62,7 @@
     for (const t of state.list) { t.kind = KINDS.some((k) => k[0] === t.kind) ? t.kind : "video"; t.modes = t.modes || []; }
     try {
       const cfg = IMG.comfyConfig();
-      if (cfg.ready) state.wfList = await IMG.comfyWorkflowList(cfg.profile);
+      if (cfg.ready) state.wfList = IMG.comfyCheckedWorkflows(cfg.profile);
       else state.err = state.err || (cfg.missing[0] || "ComfyUI 未就绪");
     } catch (e) { state.err = state.err || `工作流列表读取失败：${errText(e)}`; }
     if (state.sel.t < 0 && state.list.length) state.sel = { t: 0, m: 0 };
