@@ -30,6 +30,9 @@
 - **`hidden` 属性会被显式 `display` 压过**：凡靠 `hidden` 收放的元素，其类若设了 `display:grid/flex/…`，UA 的 `[hidden]{display:none}` 直接失效（整屏遮罩常驻、页面点不动）。新页面必带全局兜底 `[hidden]{display:none!important}`（story/workshop 已补）。
 - 价格/规格宁缺毋滥：查不到显裸名/「—」，绝不猜价、绝不抄没点名的值。
 - **本机服务转发别用 urlopen 裸短连接**：轮询/探测每 2~4s 一条新 TCP，Windows 上关掉的连接留 TIME_WAIT 数分钟，攒够后新连接本地端口撞号→`[WinError 10048]`，前端误报「不可达」并冷却换机（上游其实活着）。`server.py` 统一走 `upstream_request`：keep-alive 按 target 复用（闲置 TTL 55s）＋10048 退避 0.35s 重试一次＋3xx 自跟（≤3 跳）；系统代理命中时退回 urlopen 保语义。
+- **开详情别把 await 串在切视图前**：卡片点击处理器若 `await 盘扫 + 网络取参` 后才 `view=详情; render()`，机器慢/占锁时＝「点了半天没反应」。
+  正解＝先占位切视图（`cur.scanning` 显 spinner）再后台回填；回填链挂**重入令牌**（自增 seq，每段 await 后校验一致才写 state，防连点/切页把旧结果盖到新对象）；取参网络挪到切视图之后。
+  盘扫超时守卫**只在交互路径显式传 timeoutMs 启用**（写盘后回填的后台调用别超时，否则已落盘却因守卫抛错断收口）；逐段 listDir 的扫描收成「一次列目录＋内存归组」（`motion-data.js` 的 `listVideosAll`/`adoptedFrom`）。
 
 ## 视觉主题「夜航星海」
 - 沉浸、精致、轻赛博；不用模板站/门户式密集布局/廉价霓虹感。动效只服务氛围与层级，不高饱和大面积闪烁。

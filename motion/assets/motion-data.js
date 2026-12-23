@@ -178,9 +178,9 @@
     return new RegExp("^" + escapeRegExp(segId) + "(-\\d+)?\\.(" + VID_EXT_ALT + ")$", "i");
   }
 
-  // 返回该段全部版本 [{name, lastModified}]，按 story 口径排序取「最新」。
-  async function listSegVideos(fs, token, workDir, segId) {
-    const dir = workRel(await prefixOf(fs, token), workDir, VIDEOS_DIR);
+  // videos/ 一次列举 → 全部版本文件 [{name,lastModified}]（mtime 拿不齐按 0，排序回落 -N/名字）。
+  // scanWork 用它 + segVersionsFrom 按段归组，替代旧「逐段 listDir」＝N 段 N 次同目录往返。
+  async function listVideosAll(fs, token, dir) {
     let listing;
     try {
       listing = await fs.listDir(token, dir);
@@ -188,14 +188,24 @@
       if (e && e.name === "NotFoundError") return [];
       throw e;
     }
-    const names = listing.files.filter((f) => segVidRe(segId).test(f.name)).map((f) => f.name);
-    if (!names.length) return [];
-    if (names.length === 1) return [{ name: names[0], lastModified: 0 }];
-    const detail = await fs.listDirDetail(token, dir, names);
-    return detail.files
-      .filter((f) => names.includes(f.name))
-      .map((f) => ({ name: f.name, lastModified: f.lastModified || 0 }))
-      .sort((a, b) => a.lastModified - b.lastModified || versionNum(a.name) - versionNum(b.name) || a.name.localeCompare(b.name));
+    const files = listing.files.filter((f) => new RegExp("\\.(" + VID_EXT_ALT + ")$", "i").test(f.name));
+    if (!files.length) return [];
+    if (files.length === 1) return [{ name: files[0].name, lastModified: 0 }];
+    const detail = await fs.listDirDetail(token, dir, files.map((f) => f.name));
+    const keep = new Set(files.map((f) => f.name));
+    return detail.files.filter((f) => keep.has(f.name)).map((f) => ({ name: f.name, lastModified: f.lastModified || 0 }));
+  }
+
+  // 从已列举文件里取某段版本（判据仍 segVidRe 正向匹配，绝不从文件名反推 ID——防 SEG-001 吞 SEG-0010）。
+  function segVersionsFrom(all, segId) {
+    return all
+      .filter((f) => segVidRe(segId).test(f.name))
+      .sort((a, b) => (a.lastModified || 0) - (b.lastModified || 0) || versionNum(a.name) - versionNum(b.name) || a.name.localeCompare(b.name));
+  }
+
+  // 返回该段全部版本，按 story 口径排序取「最新」。单段现扫兼容口；热路径（scanWork）走一次列举。
+  async function listSegVideos(fs, token, workDir, segId) {
+    return segVersionsFrom(await listVideosAll(fs, token, workRel(await prefixOf(fs, token), workDir, VIDEOS_DIR)), segId);
   }
 
   function versionNum(name) {
@@ -204,12 +214,18 @@
   }
 
   // 「该段采用哪个文件」：采用.md 钉名且文件真存在 → 用它；否则回落现扫最新（mtime 优先）。
-  async function adoptedVideo(fs, token, workDir, segId, adoptedMap) {
-    const versions = await listSegVideos(fs, token, workDir, segId);
+  // 吃已列举的视频清单（scanWork 热路径一次列举全段复用）；单段现扫走 adoptedVideo。
+  function adoptedFrom(all, segId, adoptedMap) {
+    const versions = segVersionsFrom(all, segId);
     if (!versions.length) return { file: "", versions: [] };
     const pinned = adoptedMap && adoptedMap[segId];
     const hit = pinned && versions.find((v) => v.name === pinned);
     return { file: hit ? hit.name : versions[versions.length - 1].name, versions, pinned: !!hit };
+  }
+
+  async function adoptedVideo(fs, token, workDir, segId, adoptedMap) {
+    const all = await listVideosAll(fs, token, workRel(await prefixOf(fs, token), workDir, VIDEOS_DIR));
+    return adoptedFrom(all, segId, adoptedMap);
   }
 
   // 补空位不递增（同 story nextVideoName）：SEG-001.mp4 被手删后重出落回 SEG-001.mp4，
@@ -360,41 +376,53 @@
   }
 
   // 单作品全量扫描 → { meta, segs, stats, adopted, videos:{segId:{file,versions}}, audioFiles }
-  async function scanWork(fs, render, map, token, workDir) {
+  // 热路径：前缀+3 个 md+videos/audio/drive 一次并发取齐（videos 列一次全段复用），段多时不再逐段 listDir。
+  // 超时守卫仅在交互路径显式传 opts.timeoutMs 才启用（开作品/列作品：IndexedDB 被别 frame 占锁时
+  // open 不回调，无守卫＝点了没反应直到锁释放）；saveAll/出片收尾等「已落盘后回填」的后台调用
+  // 默认不超时，绝不因守卫抛错中断正在完成的写盘收口。
+  async function scanWork(fs, render, map, token, workDir, opts) {
+    const timeoutMs = opts && opts.timeoutMs;
+    if (!timeoutMs) return scanWorkInner(fs, render, map, token, workDir);
+    let timer = null;
+    const guard = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("读取作品目录超时，点「刷新」重试")), timeoutMs); });
+    try {
+      return await Promise.race([scanWorkInner(fs, render, map, token, workDir), guard]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function scanWorkInner(fs, render, map, token, workDir) {
     const base = workRel(await prefixOf(fs, token), workDir);
     const out = { work: workDir, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], driveFiles: [], error: "" };
     try {
       if (!(await fs.hasPermission(token))) { out.error = "未授权"; return out; }
     } catch (_) { out.error = "授权待确认"; return out; }
 
-    let workText = "";
-    try { workText = (await fs.readText(token, `${base}/${WORK_FILE}`)).text; } catch (_) { /* 无作品.md：空元数据 */ }
-    out.meta = parseWorkMeta(workText);
+    const nullOn = (p) => p.catch(() => null); // 缺文件/读失败＝当没有（同旧逐个 try-catch）
+    const [wr, sr, ar, vidsAll, au, dv] = await Promise.all([
+      nullOn(fs.readText(token, `${base}/${WORK_FILE}`)),
+      nullOn(fs.readText(token, `${base}/${SEG_FILE}`)),
+      nullOn(fs.readText(token, `${base}/${ADOPT_FILE}`)),
+      listVideosAll(fs, token, `${base}/${VIDEOS_DIR}`).catch(() => []), // videos/ 扫失败不拖垮整扫
+      fs.listDir(token, `${base}/${AUDIO_DIR}`).catch((e) => { if (!(e && e.name === "NotFoundError")) throw e; return null; }),
+      fs.listDir(token, `${base}/${DRIVE_DIR}`).catch((e) => { if (!(e && e.name === "NotFoundError")) throw e; return null; }),
+    ]);
 
-    let segText = "";
-    try { segText = (await fs.readText(token, `${base}/${SEG_FILE}`)).text; } catch (_) { /* 还没切段 */ }
+    out.meta = parseWorkMeta(wr ? wr.text : "");
+    const segText = (sr && sr.text) || "";
     if (segText.trim()) {
       const parsed = parseSegFile(segText, render);
       out.segs = parsed.segs; out.stats = parsed.stats;
     }
+    out.adopted = parseAdopted((ar && ar.text) || "");
 
-    let adoptText = "";
-    try { adoptText = (await fs.readText(token, `${base}/${ADOPT_FILE}`)).text; } catch (_) { /* 没钉版本 */ }
-    out.adopted = parseAdopted(adoptText);
+    for (const seg of out.segs) out.videos[seg.id] = adoptedFrom(vidsAll, seg.id, out.adopted);
 
-    for (const seg of out.segs) {
-      try { out.videos[seg.id] = await adoptedVideo(fs, token, workDir, seg.id, out.adopted); }
-      catch (_) { out.videos[seg.id] = { file: "", versions: [] }; }
-    }
-
-    try {
-      const au = await fs.listDir(token, `${base}/${AUDIO_DIR}`);
-      out.audioFiles = au.files.filter((f) => new RegExp("\\.(" + AUDIO_EXT_ALT + ")$", "i").test(f.name)).map((f) => f.name);
-    } catch (e) { if (!(e && e.name === "NotFoundError")) throw e; }
+    if (au) out.audioFiles = au.files.filter((f) => new RegExp("\\.(" + AUDIO_EXT_ALT + ")$", "i").test(f.name)).map((f) => f.name);
 
     // 动作迁移的驱动视频目录：现扫，视图据此判断段.md 里写的「- 驱动：」文件还在不在
-    try {
-      const dv = await fs.listDir(token, `${base}/${DRIVE_DIR}`);
+    if (dv) {
       out.driveFiles = dv.files.filter((f) => new RegExp("\\.(" + VID_EXT_ALT + ")$", "i").test(f.name)).map((f) => f.name);
       // 旧版把段.md 里的驱动名空格压成下划线，盘上仍是原名 → 空格/下划线互认纠回，保存后即固化
       const norm = (s) => String(s).replace(/\s+/g, "_");
@@ -403,7 +431,7 @@
         const hit = out.driveFiles.find((f) => norm(f) === norm(seg.drive));
         if (hit) seg.drive = hit;
       }
-    } catch (e) { if (!(e && e.name === "NotFoundError")) throw e; }
+    }
 
     return out;
   }

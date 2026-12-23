@@ -130,6 +130,15 @@
     toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3400);
   }
   function errText(e) { return (e && e.message) || String(e); }
+  // 保序分片并发：同时最多 limit 个 worker，结果按入参顺序返回（等价 Promise.all + 限流）。
+  async function mapPool(list, fn, limit = 6) {
+    const out = new Array(list.length);
+    let i = 0;
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, list.length)) }, async () => {
+      while (i < list.length) { const k = i++; out[k] = await fn(list[k], k); }
+    }));
+    return out;
+  }
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -403,17 +412,20 @@
       state.listError = r.error || "";
       state.noAuth = !!r.noAuth;
       if (r.noAuth) { state.works = []; state.loading = false; render(); return; }
-      const works = [];
-      for (const name of r.works) {
+      // 并发扫各作品（旧 for...await＝N 个作品 N 轮串行往返，作品多时列表迟迟不出）；
+      // 限 6 路防几十作品同时打 FSA/IDB 反噬；单个作品扫描抛错只标该卡，不拖垮整表。
+      const works = await mapPool(r.works, async (name) => {
         const p = projPath(state.proj, name); // 作品口径＝"项目/作品"（flat/未归类＝裸名）
-        const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, p);
+        let scan;
+        try { scan = await DATA.scanWork(FS, RENDER, MAP, state.token, p, { timeoutMs: 8000 }); }
+        catch (e) { return { name, meta: {}, segCount: 0, counts: {}, error: errText(e) }; }
         const counts = {};
         for (const seg of scan.segs) {
           const st = DATA.deriveSegState(seg, scan, { needsDrive: scan.meta["分支"] === "动作迁移" });
           counts[st] = (counts[st] || 0) + 1;
         }
-        works.push({ name, meta: scan.meta, segCount: scan.segs.length, counts, error: scan.error });
-      }
+        return { name, meta: scan.meta, segCount: scan.segs.length, counts, error: scan.error };
+      });
       state.works = works;
     } catch (e) {
       state.works = [];
@@ -773,49 +785,47 @@
   }
 
   /* ================= 打开作品 ================= */
+  // 旧版切视图前串完 盘扫＋ComfyUI 两个网络请求，用户点了半天没反馈。
+  // 现在：点击即刻占位进作品视图（cur.scanning），盘扫与网络在后台回填。
+  // openSeq＝重入令牌：连点/切页后旧回填作废，不把上一个作品的结果盖到新作品上。
   async function openWork(name) {
+    const seq = (state.openSeq = (state.openSeq || 0) + 1);
+    const live = () => seq === state.openSeq;
     for (const c of Object.values(state.clips)) if (c.url) URL.revokeObjectURL(c.url);
     for (const c of Object.values(state.driveClips)) if (c.url) URL.revokeObjectURL(c.url);
     for (const u of Object.values(state.refThumbs)) if (u) URL.revokeObjectURL(u);
-    const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, name);
+    resetWorkState(name);
+    state.cur.scanning = true;
+    render();
+
+    let scan;
+    try {
+      scan = await DATA.scanWork(FS, RENDER, MAP, state.token, name, { timeoutMs: 8000 });
+    } catch (e) {
+      if (!live()) return;
+      state.cur = { name, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], driveFiles: [], error: errText(e) };
+      render();
+      toast("读取作品失败：" + errText(e), true);
+      return;
+    }
+    if (!live()) return;
     state.cur = { name, ...scan };
-    state.view = "work";
-    state.dirty = false;
-    state.buffer = null;
-    state.wave = null;
-    state.waveBusy = false;
-    if (state.audioUrl) { URL.revokeObjectURL(state.audioUrl); state.audioUrl = ""; state.audioName = ""; }
-    state.subs = [];
-    state.subName = "";
-    state.T = scan.meta["总时长"] && Number(scan.meta["总时长"]) > 0 ? MAP.roundSec(Number(scan.meta["总时长"])) : null;
-    // 截取区间从 作品.md 还原（起/止绝对秒；止空＝到整轨尾）
+    if (scan.meta["总时长"] && Number(scan.meta["总时长"]) > 0) state.T = MAP.roundSec(Number(scan.meta["总时长"]));
     state.trim = {
       a: scan.meta["截取起"] && Number(scan.meta["截取起"]) > 0 ? MAP.roundSec(Number(scan.meta["截取起"])) : 0,
       b: scan.meta["截取止"] && Number(scan.meta["截取止"]) > 0 ? MAP.roundSec(Number(scan.meta["截取止"])) : null,
     };
-    state.focus = "";
-    state.notes = [];
-    state.busy = new Set();
-    state.notes2 = {};
-    state.jobIds = {};
-    state.open = new Set();
-    state.pick = new Set();
-    state.clips = {};
-    state.driveClips = {};
-    state.abort = null;
-    tabWork.disabled = false;
-    tabWork.textContent = baseName(name);
-    syncTabs();
+    render();
 
-    try { applyWfSel(localStorage.getItem(LS.wf) || ""); } catch (_) {}
+    // ComfyUI 取参挪到视图已出之后：机器没开机/响应慢不再拖住开作品
     if (state.wf) {
       try {
         state.offGroups = await resolveOffGroups(state.wf);
         await loadWfFields();
       } catch (_) { /* 生成时会再报，不拦看段地图 */ }
+      if (!live()) return;
+      render();
     }
-
-    render();
 
     // 队列页「重试」登记的意图：打开本作品时自动勾上对应段
     consumeRetries();
@@ -825,6 +835,7 @@
     state.refBad = {};
     try {
       const l = await FS.listDir(state.token, workRel(name, DATA.REFS_DIR));
+      if (!live()) return;
       state.refs = l.files
         .filter((f) => /\.(png|jpe?g|webp)$/i.test(f.name))
         .map((f) => ({ name: f.name, path: workRel(name, `${DATA.REFS_DIR}/${f.name}`) }));
@@ -842,12 +853,13 @@
     if (name && scan.segs.some((s) => s.drive)) {
       const have = new Set(scan.driveFiles || []);
       const lost = scan.segs.filter((s) => s.drive && !have.has(s.drive));
-      if (lost.length) toast(`${lost.length} 段的驱动视频在 drive/ 里找不到：${lost.map((s) => `${s.id}→${s.drive}`).join("、")}。重新挂一条。`, true);
+      if (lost.length) toast(`${lost.length} 段的驱动视频在 drive/ 里找不到：${s2ids(lost)}。重新挂一条。`, true);
     }
 
     if (scan.meta["字幕"] && scan.meta["分支"] !== "动作迁移") {
       try {
         const { text } = await FS.readText(state.token, workRel(name, scan.meta["字幕"]));
+        if (!live()) return;
         state.subs = MAP.parseSubtitles(text);
         state.subName = scan.meta["字幕"];
       } catch (_) { toast(`字幕 ${scan.meta["字幕"]} 读不到，重新导入。`, true); }
@@ -857,11 +869,43 @@
       state.waveBusy = true;
       render();
       ensureBuffer().then(() => {
+        if (!live()) return;
         if (state.buffer && state.T == null) state.T = MAP.roundSec(state.buffer.duration);
         render();
-      }).catch((e) => { state.waveBusy = false; toast(errText(e), true); render(); });
+      }).catch((e) => { if (!live()) return; state.waveBusy = false; toast(errText(e), true); render(); });
     }
     render();
+  }
+
+  function s2ids(list) { return list.map((s) => `${s.id}→${s.drive}`).join("、"); }
+
+  // 开作品/切作品时复位本页瞬态（占位与回填共用，字段口径同旧版）
+  function resetWorkState(name) {
+    state.view = "work";
+    state.cur = { name, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], driveFiles: [], error: "" };
+    state.dirty = false;
+    state.buffer = null;
+    state.wave = null;
+    state.waveBusy = false;
+    if (state.audioUrl) { URL.revokeObjectURL(state.audioUrl); state.audioUrl = ""; state.audioName = ""; }
+    state.subs = [];
+    state.subName = "";
+    state.T = null;
+    state.trim = { a: 0, b: null };
+    state.focus = "";
+    state.notes = [];
+    state.busy = new Set();
+    state.notes2 = {};
+    state.jobIds = {};
+    state.open = new Set();
+    state.pick = new Set();
+    state.clips = {};
+    state.driveClips = {};
+    state.abort = null;
+    tabWork.disabled = false;
+    tabWork.textContent = baseName(name);
+    syncTabs();
+    try { applyWfSel(localStorage.getItem(LS.wf) || ""); } catch (_) {}
   }
 
   function syncTabs() {
@@ -956,6 +1000,9 @@
     }, `删除 ${workBase(cur.name)}/ 整个目录`));
     head.appendChild(metaRow);
     body.appendChild(head);
+    // 占位态：盘扫后台回填中，整页除「返回列表」外无可编辑项——既给明确等待信号，
+    // 也避免用户在回填窗口内改元数据被随后到达的 scan 结果覆盖。
+    if (cur.scanning) { renderSpin("正在读取作品目录…"); return; }
 
     // 左＝操作列（素材→切段→时间线→出片→分段），右＝常驻控制台（进度＋预览＋日志）
     const layout = el("div", "work-layout");
