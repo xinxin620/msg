@@ -27,7 +27,7 @@
     size: "standard",
     sub: "",            // workshop 根塌陷快照（effectiveSubdir），拼路径用
     root: { granted: false, name: "" },
-    comfy: { ready: false, missing: [], workflows: [], loading: false },
+    comfy: { ready: false, missing: [], workflows: [], loading: false, listed: false },
     wfTpls: [],           // data/wf-templates.json（image 类进工坊下拉；卡上 wfSel 现解，不落卡副本）
     tplsLoaded: false,    // 模板表载成才允许判 tpl: 选择「失效」（boot 首渲染早于 refreshBackends，防误清）
     api: { transits: [], profileId: "" },
@@ -120,11 +120,14 @@
     const cfg = I.comfyConfig();
     state.comfy.ready = !!cfg.ready;
     state.comfy.missing = cfg.missing || [];
+    // listed＝本轮列表确实读成。ready 在 await 前置真、期间 line「工作流读取中…」的 render()
+    // 会带空列表跑失效判定——裸路径选择会被误清回落 workflows[0]（＝「刷新变默认」根因），失效判定一律以 listed 为门。
+    state.comfy.listed = false;
     if (!cfg.ready) { state.comfy.workflows = []; }
     else {
       state.comfy.loading = true;
       render();
-      try { state.comfy.workflows = await I.comfyImageWorkflows(cfg.profile); }
+      try { state.comfy.workflows = await I.comfyImageWorkflows(cfg.profile); state.comfy.listed = true; }
       catch (error) { state.comfy.workflows = []; toast(`读取工作流失败：${error?.message || error}`, true); }
       state.comfy.loading = false;
     }
@@ -138,10 +141,10 @@
     const rawPaths = new Set(state.comfy.workflows.map((w) => w.path));
     for (const c of state.cards) {
       // 模板卡（wfSel=tpl:…）失效判定走模板本身，不比对勾选清单；模板被删→清回落
-      if (SEL && c.wfSel && SEL.isInvalid(c.wfSel, { templates: state.wfTpls, tplLoaded: state.tplsLoaded, rawPaths, rawLoaded: state.comfy.ready })) {
+      if (SEL && c.wfSel && SEL.isInvalid(c.wfSel, { templates: state.wfTpls, tplLoaded: state.tplsLoaded, rawPaths, rawLoaded: state.comfy.listed })) {
         c.wfSel = ""; c.workflowPath = "";
       }
-      if (c.backend === "comfy" && c.workflowPath && !c.wfSel && state.comfy.ready &&
+      if (c.backend === "comfy" && c.workflowPath && !c.wfSel && state.comfy.listed &&
           !state.comfy.workflows.some((w) => w.path === c.workflowPath)) c.workflowPath = "";
       if (!c.workflowPath && c.backend === "comfy" && state.comfy.workflows.length) c.workflowPath = state.comfy.workflows[0].path;
       if (c.backend === "api" && c.profileId && !state.api.transits.some((t) => t.id === c.profileId)) c.profileId = "";
@@ -348,7 +351,7 @@
       });
       wfSel.value = card.wfSel || card.workflowPath || "";
       // 失效判定只在「数据载成后确实解析不出」才清（boot 首渲染早于加载，防误清丢选择）
-      if (SEL && SEL.isInvalid(card.wfSel, { templates: state.wfTpls, tplLoaded: state.tplsLoaded, rawPaths: new Set(state.comfy.workflows.map((w) => w.path)), rawLoaded: state.comfy.ready })) {
+      if (SEL && SEL.isInvalid(card.wfSel, { templates: state.wfTpls, tplLoaded: state.tplsLoaded, rawPaths: new Set(state.comfy.workflows.map((w) => w.path)), rawLoaded: state.comfy.listed })) {
         card.wfSel = ""; card.workflowPath = ""; touch(card);
         wfSel.value = "";
       }
