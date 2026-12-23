@@ -6,8 +6,63 @@
     "modes": [
       {
         "label": "单段 · 小脸修复",
-        "path": "大桶源工作流/v2.0工作流/视频/动作迁移①-scail2+小脸修复.json",
-        "fields": []
+        "path": "自己常用/视频/a-动作迁移①-scail2+小脸修复.json",
+        "fields": [
+          {
+            "nodeId": "108",
+            "key": "aspect_ratio",
+            "label": "画面比例"
+          },
+          {
+            "nodeId": "108",
+            "key": "megapixels",
+            "label": "清晰度（百万像素）"
+          },
+          {
+            "nodeId": "108",
+            "key": "multiple",
+            "label": "倍数"
+          }
+        ]
+      },
+      {
+        "label": "长视频",
+        "path": "大桶源工作流/v2.0工作流/视频/动作迁移②-scail2（适合较长视频）.json",
+        "fields": [
+          {
+            "nodeId": "335",
+            "key": "batch_size",
+            "label": "批量"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tmxye75jx",
+    "name": "图片编辑",
+    "kind": "image",
+    "modes": [
+      {
+        "label": "qwen2.1开源最强万能编辑",
+        "path": "大桶源工作流/v2.0工作流/图片/图像编辑①-qwen2.1开源最强万能编辑.json",
+        "fields": [
+          {
+            "nodeId": "12",
+            "key": "steps",
+            "label": "步数"
+          },
+          {
+            "nodeId": "39",
+            "key": "百万像素",
+            "label": "百万像素"
+          },
+          {
+            "nodeId": "39",
+            "key": "比例",
+            "label": "比例"
+          }
+        ]
       }
     ]
   }
