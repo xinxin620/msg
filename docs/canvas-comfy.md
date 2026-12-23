@@ -4,8 +4,10 @@
 > 多后端选机/解析唯一落点＝`comfy-pool.js`（AGENTS.md 硬边界）。只写契约与坑，函数清单 grep `__MS_COMFY_POOL__`/`__MS_COMFY_WORKFLOW__`。
 
 - **`comfy-pool.js`（选机唯一落点）**：可 Node `require`，五页共用（画布/剧情/数字人/工坊/音色库）。导出 `readComfyState`（v2→v3 迁移）、`activeProfile`（唯一兜底口径）、`poolMembers`、`pickTarget`、`inflight/acquire/release`、`TIMEOUTS`（画布 45min/剧情 20min）、`publish()`（`__MS_COMFY__` 超集 + `pool`）。
-  `pickTarget`＝`/queue` 探测 TTL 2s+单飞、`load+inflight` 升序、失败冷却 30s、`lockDecision` 链锁防同页双派同机。消费方一律 `const POOL = () => window.__MS_COMFY_POOL__ || null`，取不到退各自旧解析。钉定忠实：override 不可达直接中文报错不换机；自动分配只在连接级失败（`looksUnreachable`）换机重试一次，超时不算（任务可能仍在该机排队，重试＝重复出图）。池内各机并行、单机队列串行；
-  跨 iframe 各 realm 不共享 inflight，同刻撞同一台只损并行度不破正确性。冒烟 `_scratch/comfy_pool_smoke.js`。
+  `pickTarget`＝`/queue` 探测 TTL 2s+单飞、`load+inflight` 升序、失败冷却 30s、`lockDecision` 链锁防同页双派同机。消费方一律 `const POOL = () => window.__MS_COMFY_POOL__ || null`，取不到退各自旧解析。
+  钉定忠实：override 不可达直接中文报错不换机。自动分配换机重试一次，触发＝连接级失败（`looksUnreachable`）或文件不在该机（`looksMissingWorkflow`，读盘 404 打 `workflowMissing`）。
+  超时不算触发（重试＝重复出图）。后者根因：勾选挂 active 卡、派机按池可不同台。缺文件不冷却；池内派空回落 active 那台（池外也认）。选机统一 `story-img.withComfyTarget(backend, run, {onNotice})`，画布节点 2 次循环同口径。池内各机并行、单机队列串行；
+  跨 iframe 各 realm 不共享 inflight，同刻撞同一台只损并行度不破正确性。冒烟 `_scratch/comfy_*_smoke.js`。
 - **`comfy-patch.js`（多卡 UI）**：内置 local/cloud + 可增删 `cloud-*` +「加入任务池」勾选（`poolIds`）；`activeId`＝当前配置只管勾选/展示。请求走 `/__comfy/`，云端密钥 `X-MS-Comfy-Key` 转上游 Bearer。删 `cloud-*` 清 `poolIds`/缓存、active 回落 local；内置两 id 永存。本机 ComfyUI 0.43 无 `validate_only`，`/prompt` 即真跑→只显式点击才发；
   `analyze()` 判含虚拟节点/旧版未命名 widget/缺定义子图即不可转，禁用提交不假装成功。解析/URL 校验全走 POOL（`normalizeComfyUrl` 等）。
 - **`comfy-workflow.js`（编辑→API）**：`analyze()→{ok,blockers}`、`convert()`、`editableFields()`、`applyEdits()`、`collectOutputs()`；`analyze`/`convert` 开头各 `flatten()`。基准＝官方 `graphToPrompt` 对账。

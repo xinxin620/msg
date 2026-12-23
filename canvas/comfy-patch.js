@@ -535,7 +535,15 @@
   function poolSummaryHtml() {
     const members = POOL() ? POOL().poolMembers(comfyState) : (comfyState?.profiles || []).filter(p => inPool(p.id)).map(p => ({ name: p.name, base: normalizeComfyUrl(p.baseUrl) }));
     if (!members.length) return '<p class="ms-comfy__footnote">任务池是空的——自动分配会退回当前配置那一台。要并行就把多台机器勾进池。</p>';
-    return `<p class="ms-comfy__footnote">任务池 ${members.length} 台：${members.map(m => escapeHtml(`${m.name}（${POOL() ? POOL().hostOf(m.base) : m.base}）`)).join("、")}。生成时挑队列最短的一台；单台自身仍是串行队列。</p>`;
+    // 当前配置不在池里＝勾选来自 A 台、自动分配只派池内 B 台；工作流文件常只在 A 台→派 B 台读盘 404。
+    // 主动说破，免得用户以为「设为当前」就真用当前那台（用户口径 20261223）。
+    const active = activeComfyProfile();
+    // members＝池内且地址有效的「可派」机器；active 不在其中＝勾选那台不会被自动分配派到
+    const activePooled = active && members.some((m) => m.id === active.id);
+    const warn = !activePooled && active
+      ? `<b style="color:var(--ms-danger,#e5484d)">当前配置「${escapeHtml(active.name)}」不在任务池里</b>：自动分配只会派池内机器，而工作流勾选挂在当前配置上——文件不在被派那台会报「读取工作流失败 HTTP 404」。把当前配置也勾进池，或只留它一台进池。`
+      : "";
+    return `<p class="ms-comfy__footnote">${warn ? warn + " " : ""}任务池 ${members.length} 台：${members.map(m => escapeHtml(`${m.name}（${POOL() ? POOL().hostOf(m.base) : m.base}）`)).join("、")}。生成时挑队列最短的一台；单台自身仍是串行队列。</p>`;
   }
 
   function renderSection(force = false) {

@@ -493,25 +493,17 @@
   }
 
   // backend=""或"auto"＝任务池自动挑最闲的一台；传 profileId＝钉定。上传参考媒体→提交→轮询→取片全程同一台。
+  // 选机/换机（连不上、或工作流文件不在该机）复用 story-img 的 withComfyTarget（唯一实现）。
   async function generateVideoComfy(args = {}) {
     const cfg = comfyConfig();
     if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。`);
-    let target = { id: cfg.profile.id, name: cfg.profile.name, base: cfg.base, baseUrl: cfg.profile.baseUrl, apiKey: cfg.key };
-    try {
-      if (POOL()) target = await POOL().pickTarget({ overrideId: args.backend === "auto" ? "" : (args.backend || "") });
-    } catch (error) {
-      throw new Error(error?.message || "没有可用的 ComfyUI，请检查「ComfyUI 设置」。");
-    }
-    try {
-      args.onBackend?.(target.name || target.id);
-      return await runVideoComfy(target, args);
-    } catch (error) {
-      // 连接级失败才冷却（工作流自身报错冷却会误伤同盘其它任务的选机）
-      if (POOL() && POOL().looksUnreachable(error)) POOL().markCooling(target.id);
-      throw error;
-    } finally {
-      if (POOL()) POOL().release(target.id);
-    }
+    const { backend, onNotice, onBackend, ...rest } = args;
+    const withTarget = IMG()?.withComfyTarget;
+    if (!withTarget) throw new Error("出图模块未加载（选机依赖 story-img 的 withComfyTarget）。");
+    return withTarget(backend || "", (target) => {
+      onBackend?.(target.name || target.id); // 换机后重报实际机器
+      return runVideoComfy(target, rest);
+    }, { onNotice: onNotice || (() => {}) });
   }
 
   async function runVideoComfy(target, { prompt, images = [], audios = [], videos = [], workflowPath, signal, paramEdits, offGroups, authoritative = true, onWarn, onStage, onSubmit } = {}) {

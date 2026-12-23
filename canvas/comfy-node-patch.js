@@ -2808,7 +2808,11 @@
     const text = await response.text();
     let payload = null;
     try { payload = JSON.parse(text); } catch (_) { payload = null; }
-    if (!response.ok) throw new Error(payload?.error || `HTTP ${response.status}`);
+    if (!response.ok) {
+      const error = new Error(payload?.error || `HTTP ${response.status}`);
+      if (response.status === 404) error.workflowMissing = true; // 交选机层换机/回落当前配置
+      throw error;
+    }
     if (!payload || (!Array.isArray(payload.nodes) && !window.__MS_COMFY_WORKFLOW__?.isApiFormat(payload))) throw new Error("这个文件不是可执行的 ComfyUI 工作流（既无 nodes 数组，也不是 API 格式）");
     workflowRaw.set(key, payload);
     return payload;
@@ -3021,12 +3025,17 @@
             await runOnTarget(node, promptText, target);
             return; // 成功
           } catch (error) {
-            // 只有「连不上」才换机重试一次；工作流自身报错/超时绝不换机（同镜像同盘必同错）
+            // 「连不上」或「工作流文件不在该机」（勾选挂当前配置卡、派机按池可不同台）才换机重试一次；
+            // 钉定忠实不换；工作流自身报错/超时绝不换机（同镜像同盘必同错，重试＝重复出图）。
             const pinned = Boolean(overrideId);
-            const unreachable = POOL().looksUnreachable(error);
-            if (pinned || !unreachable || attempt >= 1) throw error;
-            POOL().markCooling(target.id);
-            showToast(`「${target.name}」连不上，正在换一台重试…`, "error");
+            const dead = POOL().looksUnreachable(error);
+            const missing = POOL().looksMissingWorkflow(error);
+            if (pinned || !(dead || missing) || attempt >= 1) {
+              if (missing && !pinned) error.message = `「${target.name}」${error.message}`;
+              throw error;
+            }
+            if (dead) POOL().markCooling(target.id); // 文件缺失不冷却（该机别的流可能正常）
+            showToast(dead ? `「${target.name}」连不上，正在换一台重试…` : `「${target.name}」上没有该工作流文件，正在换一台重试…`, "error");
           } finally {
             POOL().release(target.id); // 每台 acquire 后必须 release（含换机那次）
           }

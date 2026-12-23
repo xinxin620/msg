@@ -255,6 +255,16 @@
     return /不可达|无法连接|Failed to fetch|NetworkError|net::|ECONN|ETIMEDOUT|ENOTFOUND|ConnectionRefused/i.test(text);
   }
 
+  // 「工作流文件不在被派那台」判定：勾选清单挂在**当前配置**卡上，自动分配却按池挑机，
+  // 两者可以不是同一台——文件只存在云端时派到本机必 404（用户口径 20261223）。
+  // 读盘处统一打 `workflowMissing` 标；报文兜底留给没打标的老调用点。
+  // 与 looksUnreachable 互斥：404 是「机器活着但没这个文件」，冷却会误伤该机其它任务。
+  // 换机不需要额外原语——pickTarget 的 excludeIds 排空池后自带「回落当前配置」那台。
+  function looksMissingWorkflow(error) {
+    if (error && error.workflowMissing) return true;
+    return /HTTP 404|没有该工作流文件|不存在该工作流/i.test(String((error && error.message) || error || ""));
+  }
+
   function isConnectStatus(status) { return status === 502 || status === 503 || status === 504; }
 
   // 决策段（排序→acquire）串成一条链，护住「同页两个 pickTarget 都派到同一台」：
@@ -359,7 +369,7 @@
     selectedWorkflowsOf, checkedEntriesOf, checkedPathsOf, headersOf, makeCloudId,
     profileById, activeProfile, poolMembers, poolSize, toMember,
     inflight, acquire, release, markCooling, isCooling, probeQueue,
-    pickTarget, looksUnreachable, isConnectStatus,
+    pickTarget, looksUnreachable, looksMissingWorkflow, isConnectStatus,
   };
   if (typeof window !== "undefined") window.__MS_COMFY_POOL__ = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

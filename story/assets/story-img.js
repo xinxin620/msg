@@ -877,7 +877,15 @@
     const text = await response.text();
     let payload = null;
     try { payload = JSON.parse(text); } catch (_) { payload = null; }
-    if (!response.ok) throw new Error(`读取工作流失败 HTTP ${response.status}`);
+    if (!response.ok) {
+      // 404＝这台机器上没有该文件（勾选挂在「当前配置」卡上，自动分配可能派到别台）：
+      // 打标交选机层换机/回落，别只甩 HTTP 404。
+      const error = new Error(response.status === 404
+        ? `这台 ComfyUI 上没有该工作流文件（HTTP 404）：${path}`
+        : `读取工作流失败 HTTP ${response.status}`);
+      error.workflowMissing = response.status === 404;
+      throw error;
+    }
     const helper = COMFY_HELPER();
     if (!payload || (!Array.isArray(payload.nodes) && !helper.isApiFormat(payload))) {
       throw new Error("这个文件不是可执行的 ComfyUI 工作流（既无 nodes 数组，也不是 API 格式）。");
@@ -1338,29 +1346,68 @@
     return field;
   }
 
+  // 选机 + 换机重试唯一入口（出图/出片/出音频共用，防四页各抄一份漂移）：
+  // 仅「连不上」或「工作流文件不在该机」（勾选挂当前配置卡、派机却按池，可不同台）才换机，
+  // 最多换一次；钉定忠实不换；工作流自身报错/超时不换（同镜像同盘必同错，重试＝重复出图）。
+  // 文件缺失不冷却（该机别的流可能正常），连接失败才冷却。run(target) 负责整条链并自行 release 前返回。
+  async function withComfyTarget(backend, run, { onNotice = () => {} } = {}) {
+    const cfg = comfyConfig();
+    const overrideId = backend === "auto" ? "" : String(backend || "");
+    if (!POOL()) return run({ id: cfg.profile.id, name: cfg.profile.name, base: cfg.base, baseUrl: cfg.profile.baseUrl, apiKey: cfg.key });
+    const tried = [];
+    let firstError = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      let target;
+      try {
+        // 池内排除已试台后派空 → pickTarget 自动回落「当前配置」那台（含池外），正是 404 想要的落点
+        target = await POOL().pickTarget({ overrideId, excludeIds: tried });
+      } catch (error) {
+        if (firstError) throw firstError; // 换机派不出：回抛原始错（404/不可达），比选机错更有指向
+        throw new Error(error?.message || "没有可用的 ComfyUI，请检查「ComfyUI 设置」。");
+      }
+      tried.push(target.id);
+      try {
+        return await run(target);
+      } catch (error) {
+        const dead = POOL().looksUnreachable(error);
+        const missing = POOL().looksMissingWorkflow(error);
+        if (dead) POOL().markCooling(target.id);
+        if (missing) error.message = `「${target.name}」${error.message}`; // 点名哪台缺文件
+        const switchable = !overrideId && (dead || missing);
+        if (!switchable || attempt >= 1) throw error;
+        firstError = firstError || error;
+        onNotice(dead
+          ? `「${target.name}」连不上，正在换一台重试…`
+          : `「${target.name}」上没有该工作流文件，正在换一台重试…`);
+      } finally {
+        POOL().release(target.id);
+      }
+    }
+  }
+
   // 出图：读工作流 → 注入提示词 → 覆写用户参数 → /__comfy/prompt 提交 → /__comfy/history 轮询 → 取第一张输出图。
   // 结果经 /__comfy/view? 下载成 Blob（dataUrl 或 url，交给 resultToBlob 落盘，沿用保留历史）。
   // backend=""或"auto"＝任务池自动挑最闲的一台；传 profileId＝钉定。整条链（读盘/提交/轮询/取图）钉同一台。
   // refs:[{blob,name}]＝参考图（图片工坊多图参考）：钉机后逐张上传本机（upload→apply→submit 同 base，
   // 传 A 机在 B 机跑必「素材不存在」）。无图片槽的工作流传 refs＝报错引导换工作流（applyRefImages 无槽
   // 时静默返 true，探槽必须用 hasImageInput）。缺省 refs＝原行为零变化（story 02 确认台不受影响）。
-  async function generateImageComfy({ prompt, workflowPath, model, signal, paramEdits, offGroups, authoritative = true, backend = "", refs = null } = {}) {
+  async function generateImageComfy({ prompt, workflowPath, model, signal, paramEdits, offGroups, authoritative = true, backend = "", refs = null, onNotice } = {}) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（story 页需加载 comfy-workflow.js）。");
     if (!workflowPath) throw new Error("没有选中 ComfyUI 工作流，请先在画布 ComfyUI 设置里勾选一个。");
     const cfg = comfyConfig();
     if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。`);
-    let target = { id: cfg.profile.id, name: cfg.profile.name, base: cfg.base, apiKey: cfg.key };
-    try {
-      if (POOL()) target = await POOL().pickTarget({ overrideId: backend === "auto" ? "" : backend });
-    } catch (error) {
-      // 池挑不出机器（没配地址/池空且无 active）：给中文出路，别把英文/undefined 甩出来
-      throw new Error(error?.message || "没有可用的 ComfyUI，请检查「ComfyUI 设置」。");
-    }
+    return withComfyTarget(backend, (target) => runImageComfy(target, {
+      prompt, workflowPath, signal, paramEdits, offGroups, authoritative, refs,
+    }), { onNotice });
+  }
+
+  async function runImageComfy(target, { prompt, workflowPath, signal, paramEdits, offGroups, authoritative, refs }) {
+    const helper = COMFY_HELPER();
     const base = target.base;
     const key = target.apiKey || "";
     const headers = comfyHeaders({ apiKey: key });
-    try {
+    {
       const types = await comfyObjectInfo(base, key);
       const basePrompt = await comfyReadWorkflow(base, key, workflowPath, { offGroups: offGroups || [], types, force: true });
       if (authoritative) clearBakedTemplates(basePrompt); // 02 无参考图，authoritative 只清烧死文本模板
@@ -1446,12 +1493,6 @@
         }
       }
       throw new Error(`ComfyUI 生成超时（任务 ${promptId}，机器 ${target.name || base}；可能仍在该机排队，可到对应 ComfyUI 界面查看）。`);
-    } catch (error) {
-      // 批量里某台挂了：冷却它，后面的 worker 自然绕开（只对连接级错误，工作流报错不冷却）
-      if (POOL() && POOL().looksUnreachable(error)) POOL().markCooling(target.id);
-      throw error;
-    } finally {
-      if (POOL()) POOL().release(target.id);
     }
   }
 
@@ -1460,23 +1501,24 @@
   //    吞掉该 throw 照常跑，返回 promptInjected=false 由上层告警；没 refs 又没文本槽＝无事可为仍 throw。
   // ② refs＝参考音频（先 hasAudioInput 探槽；无槽只告警不拦＝refNoSlot，传 A 机在 B 机跑必「素材不存在」故同 base）。
   // ③ 产物取 collectOutputs().audios[0]（已按扩展名归桶）；format 取文件名扩展名（代理 content-type 对 opus/m4a 可能缺）。
-  async function generateAudioComfy({ prompt, workflowPath, signal, paramEdits, offGroups, authoritative = true, backend = "", refs = null } = {}) {
+  async function generateAudioComfy({ prompt, workflowPath, signal, paramEdits, offGroups, authoritative = true, backend = "", refs = null, onNotice } = {}) {
     const helper = COMFY_HELPER();
     if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（需加载 comfy-workflow.js）。");
     if (!workflowPath) throw new Error("没有选中 ComfyUI 工作流，请先在画布 ComfyUI 设置里勾选一个。");
     const cfg = comfyConfig();
     if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。`);
-    let target = { id: cfg.profile.id, name: cfg.profile.name, base: cfg.base, apiKey: cfg.key };
-    try {
-      if (POOL()) target = await POOL().pickTarget({ overrideId: backend === "auto" ? "" : backend });
-    } catch (error) {
-      throw new Error(error?.message || "没有可用的 ComfyUI，请检查「ComfyUI 设置」。");
-    }
+    return withComfyTarget(backend, (target) => runAudioComfy(target, {
+      prompt, workflowPath, signal, paramEdits, offGroups, authoritative, refs,
+    }), { onNotice });
+  }
+
+  async function runAudioComfy(target, { prompt, workflowPath, signal, paramEdits, offGroups, authoritative, refs }) {
+    const helper = COMFY_HELPER();
     const base = target.base;
     const key = target.apiKey || "";
     const headers = comfyHeaders({ apiKey: key });
     let refDropped = 0, refNoSlot = false;
-    try {
+    {
       const types = await comfyObjectInfo(base, key);
       const basePrompt = await comfyReadWorkflow(base, key, workflowPath, { offGroups: offGroups || [], types, force: true });
       if (authoritative) clearBakedTemplates(basePrompt);
@@ -1573,11 +1615,6 @@
         }
       }
       throw new Error(`ComfyUI 生成超时（任务 ${promptId}，机器 ${target.name || base}；可能仍在该机排队，可到对应 ComfyUI 界面查看）。`);
-    } catch (error) {
-      if (POOL() && POOL().looksUnreachable(error)) POOL().markCooling(target.id);
-      throw error;
-    } finally {
-      if (POOL()) POOL().release(target.id);
     }
   }
 
@@ -1648,7 +1685,7 @@
     priceLabel, priceSpecLabel,
     // ComfyUI 后端
     comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, comfyImageWorkflows, generateImageComfy,
-    comfyAudioWorkflows, generateAudioComfy,
+    comfyAudioWorkflows, generateAudioComfy, withComfyTarget,
     comfyWorkflowFields, capWfParam, capWfEdits, comfySecondsField,
     comfyReadWorkflow, comfyWorkflowGroups, comfyObjectInfo,
     applyRefImages, applyRefAudios, hasAudioInput, hasImageInput, applyRefVideos, hasVideoInput, applyDtMediaState, clearBakedTemplates,
