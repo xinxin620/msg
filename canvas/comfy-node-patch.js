@@ -315,7 +315,7 @@
     return T.load(force).then(list => { wfTpls = list; wfTplsLoaded = true; return list; }).catch(() => wfTpls);
   }
   function wfTplHit(sel) { return sel && WFT() ? WFT().resolve(wfTpls, sel) : null; }
-  // 画布节点图/视频通用＝列**全部**模板（公共层 kind:"all"，每项带「图片/视频」角标）；过滤/补显唯一在 canvas/wf-select.js。
+  // 画布节点全类型通用＝列**全部**模板（公共层 kind:"all"，每项带「图片/文本/音频/视频」角标）；过滤/补显唯一在 canvas/wf-select.js。
   function canvasTplModes() {
     const SEL = window.__MS_WF_SELECT__;
     if (!SEL) return [];

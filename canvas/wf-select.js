@@ -1,14 +1,15 @@
 // wf-select.js：工作流选择器公共逻辑层（建于 __MS_WF_TPL__ 之上，四页 workshop/motion/story/canvas 共用）。
 // 只管「列表数据 + 派生值」：kind 过滤/token/已选补显/失效判定/选中解析；渲染（native select、story combo、画布卡片菜单）与各页存储写回留各页。
-// kind 语义同模板页：t.kind==="image"＝图片，其余（含缺省）＝视频；"all"＝不过滤（画布节点图视频通用，每项带「图片/视频」角标）。
+// kind 语义同模板页：image＝图片，text＝文本，audio＝音频，其余（含缺省）＝视频；"all"＝不过滤（画布节点通用，每项带类型角标）。
 // 失效门禁：tpl 项＝表载成且 resolve 不出才算删（不看 kind→跨 kind 老选择不清）；裸 path＝列表确实拿到才判（ComfyUI 未就绪不抹选择）。
 (() => {
   "use strict";
   const TPL = () => window.__MS_WF_TPL__;
   const TPL_GROUP = "工作流模板";
   const RAW_GROUP = "原始工作流";
-  const kindOf = (t) => (t && t.kind === "image" ? "image" : "video");
-  const kindBadge = (kind) => (kind === "image" ? "图片" : "视频");
+  const KIND_LABEL = { image: "图片", text: "文本", audio: "音频", video: "视频" };
+  const kindOf = (t) => (KIND_LABEL[t && t.kind] ? t.kind : "video");
+  const kindBadge = (kind) => KIND_LABEL[kind] || "视频";
 
   function tokenLabel(templates, tok) {
     const hit = TPL() && TPL().resolve(templates, tok);

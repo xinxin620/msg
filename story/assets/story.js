@@ -3189,9 +3189,9 @@
     if (SEL) return SEL.buildItems({ kind, templates: storyWfTpls, raws: list, saved, savedFirst: true });
     const T = WF_TPL(); // 公共层没载上＝旧保底口径
     const out = [];
+    const norm = (k2) => (["image", "text", "audio"].includes(k2) ? k2 : "video");
     if (T) for (const t of (storyWfTpls || [])) {
-      const isImg = t.kind === "image";
-      if (kind === "image" ? !isImg : isImg) continue;
+      if (norm(t.kind) !== kind) continue;
       (t.modes || []).forEach((m, i) => out.push({ value: T.token(t.id, i), label: `${t.name} · ${m.label || ("模式" + (i + 1))}`, title: m.path, group: "工作流模板" }));
     }
     for (const w of list) out.push({ value: w.path, label: w.name, group: "原始工作流" });

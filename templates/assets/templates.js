@@ -6,6 +6,8 @@
   "use strict";
 
   const IMG = window.__MS_STORY_IMG__;
+  const KINDS = [["video", "视频"], ["image", "图片"], ["text", "文本"], ["audio", "音频"]];
+  const KIND_LABEL = Object.fromEntries(KINDS);
   const body = document.getElementById("tplBody");
   const toastEl = document.getElementById("tplToast");
   const saveBtn = document.getElementById("saveBtn");
@@ -57,7 +59,7 @@
       raw = await IMG.wfTemplates(true);
     } catch (e) { state.err = errText(e); }
     state.list = JSON.parse(JSON.stringify(raw || []));
-    for (const t of state.list) { t.kind = t.kind === "image" ? "image" : "video"; t.modes = t.modes || []; }
+    for (const t of state.list) { t.kind = KINDS.some((k) => k[0] === t.kind) ? t.kind : "video"; t.modes = t.modes || []; }
     try {
       const cfg = IMG.comfyConfig();
       if (cfg.ready) state.wfList = await IMG.comfyWorkflowList(cfg.profile);
@@ -81,7 +83,7 @@
       ttl.appendChild(el("span", "tpl-caret" + (open ? " is-open" : ""), "▸"));
       ttl.appendChild(el("strong", null, t.name || "（未命名）"));
       card.appendChild(ttl);
-      card.appendChild(el("span", "tpl-kind", (t.kind === "image" ? "图片" : "视频") + ` · ${t.modes.length} 模式`));
+      card.appendChild(el("span", "tpl-kind", (KIND_LABEL[t.kind] || "视频") + ` · ${t.modes.length} 模式`));
       card.addEventListener("click", () => {
         if (i === state.sel.t && open) state.expanded[t.id] = false;
         else { state.expanded[t.id] = true; state.sel = { t: i, m: state.sel.t === i ? state.sel.m : 0 }; }
@@ -122,7 +124,7 @@
     const nameIn = el("input", "ti-name"); nameIn.value = t.name; nameIn.placeholder = "模板名（如：动作迁移）";
     nameIn.addEventListener("input", () => { t.name = nameIn.value; markDirty(); });
     const kindSel = el("select", "ti-kind");
-    [["video", "视频"], ["image", "图片"]].forEach(([v, label]) => {
+    KINDS.forEach(([v, label]) => {
       const o = el("option", null, label); o.value = v; if (t.kind === v) o.selected = true; kindSel.appendChild(o);
     });
     kindSel.addEventListener("change", () => { t.kind = kindSel.value; markDirty(); render(); });
