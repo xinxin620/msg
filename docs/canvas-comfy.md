@@ -3,10 +3,10 @@
 > 属主：`canvas/comfy-pool.js`、`comfy-patch.js`、`comfy-workflow.js`、`comfy-node-patch.js`。域主见 `docs/canvas.md`；键位见 `docs/keys.md`；验收见 `docs/accept/canvas-comfy.md`。
 > 多后端选机/解析唯一落点＝`comfy-pool.js`（AGENTS.md 硬边界）。只写契约与坑，函数清单 grep `__MS_COMFY_POOL__`/`__MS_COMFY_WORKFLOW__`。
 
-- **`comfy-pool.js`（选机唯一落点）**：可 Node `require`，五页共用（画布/剧情/数字人/工坊/音色库）。导出 `readComfyState`（v2→v3 迁移）、`activeProfile`（唯一兜底口径）、`poolMembers`、`pickTarget`、`inflight/acquire/release`、`TIMEOUTS`（画布 45min/剧情 20min）、`publish()`（`__MS_COMFY__` 超集 + `pool`）。
-  `pickTarget`＝`/queue` 探测 TTL 2s+单飞、`load+inflight` 升序、失败冷却 30s、`lockDecision` 链锁防同页双派同机。消费方一律 `const POOL = () => window.__MS_COMFY_POOL__ || null`，取不到退各自旧解析。
+- **`comfy-pool.js`（选机唯一落点）**：可 Node `require`，五页共用。导出 `readComfyState`（v2→v3 迁移）、`activeProfile`（唯一兜底口径）、`poolMembers`、`pickTarget`、`inflight/acquire/release`、`TIMEOUTS`（画布 45min/剧情 20min）、`publish()`（`__MS_COMFY__` 超集 + `pool`）。
+  `pickTarget`＝`/queue` 探测 TTL 2s+单飞、`load+inflight` 升序、失败冷却 30s、`lockDecision` 链锁防同页双派同机。消费方一律懒取 `__MS_COMFY_POOL__`，取不到退各自旧解析。
   钉定忠实：override 不可达直接中文报错不换机。自动分配换机重试一次，触发＝连接级失败（`looksUnreachable`）或文件不在该机（`looksMissingWorkflow`，读盘 404 打 `workflowMissing`）。
-  超时不算触发（重试＝重复出图）。后者根因：勾选挂 active 卡、派机按池可不同台。缺文件不冷却；池内派空回落 active 那台（池外也认）。选机统一 `story-img.withComfyTarget(backend, run, {onNotice})`，画布节点 2 次循环同口径。池内各机并行、单机队列串行；
+  超时不算触发（重试＝重复出图）。后者根因：勾选挂 active 卡、派机按池可不同台。缺文件不冷却；池派空回落 active 那台（池外也认）。选机统一 `story-img.withComfyTarget(backend, run, {onNotice})`，画布节点 2 次循环同口径。池内并行、单机串行；
   跨 iframe 各 realm 不共享 inflight，同刻撞同一台只损并行度不破正确性。冒烟 `_scratch/comfy_*_smoke.js`。
 - **`comfy-patch.js`（多卡 UI）**：内置 local/cloud + 可增删 `cloud-*` +「加入任务池」勾选（`poolIds`）；`activeId`＝当前配置只管勾选/展示。请求走 `/__comfy/`，云端密钥 `X-MS-Comfy-Key` 转上游 Bearer。删 `cloud-*` 清 `poolIds`/缓存、active 回落 local；内置两 id 永存。本机 ComfyUI 0.43 无 `validate_only`，`/prompt` 即真跑→只显式点击才发；
   `analyze()` 判含虚拟节点/旧版未命名 widget/缺定义子图即不可转，禁用提交不假装成功。解析/URL 校验全走 POOL（`normalizeComfyUrl` 等）。
@@ -22,7 +22,7 @@
 - **工作流下拉**：只列启用配置里已勾选**且启用**的（绑 `selectedWorkflows`），严格按勾选过滤，绝不给已选路径留位；已绑 `comfyWorkflowPath` 不受显隐影响（标红、`startRun` 按它读盘不查勾选，绝不清绑定）。`checkedPathsOf`/`selectedWorkflowsOf` 不按 baseUrl 过滤。
   - **虚拟模板分节**（`canvasTplModes`→`__MS_WF_SELECT__.buildItems({kind:"all"})`，画布节点＝列全部模板＋每项类型角标 图/文/音/视频）：选模板项＝写 `comfyWfSel` token＋解析后真实 path（offGroups/pins/参数全按真实 path，裸工作流 token 空）；面板 `filterFields` 收窄白名单＋def 换基线，提交 `runOnTarget` def 垫底（节点值>def>文件原值）。模板不必勾选，按 path 读盘即通；开菜单强刷 `loadWfTpls(true)`。
   - 分组/auth 也吃模板：`mode.groups` 非空＝胶囊只显白名单组，有效关组＝`effectiveOff`（白名单∩节点记录、未勾组回落文件 seed，面板与提交同口径）；选入模板即按 def 播种 `comfyOffGroups` 并写 `comfyCanvasAuthoritative`（`pickWorkflow`），之后节点上改＝覆写。
-  - **勾选≠启用**：新勾选/「全选」写入 `enabled=false`（仅登记，校验照做），点行上「启用/禁用」钮或顶部「启用所勾选」批量置 `enabled=true` 才生效。未启用项被 `selectedWorkflowsOf`/`checkedPathsOf` 剔出（各页下拉不显、不逐个读取），但记录保留（再启用免重勾+校验）。`checkedEntriesOf`＝含未启用原样（仅 `migrate` 用）；取消勾选仍＝删记录。缺 `enabled` 旧条目视为已启用。
+  - **勾选≠启用**：新勾选/「全选」写入 `enabled=false`（仅登记，校验照做），点行上「启用/禁用」钮或顶部「启用所勾选」批量置 `enabled=true` 才生效（无待启用钮置灰，同 API 分区）。未启用项被 `selectedWorkflowsOf`/`checkedPathsOf` 剔出（各页下拉不显、不逐个读取），但记录保留（再启用免重勾+校验）。`checkedEntriesOf`＝含未启用原样（仅 `migrate` 用）；取消勾选仍＝删记录。缺 `enabled` 旧条目视为已启用。
   - **列表渲染契约**：行模板与勾选/启用/校验态无关，只在签名（index+path+size+modified）变化时重写，状态一律 `syncWorkflowChecks` 增量写（同值不写，防 observer 永动）。按状态重写整表＝异步校验落点踩掉 mousedown/mouseup 同节点前提，click 被吞（症状「勾一个后点不动第二个」），勿回归。点勾选框走原生 change、点行其余处 capture click preventDefault+`toggleWorkflow`，两路同效。
 - **参数面板**：`convert()`+`editableFields()`+`ensureObjectInfo` 现算标量，扁平列表 + 手动置顶。combo 判定兼容 `[选项数组,{...}]` 与 `["COMBO",{options:[...]}]`（只认 `Array.isArray(spec[1])` 会把 ResolutionSelector 的 aspect_ratio 误判 text）。
   常用参数按节点各存 `node.data.comfyPinnedParams`（`["wfNodeId:key"]`），全局默认仅节点从没置顶时继承；「以本节点为准」＝`publishPinsFromNode` 只写全局默认；置顶排序 ◀/▶；控件外层用 `div` 不用 `label`（label 把点文字转发给内部首 button，「点哪都在置顶」）。

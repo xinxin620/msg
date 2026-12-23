@@ -421,6 +421,13 @@
     const search = block.querySelector("[data-ms-comfy-workflow-search]");
     if (count && count.textContent !== parts.count) count.textContent = parts.count;
     if (time && time.textContent !== parts.loadedAt) time.textContent = parts.loadedAt;
+    // 与文本/视频/语音 API 分区一致：无「已勾选未启用」项时「启用所勾选」置灰（点了是空转）。
+    // 增量写属性、不碰按钮节点，无 61c0584 那种吞点击顾虑。
+    const enableBtn = block.querySelector('[data-ms-comfy-action="enable-checked-workflows"]');
+    if (enableBtn) {
+      const hasPending = selectedWorkflowsOf(profile).some(item => item.enabled === false);
+      if (enableBtn.disabled === hasPending) enableBtn.disabled = !hasPending;
+    }
     if (search && document.activeElement !== search) {
       const nextSearch = workflowCache(profile)?.search || "";
       if (search.value !== nextSearch) search.value = nextSearch;
