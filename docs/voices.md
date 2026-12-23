@@ -7,7 +7,7 @@
 
 ## 组成
 `index.html` + `voice-card-data.js`（纯逻辑，可 node require）+ `voice-tts.js`（API 协议层）+ `voices.js`（视图）+ `voices.css`（同 story 浅色 token，禁紫）。
-载 story-fs（vroot: 域）+ task-jobs（`module:"voice"`）；ComfyUI 后端复用 workshop 同款层 comfy-workflow/comfy-pool/story-img（位序硬约束：前两件早于 story-img）；不载 wf-templates/wf-select（音频模板 kind 未扩）。
+载 story-fs（vroot: 域）+ task-jobs（`module:"voice"`）；ComfyUI 后端复用 workshop 同款层 comfy-workflow/comfy-pool/story-img（位序硬约束：前两件早于 story-img）；工作流下拉只列原始勾选流，本期不接音频虚拟模板（不载 wf-templates/wf-select）。
 **不载画布补丁**——voice-api-patch 靠劫持 bundle fetch 生效，独立页用不上，协议层自抄三协议 body/解析（改协议要两边对）。
 
 ## 项目模型（group 升级）
