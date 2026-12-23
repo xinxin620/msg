@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>音色库 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
-    <link rel="stylesheet" href="assets/voices.css?v=20261223-1" />
+    <link rel="stylesheet" href="assets/voices.css?v=20261223-2" />
     <script>
       (() => {
-        const currentVersion = "20261223-1";
+        const currentVersion = "20261223-2";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -129,6 +129,21 @@
       </div>
     </div>
 
+    <!-- ComfyUI 工作流参数弹层：分组开关 + 可覆写参数（改动只落当前卡） -->
+    <div class="ws-modal" id="paramsModal" hidden>
+      <div class="modal-panel params-panel">
+        <div class="modal-head">
+          <strong id="paramsTitle">工作流参数</strong>
+          <p class="modal-note">分组开关与参数覆写只对本卡生效。</p>
+          <div class="modal-actions">
+            <button type="button" class="ghost-btn" id="paramsClear">清除覆写</button>
+            <button type="button" class="ghost-btn" id="paramsClose">关闭</button>
+          </div>
+        </div>
+        <div class="params-body" id="paramsBody"></div>
+      </div>
+    </div>
+
     <!-- 试听详情：逐段播放 + 参数快照 + 下载/存盘/设为正式样本 -->
     <div class="ws-modal" id="detailModal" hidden>
       <div class="modal-panel detail-panel">
@@ -175,11 +190,15 @@
     </svg>
 
     <!-- 链路复用：落盘 story-fs（vroot: 域）+ 台账 task-jobs（module:"voice"）；
-         协议层 voice-tts.js 自持三协议，不载画布补丁（那份靠劫持 bundle fetch 生效）。 -->
+         ComfyUI 后端复用 story-img 管道（位序硬约束：comfy-workflow/comfy-pool 早于 story-img，同 workshop）。
+         不载画布补丁（voice-api-patch 那份靠劫持 bundle fetch 生效）；协议层 voice-tts.js 自持三协议。 -->
+    <script defer src="../canvas/comfy-workflow.js?v=20261207-1"></script>
+    <script defer src="../canvas/comfy-pool.js?v=20261220-10"></script>
+    <script src="../story/assets/story-img.js?v=20261223-1"></script>
     <script src="../story/assets/story-fs.js?v=20261217-3"></script>
     <script src="../tasks/assets/task-jobs.js?v=20261219-1"></script>
     <script src="assets/voice-tts.js?v=20261223-1"></script>
-    <script src="assets/voice-card-data.js?v=20261223-1"></script>
-    <script src="assets/voices.js?v=20261223-1" defer></script>
+    <script src="assets/voice-card-data.js?v=20261223-2"></script>
+    <script src="assets/voices.js?v=20261223-2" defer></script>
   </body>
 </html>

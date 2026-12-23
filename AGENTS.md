@@ -32,7 +32,7 @@
 
 ## 硬边界（必须记住，不展开）
 - `canvas/assets/index-*.js|.css` **只读禁改**，升级整体替换 + 重核桥接契约。
-- ComfyUI 多后端池：配置键 `canvas-comfyui`（见 docs/keys.md；`activeId`+`poolIds`+profiles），**选机/解析唯一在 `canvas/comfy-pool.js`**（`__MS_COMFY_POOL__`，四页共用）。
+- ComfyUI 多后端池：配置键 `canvas-comfyui`（见 docs/keys.md；`activeId`+`poolIds`+profiles），**选机/解析唯一在 `canvas/comfy-pool.js`**（`__MS_COMFY_POOL__`，五页共用，含音色库）。
   池内并行、**单机队列仍串行**；上传/提交/取结果钉同一台；`/__comfy_cleanup/` 只清本机。
 - 浏览器读不了任意 Windows 绝对路径；`webdir:<uuid>` 是 handle 键非路径。
   `showDirectoryPicker()` 须在**发起点击的那个 JS 上下文、其首个 `await` 前同步调用**（transient user activation）。

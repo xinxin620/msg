@@ -63,7 +63,7 @@
 | `manshiguang:gallery:size` / `gallery:size:<HOST>` | `gallery.js` | 嵌入尺寸（旧全站键保留兼容；HOST 含 workshop） |
 | `manshiguang:workshop:cards` / `:size` / `:topic` / `:wf-pins` / `:comfy-takeover` | `workshop-data.js`（pins/takeover 在 `workshop.js`） | 卡片索引（≤80，淘汰最老 ended；卡含 `wfSel` 模板 token 与解析后 `workflowPath`）/ 档位 / 上次主题 / 参数常用置顶（按工作流）/ 存后删除原文件开关 |
 | 文件 `data/wf-templates.json` | `canvas/wf-templates.js`＝`__MS_WF_TPL__`（数据·五页共读）· `wf-select.js`＝`__MS_WF_SELECT__`（选择器逻辑·四页只留渲染）· `templates.js`（写） | 模板表 `[{id,name,kind(video·image·text·audio),modes:[{label,path,fields,groups,auth}]}]`；白名单「配了才显示」语义见 wf-templates.js 头注 |
-| `manshiguang:voice:cards` / `:size` / `:group` / `:default-text` / `:projects` | `voice-card-data.js` | 音色卡索引（≤80，字段见 voices.md）/ 档位 / 上次分组 / 试听文本默认值 / 项目登记 `[{name,createdAt}]`（group 值注册表，≤40） |
+| `manshiguang:voice:cards` / `:size` / `:group` / `:default-text` / `:projects` / `:comfy-takeover` | `voice-card-data.js`（takeover 在 `voices.js`） | 音色卡索引（≤80，字段见 voices.md；comfy 后端键位 `backend/workflowPath/edits/offGroups/offSeeded/auth`）/ 档位 / 上次分组 / 试听文本默认 / 项目登记 ≤40 / 存后删 ComfyUI 原件开关 |
 | IDB 库 `manshiguang-voice-refs` / store `blobs` | `voices.js` | 音色参考音频 blob（LS 只存 `{name,rid}`，boot 按 rid 回填；孤儿清扫） |
 | `manshiguang:game-backview-leaderboard` / `-best` / `-self` | `game.js` | 战绩榜 / 最佳 / 本人 |
 | IDB 同 store → `backview:dir` | `game.js` | 背影外部素材目录 handle |

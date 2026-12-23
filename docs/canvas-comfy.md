@@ -3,7 +3,7 @@
 > 属主：`canvas/comfy-pool.js`、`comfy-patch.js`、`comfy-workflow.js`、`comfy-node-patch.js`。域主见 `docs/canvas.md`；键位见 `docs/keys.md`；验收见 `docs/accept/canvas-comfy.md`。
 > 多后端选机/解析唯一落点＝`comfy-pool.js`（AGENTS.md 硬边界）。只写契约与坑，函数清单 grep `__MS_COMFY_POOL__`/`__MS_COMFY_WORKFLOW__`。
 
-- **`comfy-pool.js`（选机唯一落点）**：可 Node `require`，四页共用。导出 `readComfyState`（v2→v3 迁移）、`activeProfile`（唯一兜底口径）、`poolMembers`、`pickTarget`、`inflight/acquire/release`、`TIMEOUTS`（画布 45min/剧情 20min）、`publish()`（`__MS_COMFY__` 超集 + `pool`）。
+- **`comfy-pool.js`（选机唯一落点）**：可 Node `require`，五页共用（画布/剧情/数字人/工坊/音色库）。导出 `readComfyState`（v2→v3 迁移）、`activeProfile`（唯一兜底口径）、`poolMembers`、`pickTarget`、`inflight/acquire/release`、`TIMEOUTS`（画布 45min/剧情 20min）、`publish()`（`__MS_COMFY__` 超集 + `pool`）。
   `pickTarget`＝`/queue` 探测 TTL 2s+单飞、`load+inflight` 升序、失败冷却 30s、`lockDecision` 链锁防同页双派同机。消费方一律 `const POOL = () => window.__MS_COMFY_POOL__ || null`，取不到退各自旧解析。钉定忠实：override 不可达直接中文报错不换机；自动分配只在连接级失败（`looksUnreachable`）换机重试一次，超时不算（任务可能仍在该机排队，重试＝重复出图）。池内各机并行、单机队列串行；
   跨 iframe 各 realm 不共享 inflight，同刻撞同一台只损并行度不破正确性。冒烟 `_scratch/comfy_pool_smoke.js`。
 - **`comfy-patch.js`（多卡 UI）**：内置 local/cloud + 可增删 `cloud-*` +「加入任务池」勾选（`poolIds`）；`activeId`＝当前配置只管勾选/展示。请求走 `/__comfy/`，云端密钥 `X-MS-Comfy-Key` 转上游 Bearer。删 `cloud-*` 清 `poolIds`/缓存、active 回落 local；内置两 id 永存。本机 ComfyUI 0.43 无 `validate_only`，`/prompt` 即真跑→只显式点击才发；

@@ -1,7 +1,8 @@
-// 音色库视图层：音色卡网格 + 三协议试听编排 + voices 根落盘 + 任务台账接线。
-// 链路复用：合成 __MS_VOICE_TTS__（协议层，配置只读自画布同键）、落盘 __MS_STORY_FS__（vroot: 域）、
-// 台账 __MS_TASK_JOBS__（module:"voice"）、卡片模型 __MS_VOICE_CARDS__。
-// 硬边界：本页不另存 API 配置（增改去 设置→API 设置）；拒绝一律 throw Error(中文) 上卡，不静默成功。
+// 音色库视图层：音色卡网格 + 双后端试听编排（API 三协议 / ComfyUI 出音频工作流）+ voices 根落盘 + 任务台账接线。
+// 链路复用：合成 __MS_VOICE_TTS__（协议层，配置只读自画布同键）、ComfyUI __MS_STORY_IMG__
+// （comfyAudioWorkflows/generateAudioComfy，管道与出图同实现，配置只读 manshiguang:canvas-comfyui）、
+// 落盘 __MS_STORY_FS__（vroot: 域）、台账 __MS_TASK_JOBS__（module:"voice"）、卡片模型 __MS_VOICE_CARDS__。
+// 硬边界：本页不另存 API/ComfyUI 配置（增改去 设置）；拒绝一律 throw Error(中文) 上卡，不静默成功。
 (() => {
   "use strict";
 
@@ -9,6 +10,7 @@
   const FS = () => window.__MS_STORY_FS__;
   const T = () => window.__MS_VOICE_TTS__;
   const JOBS = () => window.__MS_TASK_JOBS__;
+  const IMG = () => window.__MS_STORY_IMG__ || null;
 
   const $ = (sel, root) => (root || document).querySelector(sel);
   const body = $("#wsBody");
@@ -52,10 +54,30 @@
     activeId: "",
     remoteVoices: null, // 端点列缓存（null＝没拉/拉不了）
     remoteLoading: false,
+    comfy: { ready: false, missing: [], workflows: [], loading: false }, // ComfyUI 后端就绪态 + 出音频工作流
   };
   const running = new Map(); // cardId -> { ctrl, jobIds:Set }
   let beatTimer = null;
   let toastTimer = null;
+
+  // 「存后删除原文件」（工坊同款，全局非按卡）：样本落盘成功后删 ComfyUI 输出目录原件，防双份·不可还原
+  const TAKEOVER_KEY = "manshiguang:voice:comfy-takeover";
+  let comfyTakeover = true;
+  try { comfyTakeover = localStorage.getItem(TAKEOVER_KEY) !== "0"; } catch (_) {}
+  async function takeOverComfySource(src) {
+    if (!src || !src.name) return;
+    try {
+      const resp = await fetch("/__comfy_cleanup/", {
+        method: "POST", headers: { "Content-Type": "application/json" }, mode: "same-origin",
+        body: JSON.stringify({ base: src.base, files: [{ name: src.name, subfolder: src.subfolder, type: src.type }] }),
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.ok) throw new Error(data?.error || `HTTP ${resp.status}`);
+      if (!data.moved) toast(`ComfyUI 原文件未删除（${(data.skipped && data.skipped[0] && data.skipped[0].reason) || "未知"}）：${src.name}`, true);
+    } catch (error) {
+      toast(`ComfyUI 原文件清理失败（不影响已落盘结果）：${error?.message || error}`, true);
+    }
+  }
 
   function toast(text, bad) {
     toastEl.textContent = text;
@@ -115,6 +137,31 @@
     // 卡上失效选择回落：配置被删→清空；无 profileId→用 active
     for (const c of state.cards) {
       if (c.profileId && !state.profiles.some((p) => p.id === c.profileId)) c.profileId = "";
+    }
+    saveIndex();
+    render();
+  }
+
+  /* ===== ComfyUI 后端就绪态 + 出音频工作流清单（配置只读画布 comfyui 键，池/选机全在 story-img） ===== */
+  let comfyPending = false;
+  async function refreshComfy() {
+    if (state.comfy.loading) { comfyPending = true; return; } // 读盘进行中去重，结束后补跑一次
+    const I = IMG();
+    if (!I) { state.comfy = { ready: false, missing: ["ComfyUI 复用层未加载（刷新页面）"], workflows: [], loading: false }; render(); return; }
+    const cfg = I.comfyConfig();
+    state.comfy.ready = !!cfg.ready;
+    state.comfy.missing = cfg.missing || [];
+    if (!cfg.ready) { state.comfy.workflows = []; render(); return; }
+    state.comfy.loading = true; render();
+    try { state.comfy.workflows = await I.comfyAudioWorkflows(cfg.profile); }
+    catch (error) { state.comfy.workflows = []; toast(`读取出音频工作流失败：${error?.message || error}`, true); }
+    state.comfy.loading = false;
+    if (comfyPending) { comfyPending = false; return refreshComfy(); } // 读盘中来了变更：按新勾选再读一遍
+    // 卡上失效工作流回落：勾选被删/换根后路径不存在→清空，首项兜底
+    const rawPaths = new Set(state.comfy.workflows.map((w) => w.path));
+    for (const c of state.cards) {
+      if (c.backend === "comfy" && c.workflowPath && !rawPaths.has(c.workflowPath)) { c.workflowPath = ""; c.edits = {}; c.offGroups = []; c.offSeeded = false; }
+      if (c.backend === "comfy" && !c.workflowPath && state.comfy.workflows.length) c.workflowPath = state.comfy.workflows[0].path;
     }
     saveIndex();
     render();
@@ -284,7 +331,7 @@
     // 音色 ID：点开选择弹层
     const vBtn = el("button", "pc-voicebtn");
     vBtn.type = "button";
-    vBtn.title = "选择音色（预设 / 端点列表 / 手输）";
+    vBtn.title = card.backend === "comfy" ? "选择音色（ComfyUI 后端不读音色 ID，仅作备注保留，写进 音色.md）" : "选择音色（预设 / 端点列表 / 手输）";
     vBtn.appendChild(el("span", "pb-label", "音色"));
     vBtn.appendChild(el("span", "pb-text" + (card.voiceId ? "" : " is-empty"), presetLabel(card.voiceId) || card.voiceId || "选择音色…"));
     vBtn.appendChild(svgIcon("s-icon-expand"));
@@ -349,39 +396,85 @@
     group.addEventListener("change", () => { card.group = D().safeGroup(group.value); touch(card); renderGroups(); });
     opts.appendChild(group);
 
-    const pSel = el("select");
-    const pph = el("option", null, state.profiles.length ? "当前启用配置" : "未配置语音 API");
-    pph.value = ""; pSel.appendChild(pph);
-    state.profiles.forEach((p) => {
-      const op = el("option", null, (p.name || p.id) + (p.id === state.activeId ? "（启用）" : ""));
-      op.value = p.id; if (card.profileId === p.id) op.selected = true; pSel.appendChild(op);
+    const backendSel = el("select");
+    [["api", "语音 API"], ["comfy", "ComfyUI"]].forEach(([v, t]) => {
+      const op = el("option", null, t); op.value = v; if ((card.backend || "api") === v) op.selected = true; backendSel.appendChild(op);
     });
-    pSel.title = "只读自 设置→API 设置；「当前启用配置」跟随启用卡切换";
-    pSel.addEventListener("change", () => { card.profileId = pSel.value; card.model = ""; touch(card); patchCard(card); });
-    opts.appendChild(pSel);
+    backendSel.title = "试听后端：语音 API＝三协议 TTS；ComfyUI＝本机/池内出音频工作流";
+    backendSel.addEventListener("change", () => {
+      card.backend = backendSel.value;
+      if (card.backend === "comfy" && !card.workflowPath && state.comfy.workflows.length) card.workflowPath = state.comfy.workflows[0].path;
+      touch(card); patchCard(card);
+    });
+    opts.appendChild(backendSel);
 
-    const profile = state.profiles.find((p) => p.id === (card.profileId || state.activeId)) || null;
-    const models = modelChoices(profile);
-    const mSel = el("select");
-    const mph = el("option", null, "默认模型"); mph.value = ""; mSel.appendChild(mph);
-    models.forEach((m) => { const op = el("option", null, m); op.value = m; if (card.model === m) op.selected = true; mSel.appendChild(op); });
-    mSel.addEventListener("change", () => { card.model = mSel.value; touch(card); });
-    opts.appendChild(mSel);
+    if (card.backend === "comfy") {
+      const wfSel = el("select");
+      const ph = el("option", null, state.comfy.loading ? "工作流读取中…" : (state.comfy.ready ? (state.comfy.workflows.length ? "选择工作流…" : "没有已勾选的出音频工作流") : "ComfyUI 未就绪"));
+      ph.value = ""; wfSel.appendChild(ph);
+      state.comfy.workflows.forEach((w) => { const op = el("option", null, w.name); op.value = w.path; op.title = w.path; wfSel.appendChild(op); });
+      wfSel.value = card.workflowPath || "";
+      wfSel.disabled = !state.comfy.ready;
+      wfSel.title = "候选＝画布 ComfyUI 设置里勾选且判为出音频的工作流（勾选去画布，本页不另配）";
+      wfSel.addEventListener("change", () => {
+        card.workflowPath = wfSel.value;
+        card.edits = {}; card.offGroups = []; card.offSeeded = false; // 换流即清覆写（工坊同款）
+        touch(card); patchCard(card);
+      });
+      opts.appendChild(wfSel);
+      if (card.workflowPath) {
+        const paramBtn = el("button", "btn-ghost", "参数");
+        paramBtn.type = "button";
+        paramBtn.style.cssText = "padding:5px 12px;font-size:12.5px";
+        paramBtn.addEventListener("click", stop(() => openParamsModal(card)));
+        opts.appendChild(paramBtn);
+      }
+      // 全局开关（非按卡）：样本落盘成功后删 ComfyUI 输出目录原件，防双份·不可还原
+      const toLabel = el("label", "opt-label");
+      toLabel.title = "开：音频成功存进存储根后，直接删除 ComfyUI 输出目录里的原文件（已存一份，不留双份；不可还原，只对本机 ComfyUI 生效）。关：两边都留。";
+      const toChk = el("input"); toChk.type = "checkbox"; toChk.checked = comfyTakeover;
+      toChk.addEventListener("change", () => {
+        comfyTakeover = toChk.checked;
+        try { localStorage.setItem(TAKEOVER_KEY, comfyTakeover ? "1" : "0"); } catch (_) {}
+      });
+      toLabel.append(toChk, document.createTextNode("存后删除原文件"));
+      opts.appendChild(toLabel);
+      if (!state.comfy.ready) opts.appendChild(el("span", "opt-label", state.comfy.missing[0] || "ComfyUI 未就绪"));
+    } else {
+      const pSel = el("select");
+      const pph = el("option", null, state.profiles.length ? "当前启用配置" : "未配置语音 API");
+      pph.value = ""; pSel.appendChild(pph);
+      state.profiles.forEach((p) => {
+        const op = el("option", null, (p.name || p.id) + (p.id === state.activeId ? "（启用）" : ""));
+        op.value = p.id; if (card.profileId === p.id) op.selected = true; pSel.appendChild(op);
+      });
+      pSel.title = "只读自 设置→API 设置；「当前启用配置」跟随启用卡切换";
+      pSel.addEventListener("change", () => { card.profileId = pSel.value; card.model = ""; touch(card); patchCard(card); });
+      opts.appendChild(pSel);
 
-    const spd = el("input");
-    spd.type = "text"; spd.value = card.speed === "" ? "" : String(card.speed); spd.placeholder = "语速1";
-    spd.title = "语速（空＝1.0）"; spd.style.cssText = "font:inherit;font-size:12.5px;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:5px 8px;width:58px";
-    spd.addEventListener("change", () => { const v = spd.value.trim(); card.speed = v === "" ? "" : (isNaN(Number(v)) ? "" : v); touch(card); });
-    opts.appendChild(spd);
+      const profile = state.profiles.find((p) => p.id === (card.profileId || state.activeId)) || null;
+      const models = modelChoices(profile);
+      const mSel = el("select");
+      const mph = el("option", null, "默认模型"); mph.value = ""; mSel.appendChild(mph);
+      models.forEach((m) => { const op = el("option", null, m); op.value = m; if (card.model === m) op.selected = true; mSel.appendChild(op); });
+      mSel.addEventListener("change", () => { card.model = mSel.value; touch(card); });
+      opts.appendChild(mSel);
 
-    // 语气（MiniMax emotion，实测网关透传；其他协议忽略）
-    const emo = el("select");
-    const eph = el("option", null, "语气·默认"); eph.value = ""; emo.appendChild(eph);
-    D().EMOTIONS.forEach((v) => { const op = el("option", null, EMOTION_LABELS[v] || v); op.value = v; if (card.emotion === v) op.selected = true; emo.appendChild(op); });
-    emo.title = "语气（仅 MiniMax t2a 生效，其他协议自动忽略）";
-    emo.addEventListener("change", () => { card.emotion = emo.value; touch(card); });
-    opts.appendChild(emo);
-    if (!state.profiles.length) opts.appendChild(el("span", "opt-label", "先到 设置→API 设置 配语音"));
+      const spd = el("input");
+      spd.type = "text"; spd.value = card.speed === "" ? "" : String(card.speed); spd.placeholder = "语速1";
+      spd.title = "语速（空＝1.0）"; spd.style.cssText = "font:inherit;font-size:12.5px;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:5px 8px;width:58px";
+      spd.addEventListener("change", () => { const v = spd.value.trim(); card.speed = v === "" ? "" : (isNaN(Number(v)) ? "" : v); touch(card); });
+      opts.appendChild(spd);
+
+      // 语气（MiniMax emotion，实测网关透传；其他协议忽略）
+      const emo = el("select");
+      const eph = el("option", null, "语气·默认"); eph.value = ""; emo.appendChild(eph);
+      D().EMOTIONS.forEach((v) => { const op = el("option", null, EMOTION_LABELS[v] || v); op.value = v; if (card.emotion === v) op.selected = true; emo.appendChild(op); });
+      emo.title = "语气（仅 MiniMax t2a 生效，其他协议自动忽略）";
+      emo.addEventListener("change", () => { card.emotion = emo.value; touch(card); });
+      opts.appendChild(emo);
+      if (!state.profiles.length) opts.appendChild(el("span", "opt-label", "先到 设置→API 设置 配语音"));
+    }
     root.appendChild(opts);
 
     // 动作行
@@ -391,6 +484,11 @@
     gen.type = "button";
     gen.textContent = card.status === "draft" ? "试听" : card.status === "done" ? "再试一版" : "重试";
     if (isLive) { gen.disabled = true; gen.textContent = "合成中…"; }
+    else if (card.backend === "comfy") {
+      if (!state.comfy.ready) { gen.disabled = true; gen.title = state.comfy.missing[0] || "ComfyUI 未就绪"; }
+      else if (!card.workflowPath) { gen.disabled = true; gen.title = "先选一个出音频工作流"; }
+      else if (!card.sampleText.trim() && !(card.refs || []).length) { gen.disabled = true; gen.title = "先写试听词（或喂参考音频）"; }
+    }
     else if (!card.voiceId) { gen.disabled = true; gen.title = "先选音色"; }
     else if (!card.sampleText.trim()) { gen.disabled = true; gen.title = "先写试听词"; }
     else if (!state.profiles.length) { gen.disabled = true; gen.title = "先到 设置→API 设置 配语音"; }
@@ -463,6 +561,7 @@
     return DEFAULT_MODELS;
   }
   function paramsText(p) {
+    if (p.backend === "comfy") return [`工作流 ${p.wf || "?"}`, p.machine && `机器 ${p.machine}`, p.noSlot && "无音频槽（参考未注入）", p.promptOff && "无文本槽（按流原样）", `覆写 ${p.edits || 0} 项`, `格式 ${p.format || "?"}`].filter(Boolean).join(" · ");
     return [`模型 ${p.model || "默认"}`, `语速 ${p.speed || 1}`, `音调 ${p.pitch || 0}`, `音量 ${p.vol || 1}`, p.emotion && `语气 ${EMOTION_LABELS[p.emotion] || p.emotion}`, `格式 ${p.format || "?"}`].filter(Boolean).join(" · ");
   }
 
@@ -921,32 +1020,33 @@
     card.status = "running"; card.error = ""; card.stageNote = "合成中…";
     touch(card); patchCard(card);
     const im = card.clips[slotIndex];
+    const isComfy = card.backend === "comfy";
     try {
-      J.stage(jobId, "run", card.model || "默认模型");
       const profile = state.profiles.find((p) => p.id === (card.profileId || state.activeId)) || null;
-      const res = await T().synthesize({
-        profileId: card.profileId || "", model: card.model || "", voice: card.voiceId || "",
-        text: card.sampleText,
-        speed: card.speed === "" ? 1 : Number(card.speed),
-        vol: card.vol === "" ? 1 : Number(card.vol),
-        pitch: card.pitch === "" ? 0 : Number(card.pitch),
-        emotion: card.emotion || "",
-        sampleRate: card.sampleRate === "" ? 24000 : Number(card.sampleRate),
-        signal: ctrl.signal,
-      });
+      const res = isComfy
+        ? await genOneComfy(card, jobId, ctrl.signal)
+        : await synthesizeApi(card, jobId, ctrl.signal);
       const taken = (card.clips || []).map((c) => c.file);
       im.format = res.format;
       im.file = D().nextClipName(taken, "voice", D().extFromFormat(res.format));
       im.blob = res.blob;
       im.url = URL.createObjectURL(res.blob);
       im.status = "done";
-      im.params = { model: card.model || (profile && profile.voiceModel) || "默认", voice: card.voiceId, speed: card.speed || "1", vol: card.vol || "1", pitch: card.pitch || "0", emotion: card.emotion || "", format: res.format };
+      if (isComfy) {
+        im.params = { backend: "comfy", wf: D().wfBaseName(card.workflowPath), machine: res.backendName || "ComfyUI",
+          noSlot: !!res.refNoSlot, promptOff: res.promptInjected === false,
+          edits: Object.keys(card.edits || {}).reduce((n, k) => n + Object.keys(card.edits[k] || {}).length, 0), format: res.format };
+      } else {
+        im.params = { model: card.model || (profile && profile.voiceModel) || "默认", voice: card.voiceId, speed: card.speed || "1", vol: card.vol || "1", pitch: card.pitch || "0", emotion: card.emotion || "", format: res.format };
+      }
       if (!card.starred) card.starred = im.file; // 首版默认转正样本，后续手动换
       if (state.root.granted) {
         J.stage(jobId, "save");
         try { await writeClip(card, im); } catch (error) { im.saveError = error?.message || String(error); }
       }
-      J.finish(jobId, { file: im.file, note: `voice:${card.voiceId}` });
+      // 落盘成功后才删 ComfyUI 输出目录原件（存盘抛错＝原件保留，别丢唯一一份）
+      if (isComfy && im.saved && res.comfySource && comfyTakeover) takeOverComfySource(res.comfySource);
+      J.finish(jobId, { file: im.file, note: isComfy ? `wf:${D().wfBaseName(card.workflowPath)}` : `voice:${card.voiceId}` });
       await writeRecord(card).catch(() => {});
     } catch (error) {
       if (ctrl.signal.aborted) {
@@ -970,11 +1070,66 @@
     const title = card.title || D().autoTitle(card);
     const open = J.findOpen("voice", card.id, segNo);
     if (open && (open.status === "queued" || open.status === "running")) { J.reopen(open.id); return open.id; }
+    const isComfy = card.backend === "comfy";
     return J.start({
       module: "voice", work: card.id, segNo,
       label: `${title} #${segNo + 1}`, status: "queued",
-      meta: { backend: "TTS", wf: card.voiceId || "", file: "" },
+      meta: { backend: isComfy ? "ComfyUI" : "TTS", wf: isComfy ? (card.workflowPath || "") : (card.voiceId || ""), file: "" },
     });
+  }
+  // API 后端：三协议试听（原 runCard 内联段原样抽出，零行为改）
+  async function synthesizeApi(card, jobId, signal) {
+    const J = JOBS();
+    J.stage(jobId, "run", card.model || "默认模型");
+    const res = await T().synthesize({
+      profileId: card.profileId || "", model: card.model || "", voice: card.voiceId || "",
+      text: card.sampleText,
+      speed: card.speed === "" ? 1 : Number(card.speed),
+      vol: card.vol === "" ? 1 : Number(card.vol),
+      pitch: card.pitch === "" ? 0 : Number(card.pitch),
+      emotion: card.emotion || "",
+      sampleRate: card.sampleRate === "" ? 24000 : Number(card.sampleRate),
+      signal,
+    });
+    return { blob: res.blob, format: res.format };
+  }
+  // ComfyUI 后端：管道全在 story-img.generateAudioComfy（钉机/读盘/注入/提交/轮询/取回）
+  async function genOneComfy(card, jobId, signal) {
+    const I = IMG();
+    if (!I || !I.generateAudioComfy) throw new Error("ComfyUI 复用层未加载，请刷新页面。");
+    const J = JOBS();
+    if (!card.offSeeded) { // 没开过参数层＝没播种过关组清单：空 offGroups convert 会错误救活静音组
+      try {
+        const g = await I.comfyWorkflowGroups(card.workflowPath);
+        card.offGroups = Array.isArray(g.seed) ? g.seed.slice() : [];
+        card.offSeeded = true;
+        touch(card);
+      } catch (_) { /* 播种失败按原样生成，别拦 */ }
+    }
+    const withBlob = (card.refs || []).filter((r) => r.blob);
+    const lost = (card.refs || []).length - withBlob.length;
+    if (card.refs && card.refs.length && !withBlob.length) throw new Error("参考音频已失效（重开页未回填），请重新上传后再试。");
+    if (lost) toast(`${lost} 条参考音频不在本机，本次只喂其余 ${withBlob.length} 条`, true);
+    if (withBlob.length) J.stage(jobId, "upload", `参考音频 ×${withBlob.length}`);
+    J.stage(jobId, "submit");
+    card.stageNote = "ComfyUI 合成中…"; patchCard(card);
+    const res = await I.generateAudioComfy({
+      prompt: String(card.sampleText || "").trim(),
+      workflowPath: card.workflowPath,
+      paramEdits: Object.keys(card.edits || {}).length ? card.edits : null,
+      offGroups: card.offGroups || [],
+      authoritative: card.auth !== false,
+      refs: withBlob.map((r) => ({ blob: r.blob, name: r.name })),
+      backend: "auto",
+      signal,
+    });
+    J.stage(jobId, "fetch");
+    if (!res.promptInjected && String(card.sampleText || "").trim()) {
+      toast(withBlob.length ? "工作流没有文本槽，试听词未注入（按参考音频转换出音）" : "工作流没有文本槽，试听词未注入（按工作流原样出音）", true);
+    }
+    if (res.refNoSlot) toast("这个工作流没有音频输入槽，参考音频未注入", true);
+    if (res.refDropped) toast(`参考音频超出槽位，${res.refDropped} 条未注入`, true);
+    return res; // {blob, format, backendName, promptInjected, refDropped, refNoSlot, comfySource}
   }
   function requestStopCard(card) {
     const entry = running.get(card.id);
@@ -1010,8 +1165,9 @@
       ...(personaLine ? [`- 人物设定：${personaLine}`] : []),
       ...(card.design ? ["- 音色来源：AI 设计（voice_design）"] : card.clone ? ["- 音色来源：克隆定制"] : []),
       `- 时间：${new Date(card.updatedAt).toLocaleString("zh-CN")}`,
-      `- 音色 ID：${card.voiceId}`,
-      `- 模型：${card.model || "配置默认"}`,
+      card.backend === "comfy"
+        ? `- 后端：ComfyUI（${card.workflowPath || "未选工作流"}）` + (card.voiceId ? `｜音色备注：${card.voiceId}` : "")
+        : `- 后端：语音 API\n- 音色 ID：${card.voiceId}\n- 模型：${card.model || "配置默认"}`,
       `- 正式样本：${card.starred || "（未定）"}`,
       `- 参考音频：${(card.refs || []).map((r) => r.name).join("、") || "无"}`,
       "", "## 试听文本", "", String(card.sampleText || "").trim(), "",
@@ -1053,7 +1209,9 @@
     stopClipPlay(); // 别让卡上胶囊与详情原生控件双声
     detailCard = card;
     $("#detailTitle").textContent = (card.title || D().autoTitle(card)) + " · 试听记录";
-    $("#detailMeta").textContent = `音色 ${card.voiceId || "未选"}｜${card.model || "默认模型"}｜配置 ${(state.profiles.find((p) => p.id === (card.profileId || state.activeId)) || {}).name || "当前启用"}｜正式样本 ${card.starred || "（未定）"}`;
+    $("#detailMeta").textContent = card.backend === "comfy"
+      ? `后端 ComfyUI｜工作流 ${D().wfBaseName(card.workflowPath) || "未选"}｜正式样本 ${card.starred || "（未定）"}`
+      : `音色 ${card.voiceId || "未选"}｜${card.model || "默认模型"}｜配置 ${(state.profiles.find((p) => p.id === (card.profileId || state.activeId)) || {}).name || "当前启用"}｜正式样本 ${card.starred || "（未定）"}`;
     const list = $("#detailList");
     list.replaceChildren();
     card.clips.forEach((im, i) => {
@@ -1126,6 +1284,7 @@
     if (!confirmModal.hidden) settleConfirm(false);
     else if (!$("#inputModal").hidden) settleInput(false);
     else if (!personaModal.hidden) closePersonaModal();
+    else if (!paramsModal.hidden) { paramsModal.hidden = true; paramsCard = null; }
     else if (!sampleModal.hidden) { sampleModal.hidden = true; const c = sampleCard; sampleCard = null; if (c) { touch(c); patchCard(c); } }
     else if (!detailModal.hidden) { detailModal.hidden = true; detailCard = null; }
     else if (!voiceModal.hidden) { voiceModal.hidden = true; voiceCard = null; if (design.busy) resetDesign(); }
@@ -1136,6 +1295,160 @@
     if (m === detailModal) detailCard = null;
     else { voiceCard = null; if (design.busy) resetDesign(); }
   }));
+
+  /* ===== ComfyUI 工作流参数弹层（工坊同款简化：无模板白名单/无置顶，flat 列表） ===== */
+  const paramsModal = $("#paramsModal");
+  let paramsCard = null;
+  function openParamsModal(card) {
+    const I = IMG();
+    if (!I || !I.comfyWorkflowFields) { toast("ComfyUI 复用层未加载，请刷新页面", true); return; }
+    paramsCard = card;
+    $("#paramsTitle").textContent = "工作流参数 · " + (D().wfBaseName(card.workflowPath) || "");
+    const host = $("#paramsBody");
+    host.replaceChildren(el("span", "opt-label", "参数读取中…"));
+    paramsModal.hidden = false;
+    void loadParamsInto(card, host);
+  }
+  $("#paramsClose").addEventListener("click", () => { paramsModal.hidden = true; paramsCard = null; });
+  paramsModal.addEventListener("click", (e) => { if (e.target === paramsModal) { paramsModal.hidden = true; paramsCard = null; } });
+  $("#paramsClear").addEventListener("click", () => { // 只回参数默认，分组开关不动（工坊同款）
+    const card = paramsCard;
+    if (!card) return;
+    card.edits = {};
+    touch(card);
+    const host = $("#paramsBody");
+    host.replaceChildren();
+    void loadParamsInto(card, host);
+    toast("已清除本卡参数覆写");
+  });
+  async function loadParamsInto(card, host) {
+    const I = IMG();
+    try {
+      let groups = [], seed = null;
+      try {
+        const g = await I.comfyWorkflowGroups(card.workflowPath);
+        groups = g.groups || []; seed = Array.isArray(g.seed) ? g.seed : null;
+      } catch (_) { groups = []; seed = null; }
+      if (!card.offSeeded && seed) { card.offGroups = seed.slice(); card.offSeeded = true; touch(card); }
+      const fields = await I.comfyWorkflowFields(card.workflowPath, card.offGroups || []);
+      paintParams(card, host, groups, seed, fields);
+    } catch (error) {
+      host.replaceChildren();
+      host.appendChild(el("span", "wp-err", `参数读取失败：${error?.message || error}`));
+    }
+  }
+  // 纯重绘只走改值；分组开关改字段集走 loadParamsInto（工坊同口径）
+  function paintParams(card, host, groups, seed, fieldsList) {
+    host.replaceChildren();
+    if (groups.length) {
+      const row = el("div", "ws-groups");
+      row.appendChild(el("span", "opt-label", "分组开关（关掉的组不参与生成）"));
+      const pills = el("div", "ws-group-pills");
+      groups.forEach((name) => {
+        const on = !card.offGroups.includes(name);
+        const b = el("button", "ws-group" + (on ? "" : " is-off"));
+        b.type = "button";
+        b.textContent = (on ? "启用 " : "关闭 ") + name; // 组名来自文件＝不可信，textContent 不 innerHTML
+        b.title = on ? "点击关闭该分组（组内节点本次生成不执行）" : "点击重新启用该分组";
+        b.addEventListener("click", () => {
+          const i = card.offGroups.indexOf(name);
+          if (i >= 0) card.offGroups.splice(i, 1); else card.offGroups.push(name);
+          touch(card);
+          void loadParamsInto(card, host);
+        });
+        pills.appendChild(b);
+      });
+      const rst = el("button", "ws-group ws-group-reset", "重置");
+      rst.type = "button";
+      rst.title = "恢复该工作流文件自带的分组启用/旁路状态";
+      rst.addEventListener("click", () => {
+        card.offGroups = Array.isArray(seed) ? seed.slice() : [];
+        touch(card);
+        void loadParamsInto(card, host);
+      });
+      pills.appendChild(rst);
+      row.appendChild(pills);
+      host.appendChild(row);
+    }
+    const auth = el("label", "ws-auth");
+    auth.title = "开：清掉工作流自带的多余音频节点与烧死的文本模板，只认本次实际传入的参考音频/试听词。关：完全按工作流原样生成。";
+    const chk = document.createElement("input");
+    chk.type = "checkbox"; chk.checked = card.auth !== false;
+    chk.addEventListener("change", () => { card.auth = chk.checked; touch(card); });
+    auth.append(chk, el("span", null, "以传入素材为准"), el("span", "opt-label", "清理工作流自带媒体/文本模板"));
+    host.appendChild(auth);
+    if (!fieldsList.length) {
+      host.appendChild(el("span", "opt-label", card.offGroups.length ? `已关 ${card.offGroups.length} 组` : "该工作流没有可覆写的参数"));
+      return;
+    }
+    host.appendChild(el("div", "wp-note", `共 ${fieldsList.length} 项（清空即工作流原值）` + (card.offGroups.length ? `，已关 ${card.offGroups.length} 组` : "")));
+    // 覆写落卡：空值＝删覆写回落工作流原值
+    const commit = (f, val) => {
+      card.edits[f.nodeId] = Object.assign({}, card.edits[f.nodeId]);
+      if (val === "" || val == null) delete card.edits[f.nodeId][f.key];
+      else card.edits[f.nodeId][f.key] = val;
+      touch(card);
+    };
+    const savedVal = (f) => (card.edits[f.nodeId] && f.key in card.edits[f.nodeId] ? card.edits[f.nodeId][f.key] : f.value);
+    function control(f) {
+      const box = el("div", "wp-param");
+      const v = savedVal(f);
+      if (f.kind === "combo" && f.options) {
+        const sel = el("select", "wp-input");
+        f.options.forEach((o) => { const op = el("option"); op.value = String(o); op.textContent = String(o); sel.appendChild(op); });
+        sel.value = String(v);
+        sel.addEventListener("change", () => commit(f, sel.value));
+        box.appendChild(sel);
+      } else if (f.kind === "range") {
+        const rng = el("input", "wp-rng"); rng.type = "range";
+        const num = el("input", "wp-input wp-num"); num.type = "number"; num.step = "any";
+        if (f.min != null) { rng.min = String(f.min); num.min = String(f.min); }
+        if (f.max != null) { rng.max = String(f.max); num.max = String(f.max); }
+        if (f.step != null) rng.step = String(f.step);
+        rng.value = String(v); num.value = String(v);
+        rng.addEventListener("input", () => { num.value = rng.value; });
+        rng.addEventListener("change", () => commit(f, Number(rng.value)));
+        num.addEventListener("change", () => commit(f, num.value === "" ? "" : Number(num.value)));
+        box.append(rng, num);
+      } else if (f.kind === "bool") {
+        const c2 = document.createElement("input"); c2.type = "checkbox"; c2.className = "wp-check"; c2.checked = !!v;
+        c2.addEventListener("change", () => commit(f, c2.checked));
+        box.appendChild(c2);
+      } else if (f.kind === "text") {
+        const inp = el("input", "wp-input"); inp.type = "text"; inp.value = String(v ?? "");
+        inp.addEventListener("change", () => commit(f, inp.value === "" ? "" : inp.value));
+        box.appendChild(inp);
+      } else {
+        const num = el("input", "wp-input"); num.type = "number"; num.step = "any";
+        if (f.min != null) num.min = String(f.min);
+        if (f.max != null) num.max = String(f.max);
+        num.value = v == null ? "" : String(v);
+        num.addEventListener("change", () => commit(f, num.value === "" ? "" : Number(num.value)));
+        box.appendChild(num);
+        if (f.seed) {
+          const rnd = el("button", "wp-rand", "随机");
+          rnd.type = "button";
+          rnd.title = "换种子再试听才出新版本（种子钉死＝两版相同）";
+          rnd.addEventListener("click", () => {
+            const nv = Math.floor(Math.random() * 2 ** 31);
+            const inp2 = box.querySelector("input"); if (inp2) inp2.value = String(nv);
+            commit(f, nv);
+          });
+          box.appendChild(rnd);
+        }
+      }
+      return box;
+    }
+    const grid = el("div", "wp-row");
+    fieldsList.forEach((f) => {
+      const c = el("div", "wp-cell");
+      const cap = el("div", "wp-cap");
+      cap.appendChild(el("span", "wp-label", f.label)); // label 可能含组名/文件名＝不可信，textContent
+      c.append(cap, control(f));
+      grid.appendChild(c);
+    });
+    host.appendChild(grid);
+  }
 
   /* ===== 卡片增删 ===== */
   async function removeCard(card) {
@@ -1158,7 +1471,7 @@
     openVoiceModal(card); // 新卡先定音色
   }
   $("#newBtn").addEventListener("click", () => newCard());
-  $("#refreshBtn").addEventListener("click", () => { refreshRoot().then(refreshProfiles); state.remoteVoices = null; toast("已刷新"); });
+  $("#refreshBtn").addEventListener("click", () => { refreshRoot().then(refreshProfiles); refreshComfy(); state.remoteVoices = null; toast("已刷新"); });
 
   /* ===== 尺寸档 ===== */
   function setupSize() {
@@ -1186,10 +1499,16 @@
     D().groupsOf(state.cards).forEach((g) => { const op = el("option"); op.value = g; groupDatalist.appendChild(op); });
   }
 
-  /* ===== 配置热更：语音配置 / 任务键 storage 事件 ===== */
+  /* ===== 配置热更：语音配置 / ComfyUI 池 / 任务键 storage 事件 ===== */
   let configDebounce = null;
+  let comfyDebounce = null;
   window.addEventListener("storage", (event) => {
     if (!event.key) return;
+    if (event.key === "manshiguang:canvas-comfyui") { // 勾选/换机＝工作流清单可能变，重读就绪态
+      clearTimeout(comfyDebounce);
+      comfyDebounce = setTimeout(() => { refreshComfy(); }, 400);
+      return;
+    }
     if (event.key === T().VOICE_PROFILES_KEY || event.key === "manshiguang:canvas-api-profiles" || event.key.startsWith("manshiguang:task-jobs")) {
       clearTimeout(configDebounce);
       configDebounce = setTimeout(() => { refreshRoot().then(refreshProfiles); }, 200);
@@ -1225,6 +1544,7 @@
     await sweepOrphanRefs().catch(() => {});
     await refreshRoot();
     refreshProfiles();
+    void refreshComfy(); // 出音频判定要逐个读流，别拦 boot——就绪后自 render
     drainRetries();
   })().catch((error) => toast(`音色库初始化失败：${error?.message || error}`, true));
 })();

@@ -814,6 +814,37 @@
     return out;
   }
 
+  // 「勾选的」ComfyUI 工作流里，哪些是**出音频**的（音色库 TTS 后端）：判据对称 comfyImageWorkflows——
+  // 有音频输出末端（SaveAudio 族，或类名同含音频格式词+save/preview/show/display/export）
+  // 且没有视频合成末端（口型/驱动流哪怕中间出音频也不算）。不剔图片末端：TTS 流常带 PreviewImage 波形图。
+  // 读不到/转换失败保留（宁多显勿误删），先与在线清单对账剔已删文件，同 image 版。
+  async function comfyAudioWorkflows(profile) {
+    const helper = COMFY_HELPER();
+    if (!helper) return [];
+    const base = normalizeComfyUrl(profile.baseUrl);
+    const checked = comfyCheckedWorkflows(profile);
+    const AUDIO_SINK_RE = /^(SaveAudio|SaveAudioFLAC|SaveAudioOPUS|SaveAudioUI|PreviewAudio|ShowAudio)$/i;
+    const AUDIO_NAME_RE = /(audio|mp3|wav|flac|ogg|opus)/i;
+    const SINK_VERB_RE = /save|preview|show|display|export/i;
+    const VIDEO_SINK_RE = /^(VHS_VideoCombine|SaveVideo|CreateVideo|VideoCombine|EasyVideoSave|SaveAnimatedWEBP|SaveAnimatedPNG|SaveVideoWebM)$/i;
+    const VIDEO_NAME_RE = /video|webm|mp4|gif|frame/i;
+    let livePaths = null;
+    try { livePaths = new Set((await comfyWorkflowList(profile)).map((w) => w.path)); }
+    catch (_) { livePaths = null; }
+    const out = [];
+    for (const wf of checked) {
+      if (livePaths && !livePaths.has(wf.path)) continue;
+      let prompt = null;
+      try { prompt = await comfyReadWorkflow(base, profile.apiKey, wf.path); }
+      catch (_) { out.push(wf); continue; }
+      const classTypes = Object.values(prompt || {}).map((n) => String(n?.class_type || ""));
+      const hasAudio = classTypes.some((c) => AUDIO_SINK_RE.test(c) || (AUDIO_NAME_RE.test(c) && SINK_VERB_RE.test(c)));
+      const hasVideo = classTypes.some((c) => VIDEO_SINK_RE.test(c) || (VIDEO_NAME_RE.test(c) && SINK_VERB_RE.test(c)));
+      if (hasAudio && !hasVideo) out.push(wf);
+    }
+    return out;
+  }
+
   // 拉某 ComfyUI 上已存工作流清单（画布 loadWorkflowList 同端点），供下拉选。
   async function comfyWorkflowList(profile) {
     const base = normalizeComfyUrl(profile.baseUrl);
@@ -1424,6 +1455,139 @@
     }
   }
 
+  // 出音频：与 generateImageComfy 同一条管道（钉机/读盘/转换/提交/轮询/冷却/释放），差异：
+  // ① 文本注入条件式——无「可写文本提示词字段」的工作流（纯 LoadAudio→…→SaveAudio 转换流）带 refs 时
+  //    吞掉该 throw 照常跑，返回 promptInjected=false 由上层告警；没 refs 又没文本槽＝无事可为仍 throw。
+  // ② refs＝参考音频（先 hasAudioInput 探槽；无槽只告警不拦＝refNoSlot，传 A 机在 B 机跑必「素材不存在」故同 base）。
+  // ③ 产物取 collectOutputs().audios[0]（已按扩展名归桶）；format 取文件名扩展名（代理 content-type 对 opus/m4a 可能缺）。
+  async function generateAudioComfy({ prompt, workflowPath, signal, paramEdits, offGroups, authoritative = true, backend = "", refs = null } = {}) {
+    const helper = COMFY_HELPER();
+    if (!helper) throw new Error("ComfyUI 工作流转换器未加载，请刷新页面（需加载 comfy-workflow.js）。");
+    if (!workflowPath) throw new Error("没有选中 ComfyUI 工作流，请先在画布 ComfyUI 设置里勾选一个。");
+    const cfg = comfyConfig();
+    if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。`);
+    let target = { id: cfg.profile.id, name: cfg.profile.name, base: cfg.base, apiKey: cfg.key };
+    try {
+      if (POOL()) target = await POOL().pickTarget({ overrideId: backend === "auto" ? "" : backend });
+    } catch (error) {
+      throw new Error(error?.message || "没有可用的 ComfyUI，请检查「ComfyUI 设置」。");
+    }
+    const base = target.base;
+    const key = target.apiKey || "";
+    const headers = comfyHeaders({ apiKey: key });
+    let refDropped = 0, refNoSlot = false;
+    try {
+      const types = await comfyObjectInfo(base, key);
+      const basePrompt = await comfyReadWorkflow(base, key, workflowPath, { offGroups: offGroups || [], types, force: true });
+      if (authoritative) clearBakedTemplates(basePrompt);
+      let promptInjected = false;
+      let finalPrompt = basePrompt;
+      const text = String(prompt || "").trim();
+      if (text) {
+        try { finalPrompt = injectPrompt(basePrompt, text); promptInjected = true; }
+        catch (error) {
+          // 纯音频转换流无文本槽合法（refs 就是输入）；无 refs 时按原口径报错给出路
+          if (refs && refs.length && /没有可写入的文本提示词字段/.test(String(error?.message || ""))) finalPrompt = basePrompt;
+          else throw error;
+        }
+      }
+      if (paramEdits && Object.keys(paramEdits).length) {
+        finalPrompt = helper.applyEdits(finalPrompt, capWfEdits(paramEdits));
+      }
+
+      // 参考音频：探槽→逐张上传（upload/image 同端点、字段名 image，story-video 已实证传音频可行）→注入。
+      if (refs && refs.length) {
+        if (!hasAudioInput(finalPrompt)) refNoSlot = true;
+        else {
+          const uploaded = [];
+          for (const ref of refs) {
+            if (signal?.aborted) throw new Error("已停止生成。");
+            const form = new FormData();
+            form.append("image", ref.blob, ref.name || "ref.mp3");
+            const upResp = await fetch(`${COMFY_PROXY}upload/image?base=${encodeURIComponent(base)}`, {
+              method: "POST", headers, body: form, signal, mode: "same-origin",
+            });
+            const upText = await upResp.text();
+            let up = null;
+            try { up = JSON.parse(upText); } catch (_) { up = null; }
+            if (!upResp.ok) throw new Error(`上传参考音频失败 HTTP ${upResp.status}（${target.name || base}）`);
+            if (!up?.name) throw new Error("ComfyUI 上传没返回文件名，无法注入参考音频。");
+            uploaded.push({ name: up.name, subfolder: up.subfolder || "", type: up.type || "input" });
+          }
+          const applied = applyRefAudios(finalPrompt, uploaded, { authoritative, types });
+          refDropped = applied.dropped || 0; // 不轮转复用：超槽位条数只告警
+        }
+      }
+
+      const submitResp = await fetch(`${COMFY_PROXY}prompt?base=${encodeURIComponent(base)}`, {
+        method: "POST", headers, body: JSON.stringify({ prompt: finalPrompt }), signal, mode: "same-origin",
+      });
+      const submitText = await submitResp.text();
+      let submitPayload = null;
+      try { submitPayload = JSON.parse(submitText); } catch (_) { submitPayload = null; }
+      if (!submitResp.ok) {
+        const msg = submitPayload?.node_errors ? JSON.stringify(submitPayload.node_errors).slice(0, 200) : `HTTP ${submitResp.status}`;
+        throw new Error(`ComfyUI 提交失败（${target.name || base}）：${msg}`);
+      }
+      const promptId = submitPayload?.prompt_id;
+      if (!promptId) throw new Error("ComfyUI 没有返回任务编号，无法跟踪结果。");
+
+      const deadline = Date.now() + comfyWaitMs();
+      while (Date.now() < deadline) {
+        if (signal?.aborted) throw new Error("已停止生成。");
+        await sleep(COMFY_POLL_MS, signal);
+        const historyResp = await fetch(
+          `${COMFY_PROXY}history/${encodeURIComponent(promptId)}?base=${encodeURIComponent(base)}`,
+          { method: "GET", headers, signal, mode: "same-origin" },
+        );
+        const historyText = await historyResp.text();
+        let history = null;
+        try { history = JSON.parse(historyText); } catch (_) { history = null; }
+        if (!historyResp.ok) throw new Error(history?.error || `HTTP ${historyResp.status}`);
+        const entry = history?.[promptId];
+        if (!entry) continue;
+        const statusStr = entry.status?.status_str;
+        if (statusStr === "error") {
+          const messages = Array.isArray(entry.status?.messages) ? entry.status.messages : [];
+          let errText = "";
+          for (const m of messages) {
+            const detail = Array.isArray(m) ? m[1] : null;
+            errText = detail?.exception_message || detail?.message || (typeof m === "string" ? m : "") || errText;
+          }
+          throw new Error(errText || "ComfyUI 执行失败");
+        }
+        const outputs = helper.collectOutputs(entry);
+        const audio = (outputs.audios || [])[0];
+        if (audio) {
+          const blob = await comfyDownload(comfyViewUrl(base, audio), signal);
+          const name = String(audio.filename || "");
+          const format = audioFormatOf(name);
+          return {
+            blob, mime: blob.type || AUDIO_MIME_BY_EXT[format] || "audio/mpeg", format,
+            backendName: target.name, promptInjected, refDropped, refNoSlot,
+            comfySource: { base, name, subfolder: String(audio.subfolder || ""), type: String(audio.type || "output") },
+          };
+        }
+        if (statusStr === "success" && !(outputs.audios || []).length) {
+          throw new Error("ComfyUI 执行成功但没出音频（检查工作流末端是否接了 SaveAudio 等音频输出节点）。");
+        }
+      }
+      throw new Error(`ComfyUI 生成超时（任务 ${promptId}，机器 ${target.name || base}；可能仍在该机排队，可到对应 ComfyUI 界面查看）。`);
+    } catch (error) {
+      if (POOL() && POOL().looksUnreachable(error)) POOL().markCooling(target.id);
+      throw error;
+    } finally {
+      if (POOL()) POOL().release(target.id);
+    }
+  }
+
+  const AUDIO_MIME_BY_EXT = { mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac", ogg: "audio/ogg", opus: "audio/opus", m4a: "audio/mp4", aac: "audio/aac" };
+  function audioFormatOf(filename) {
+    const m = String(filename || "").match(/\.([a-z0-9]+)$/i);
+    const ext = m ? m[1].toLowerCase() : "";
+    return AUDIO_MIME_BY_EXT[ext] ? ext : "mp3";
+  }
+
   function comfyViewUrl(base, item) {
     const params = new URLSearchParams({
       filename: String(item.filename || ""),
@@ -1437,9 +1601,9 @@
 
   async function comfyDownload(viewUrl, signal) {
     const response = await fetch(viewUrl, { mode: "same-origin", cache: "no-store", signal });
-    if (!response.ok) throw new Error(`下载 ComfyUI 图片失败 HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`下载 ComfyUI 结果失败 HTTP ${response.status}`);
     const blob = await response.blob();
-    if (blob.size === 0) throw new Error("下载到的图片为空。");
+    if (blob.size === 0) throw new Error("下载到的结果为空。");
     return blob;
   }
 
@@ -1484,6 +1648,7 @@
     priceLabel, priceSpecLabel,
     // ComfyUI 后端
     comfyConfig, comfyReady, comfyWorkflowList, comfyCheckedWorkflows, comfyImageWorkflows, generateImageComfy,
+    comfyAudioWorkflows, generateAudioComfy,
     comfyWorkflowFields, capWfParam, capWfEdits, comfySecondsField,
     comfyReadWorkflow, comfyWorkflowGroups, comfyObjectInfo,
     applyRefImages, applyRefAudios, hasAudioInput, hasImageInput, applyRefVideos, hasVideoInput, applyDtMediaState, clearBakedTemplates,

@@ -64,6 +64,12 @@
       sampleText: "",       // 试听文本（大弹层编辑）
       profileId: "",        // 语音 API 配置卡（只读自画布同键）
       model: "",            // TTS 模型（空＝配置卡默认）
+      backend: "api",       // 试听后端：api＝三协议 TTS / comfy＝ComfyUI 工作流
+      workflowPath: "",     // comfy 后端选中的出音频工作流
+      edits: {},            // comfy 参数覆写 {nodeId:{key:value}}（capWfEdits 提交时兜底）
+      offGroups: [],        // comfy 关组清单
+      offSeeded: false,     // 已按文件旁路态播种过 offGroups（持久：重启丢了会让空 offGroups 错误救活静音组）
+      auth: true,           // 「以画布连线为准」等价开关（workshop 同款）
       speed: "", vol: "", pitch: "", sampleRate: "", // 参数覆写（空串＝协议默认）
       clone: false,         // 定制音色标记（克隆/AI 设计产物，区别于预设/手输）
       design: false,        // 本 voiceId 来自 AI 音色设计（voice_design）
@@ -96,6 +102,12 @@
       note: String(P.note || "").slice(0, 200),
     };
     c.emotion = EMOTIONS.includes(P0(c.emotion)) ? P0(c.emotion) : "";
+    c.backend = c.backend === "comfy" ? "comfy" : "api";
+    c.workflowPath = String(c.workflowPath || "");
+    c.edits = c.edits && typeof c.edits === "object" && !Array.isArray(c.edits) ? c.edits : {};
+    c.offGroups = Array.isArray(c.offGroups) ? c.offGroups.map(String) : [];
+    c.offSeeded = !!c.offSeeded;
+    c.auth = c.auth !== false;
     c.refs = Array.isArray(c.refs) ? c.refs.slice(0, MAX_REFS).map((r) => ({
       name: String(r?.name || "").slice(0, 120), rid: String(r?.rid || ""), size: Number(r?.size) || 0,
     })) : [];
@@ -151,8 +163,14 @@
     return [card.title || autoTitle(card), card.voiceId, card.sampleText, card.group]
       .some((s) => String(s || "").toLowerCase().includes(k));
   }
+  // comfy 卡没填 voiceId 也不空转：回落工作流文件名
   function autoTitle(card) {
-    return String(card?.voiceId || "").trim() || "未命名音色";
+    return String(card?.voiceId || "").trim()
+      || (card?.backend === "comfy" ? wfBaseName(card.workflowPath) : "")
+      || "未命名音色";
+  }
+  function wfBaseName(path) {
+    return String(path || "").split("/").filter(Boolean).pop() || "";
   }
 
   // 磁盘布局：<sub>/音色/<分组>/<卡id>/voice-N.mp3 ＋ 同夹 音色.md；未归类＝音色/未归类/。
@@ -181,13 +199,15 @@
     if (/flac/.test(m)) return "flac";
     if (/m4a|mp4/.test(m)) return "m4a";
     if (/aac/.test(m)) return "aac";
+    if (/opus/.test(m)) return "opus";
     return "mp3";
   }
   function extFromFormat(fmt) {
     const f = String(fmt || "").toLowerCase();
     if (/wav/.test(f)) return "wav";
-    if (/ogg/.test(f)) return "ogg";
     if (/flac/.test(f)) return "flac";
+    if (/opus/.test(f)) return "opus"; // opus 须在 ogg 前：audio/ogg 容器常装 opus
+    if (/ogg/.test(f)) return "ogg";
     if (/m4a|mp4/.test(f)) return "m4a";
     if (/aac/.test(f)) return "aac";
     return "mp3";
@@ -202,7 +222,7 @@
     CARDS_KEY, PROJECTS_KEY, SIZE_KEY, GROUP_KEY, DEFAULT_TEXT_KEY, MAX_CARDS, MAX_REFS, UNCLASSIFIED, DOMAIN, STATUS_TEXT, EMOTIONS,
     uid, safeGroup, newCard, normalize, persistCards, loadCards, pruneCards, loadProjects, persistProjects,
     sortCards, groupsOf, filterCards, matchSearch, autoTitle, cardDirRel, relToken,
-    nextClipName, extFromMime, extFromFormat, countDone, countTotal,
+    nextClipName, extFromMime, extFromFormat, countDone, countTotal, wfBaseName,
     // persona → voice_design 的音色描述文本（设计提示词同源，避免两处漂移）
     designPrompt(card) {
       const p = card?.persona || {};
