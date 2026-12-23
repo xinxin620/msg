@@ -4,13 +4,17 @@ import argparse
 import json
 import os
 import shutil
+import ssl
 import sys
+import threading
+import time
+import http.client
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import urllib.request
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlparse
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -89,16 +93,164 @@ COMFY_ALLOWED_SCHEMES = {"http", "https"}
 COMFY_CLEANUP_PREFIX = "/__comfy_cleanup/"
 COMFY_CLEANUP_MAX_FILES = 32
 
+# ── 上游转发：长连接复用 ────────────────────────────────────────────────
+# 为何不用 urllib.request.urlopen：它每个请求新建一条 TCP，用完即关，连接在
+# Windows 上留 TIME_WAIT 数分钟。ComfyUI 轮询（story 2.5s）+ 队列探测（池 2s）
+# + 文本/视频 API 轮询持续造连接，攒够后新建连接的本地端口与未散场的旧连接
+# 撞号 → [WinError 10048]，前端按「ComfyUI 不可达」冷却换机（机器其实活着）。
+# 复用 keep-alive 后新建连接速率≈0；10048 仍退避重试一次兜底。
+_UPSTREAM_POOL: dict[tuple, list] = {}
+_UPSTREAM_LOCK = threading.Lock()
+_UPSTREAM_IDLE = dict()  # key -> [(conn, 闲置时刻)]，与 _UPSTREAM_POOL 同键
+_UPSTREAM_POOL_MAX = 4  # 每台目标闲置连接上限
+_UPSTREAM_IDLE_TTL = 55.0  # 短于多数上游 keep-alive 空闲超时，避免拿到被对面关掉的连接
+_BIND_ERROR_HINTS = ("10048", "10049", "10055", "通常每个套接字地址", "only one usage")
+
+
+def _bind_error(exc: BaseException) -> bool:
+    text = str(exc)
+    if any(hint in text for hint in _BIND_ERROR_HINTS):
+        return True
+    errno_ = getattr(exc, "errno", None)
+    if errno_ is None:
+        errno_ = getattr(getattr(exc, "reason", None), "errno", None)
+    return errno_ in (10048, 10049, 10055)
+
+
+def _upstream_proxy(scheme: str, host: str) -> bool:
+    """该请求是否会被系统代理接管。接管则不走连接池（沿用 urlopen 语义），
+    本机环境 getproxies() 只有 no 列表＝直连，池覆盖的正是直连这条热路径。"""
+    proxies = urllib.request.getproxies()
+    raw = proxies.get(scheme) or proxies.get("all") or ""
+    if not raw:
+        return False
+    try:
+        return not urllib.request.proxy_bypass(host)
+    except Exception:
+        return True
+
+
+def _pool_key(parsed) -> tuple:
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    return (parsed.scheme, parsed.hostname, port)
+
+
+def _take_conn(key: tuple, timeout: float):
+    with _UPSTREAM_LOCK:
+        bucket = _UPSTREAM_IDLE.get(key) or []
+        now = time.monotonic()
+        while bucket:
+            conn, idle_since = bucket.pop()
+            if now - idle_since > _UPSTREAM_IDLE_TTL:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                continue
+            conn.timeout = timeout
+            return conn
+    scheme, host, port = key
+    if scheme == "https":
+        return http.client.HTTPSConnection(host, port, timeout=timeout, context=ssl.create_default_context())
+    return http.client.HTTPConnection(host, port, timeout=timeout)
+
+
+def _give_back(key: tuple, conn, keep_alive: bool):
+    if not keep_alive:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        return
+    with _UPSTREAM_LOCK:
+        bucket = _UPSTREAM_IDLE.setdefault(key, [])
+        while len(bucket) >= _UPSTREAM_POOL_MAX:
+            old, _ = bucket.pop()
+            try:
+                old.close()
+            except Exception:
+                pass
+        bucket.append((conn, time.monotonic()))
+
+
+def _drop_conn(key: tuple, conn):
+    try:
+        conn.close()
+    except Exception:
+        pass
+    with _UPSTREAM_LOCK:
+        bucket = _UPSTREAM_IDLE.get(key)
+        if bucket:
+            _UPSTREAM_IDLE[key] = [pair for pair in bucket if pair[0] is not conn]
+
+
+def upstream_request(url: str, method: str = "GET", headers: dict | None = None, body: bytes | None = None, timeout: float = 60):
+    """转发一个上游请求，返回 (status, content_type, payload)。
+
+    连接异常（含池里被对面关掉的陈旧连接）换新连接重试一次；
+    本地端口撞号（10048 类）先退避 0.35s 再试——TIME_WAIT 几秒内散场，重试几乎必成。
+    3xx 自动跟随（≤3 跳，对齐 urlopen 旧行为；303 转 GET）。
+    抛 OSError/HTTPException 由调用方翻译成中文「不可达」。
+    """
+    parsed = urlparse(url)
+    if _upstream_proxy(parsed.scheme, parsed.hostname or ""):
+        request = urllib.request.Request(url, data=body if method != "GET" else None, headers=headers or {}, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.status, response.headers.get("Content-Type", "application/octet-stream"), response.read()
+        except HTTPError as exc:  # 上游 4xx/5xx＝原样透传（urlopen 会抛，http.client 分支不会）
+            return exc.code, (exc.headers or {}).get("Content-Type", "application/json"), exc.read()
+    last_error: Exception | None = None
+    hops = 0
+    while True:
+        key = _pool_key(parsed)
+        path = parsed.path or "/"
+        if parsed.query:
+            path = f"{path}?{parsed.query}"
+        for attempt in range(2):
+            conn = _take_conn(key, timeout)
+            try:
+                conn.request(method, path, body=body, headers=headers or {})
+                response = conn.getresponse()
+                payload = response.read()
+                status = response.status
+                content_type = response.getheader("Content-Type", "application/octet-stream")
+                location = response.getheader("Location")
+                keep_alive = not response.will_close
+            except (http.client.HTTPException, OSError, ValueError) as exc:
+                _drop_conn(key, conn)
+                last_error = exc
+                if _bind_error(exc) and attempt == 0:
+                    time.sleep(0.35)
+                continue
+            _give_back(key, conn, keep_alive)
+            if status in (301, 302, 303, 307, 308) and location and hops < 3:
+                try:
+                    nxt = urljoin(url, location)
+                    nxt_parsed = urlparse(nxt)
+                    if nxt_parsed.scheme in ("http", "https") and nxt_parsed.hostname:
+                        if status == 303 and method not in ("HEAD", "GET"):
+                            method, body = "GET", None
+                        url, parsed, hops = nxt, nxt_parsed, hops + 1
+                        break  # 换 target 重来（同 target 也走这里，连接池按 key 复用）
+                except ValueError:
+                    pass
+            return status, content_type, payload
+        else:
+            raise last_error or OSError("上游请求失败")
+
 
 def comfy_json_get(base: str, path: str, key: str = "") -> dict | list | None:
     """GET ComfyUI 的 JSON 接口；带 key 时取 `{"<key>": [...]}` 信封里的该字段。失败返回 None。"""
     try:
-        request = urllib.request.Request(
-            f"{base}{path}", headers={"User-Agent": "manshiguang-comfy-proxy/1.0"}, method="GET"
+        _status, _ctype, raw = upstream_request(
+            f"{base}{path}",
+            "GET",
+            {"User-Agent": "manshiguang-comfy-proxy/1.0"},
+            timeout=COMFY_TIMEOUT_SECONDS,
         )
-        with urllib.request.urlopen(request, timeout=COMFY_TIMEOUT_SECONDS) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except (URLError, TimeoutError, OSError, ValueError, UnicodeDecodeError):
+        payload = json.loads(raw.decode("utf-8"))
+    except (URLError, TimeoutError, OSError, ValueError, UnicodeDecodeError, http.client.HTTPException):
         return None
     return payload.get(key) if key and isinstance(payload, dict) else payload
 
@@ -730,22 +882,11 @@ class ManshiguangHandler(SimpleHTTPRequestHandler):
         if comfy_key:
             headers["Authorization"] = f"Bearer {comfy_key}"
 
-        request = urllib.request.Request(
-            url,
-            data=body if method == "POST" else None,
-            headers=headers,
-            method=method,
-        )
         try:
-            with urllib.request.urlopen(request, timeout=COMFY_TIMEOUT_SECONDS) as response:
-                payload = response.read()
-                status = response.status
-                upstream_type = response.headers.get("Content-Type", "application/octet-stream")
-        except HTTPError as exc:
-            payload = exc.read()
-            status = exc.code
-            upstream_type = (exc.headers or {}).get("Content-Type", "application/json")
-        except (URLError, TimeoutError, OSError) as exc:
+            status, upstream_type, payload = upstream_request(
+                url, method, headers, body if method != "GET" else None, COMFY_TIMEOUT_SECONDS
+            )
+        except (URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
             reason = getattr(exc, "reason", None) or exc
             self.send_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": f"ComfyUI 不可达：{reason}"})
             return
@@ -794,22 +935,11 @@ class ManshiguangHandler(SimpleHTTPRequestHandler):
         if authorization:
             headers["Authorization"] = authorization
 
-        request = urllib.request.Request(
-            target,
-            data=body if method == "POST" else None,
-            headers=headers,
-            method=method,
-        )
         try:
-            with urllib.request.urlopen(request, timeout=TEXTAPI_TIMEOUT_SECONDS) as response:
-                payload = response.read()
-                status = response.status
-                upstream_type = response.headers.get("Content-Type", "application/octet-stream")
-        except HTTPError as exc:
-            payload = exc.read()
-            status = exc.code
-            upstream_type = (exc.headers or {}).get("Content-Type", "application/json")
-        except (URLError, TimeoutError, OSError) as exc:
+            status, upstream_type, payload = upstream_request(
+                target, method, headers, body if method != "GET" else None, TEXTAPI_TIMEOUT_SECONDS
+            )
+        except (URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
             reason = getattr(exc, "reason", None) or exc
             self.send_json(
                 HTTPStatus.BAD_GATEWAY,

@@ -29,6 +29,7 @@
 - **补丁注入原生 React 容器**：只追加 DOM + CSS `order` 排序且必须可重入（React 每帧整体重写 className/子节点）；多补丁抢同一插槽会互踢重挂 → 真鼠标事件落不到同一节点。
 - **`hidden` 属性会被显式 `display` 压过**：凡靠 `hidden` 收放的元素，其类若设了 `display:grid/flex/…`，UA 的 `[hidden]{display:none}` 直接失效（整屏遮罩常驻、页面点不动）。新页面必带全局兜底 `[hidden]{display:none!important}`（story/workshop 已补）。
 - 价格/规格宁缺毋滥：查不到显裸名/「—」，绝不猜价、绝不抄没点名的值。
+- **本机服务转发别用 urlopen 裸短连接**：轮询/探测每 2~4s 一条新 TCP，Windows 上关掉的连接留 TIME_WAIT 数分钟，攒够后新连接本地端口撞号→`[WinError 10048]`，前端误报「不可达」并冷却换机（上游其实活着）。`server.py` 统一走 `upstream_request`：keep-alive 按 target 复用（闲置 TTL 55s）＋10048 退避 0.35s 重试一次＋3xx 自跟（≤3 跳）；系统代理命中时退回 urlopen 保语义。
 
 ## 视觉主题「夜航星海」
 - 沉浸、精致、轻赛博；不用模板站/门户式密集布局/廉价霓虹感。动效只服务氛围与层级，不高饱和大面积闪烁。

@@ -51,7 +51,7 @@ API 类补丁（`api-profiles`/`text-api`/`video-api`/`voice-api`/`model-patch`/
 | ComfyUI 连接配置 | `{version, activeId, poolIds:[], profiles:[{id,kind,name,baseUrl,apiKey,selectedWorkflows:[]}]}`；内置 local/cloud 永存，新增 `cloud-<8位随机>`；`activeId`＝当前配置（勾选/展示）、`poolIds`＝自动分配池成员，解耦。旧 v2 首读迁移 `poolIds=[原 activeId]` |
 | ComfyUI 提交 | `{prompt:{"<节点id>":{class_type,inputs}}}`，节点 id 用编辑格式原始数字串，连线 `[上游id,输出槽]`；完成看 `history/<promptId>`（`status_str==="error"` 失败）否则 `queue_running`/`queue_pending`；结果 `outputs[*].images[]`，`view?filename&type&subfolder` 取回 |
 | `/__textapi/` 代理 | `GET/POST /__textapi/proxy?url=<绝对地址>`，文本/视频/语音共用，仅本机；只校验 http/https 绝对地址，`Authorization` 原样透传；404「接口不存在」＝server.py 旧版，重启 `start.bat` |
-| `/__comfy/` 代理 | `GET/POST /__comfy/<path>?base=<url>`，只允本机 http/https，拒远程 http 与越界；`X-MS-Comfy-Key` 转上游 Bearer；无状态（ThreadingHTTPServer）→池多台零服务端改动。`/__comfy_cleanup/` 硬拒非 loopback→云端机原件留输出盘 |
+| `/__comfy/` 代理 | `GET/POST /__comfy/<path>?base=<url>`，只允本机 http/https，拒远程 http 与越界；`X-MS-Comfy-Key` 转上游 Bearer；无状态→池多台零服务端改动。上游共用 `upstream_request`（keep-alive 复用＋10048 退避重试：轮询攒 TIME_WAIT 撞本地端口＝假「不可达」，见 docs/conventions.md）。`/__comfy_cleanup/` 硬拒非 loopback→云端机原件留输出盘 |
 
 API Profile（图/文/视/音）字段与四域配置信封见 `docs/canvas-api.md`。
 
