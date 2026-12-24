@@ -655,7 +655,23 @@
     return off;
   }
 
-  const api = { analyze, convert, editableFields, applyEdits, collectOutputs, isSubgraph, isApiFormat, hasOutputNode, sinkClasses, missingClasses, seedOffGroups };
+  // 提交前给输出节点盖唯一后缀：SaveImage/VHS_VideoCombine/SaveAudio 等按 filename_prefix+内部计数器命名，
+  // 前缀相同且计数器复位时并行任务会撞名（A 下载时 B 覆盖同名文件＝取串图；takeover 删原件还会删错别人的）。
+  // 只碰字符串型 filename_prefix（连线值不动；不碰裸 `prefix` 键——那是 KJNodes Prefix 等文本拼接控件）。
+  // 没这控件的输出节点原样。tag＝时间36进制+6位随机。
+  function stampOutputPrefix(prompt) {
+    if (!prompt || typeof prompt !== "object") return prompt;
+    const tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    for (const node of Object.values(prompt)) {
+      const ins = node && node.inputs;
+      if (ins && typeof ins.filename_prefix === "string" && ins.filename_prefix) {
+        ins.filename_prefix = `${ins.filename_prefix}_${tag}`;
+      }
+    }
+    return prompt;
+  }
+
+  const api = { analyze, convert, editableFields, applyEdits, collectOutputs, isSubgraph, isApiFormat, hasOutputNode, sinkClasses, missingClasses, seedOffGroups, stampOutputPrefix };
   if (typeof window !== "undefined") window.__MS_COMFY_WORKFLOW__ = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();
