@@ -410,6 +410,10 @@
     ]);
 
     out.meta = parseWorkMeta(wr ? wr.text : "");
+    // 最近编辑时刻＝sidecar+成片 mtime 取最大（readText/listDirDetail 本已带回，零额外往返）。
+    // FSA 读不到文件夹 mtime，作品卡排序靠它；单文件 videos 拿不到 mtime 时回落 sidecar。
+    out.editTime = Math.max((wr && wr.lastModified) || 0, (sr && sr.lastModified) || 0, (ar && ar.lastModified) || 0,
+      vidsAll.reduce((m, f) => Math.max(m, f.lastModified || 0), 0));
     const segText = (sr && sr.text) || "";
     if (segText.trim()) {
       const parsed = parseSegFile(segText, render);

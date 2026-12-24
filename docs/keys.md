@@ -49,7 +49,8 @@
 | `story:video-*` | `story.js` | 视频链路参数：`backend`/`api`/`resolution`/`params`/`unit-duration`/`comfy-workflow`（选择 token）/`comfy-params`/`comfy-offgroups`/`comfy-authoritative`/`comfy-takeover` |
 | `story:image-wf-elapsed` / `story:video-wf-elapsed` | `story.js` | 工作流耗时缓存 |
 | `story:manual-assets` | `story.js` | 手加资产（带前缀，按项目扩展） |
-| `motion:wf` · `offgroups` · `wfparams` · `wf-pins` · `auth` · `skeleton` · `project` · `proj` · `grid` | `motion.js` | 工作流参数；`wf`＝选择器 token（`tpl:<id>@<模式序>` 或裸路径，模板表 `data/wf-templates.json`）；其余三项按解析后真实路径分桶；`auth`＝「以传入素材为准」；`project`＝存储 token，`proj`＝项目层名，`grid`＝网格档。`offgroups`/`auth` 模板页同步读写 |
+| `motion:wf` · `offgroups` · `wfparams` · `wf-pins` · `auth` · `skeleton` · `project` · `proj` · `grid` · `recent` | `motion.js` | 工作流参数；`wf`＝选择器 token（`tpl:<id>@<模式序>` 或裸路径，模板表 `data/wf-templates.json`）；`project`＝存储 token，`proj`＝项目层名，`grid`＝网格档；`recent`＝{项目名:ts} 项目卡排序 |
+| 其余 motion 键 | `motion.js` | `offgroups`/`wfparams` 按解析后真实路径分桶；`auth`＝「以传入素材为准」；`skeleton`＝骨架模板。`offgroups`/`auth` 模板页同步读写 |
 
 ## 工作台 / 任务 / 素材库 / 小游戏
 | 键 | 属主源文件 | 用途 |

@@ -36,6 +36,7 @@
     project: "manshiguang:motion:project",
     proj: "manshiguang:motion:proj", // 当前数字人项目层（新模型；webdir 旧卡无此层）
     grid: "manshiguang:motion:grid", // 项目网格尺寸档（导演台同款三档）
+    recent: "manshiguang:motion:recent", // 项目最近碰过时间戳 {项目名:ts}（进项目/开作品/保存/钉版都记；FSA 读不到文件夹 mtime，靠它排「最近编辑在前」）
   };
 
   // 数字人一级根 token（空相对路径＝根句柄本身）；作品前缀＝state.mdir（容器即根塌陷时＝空，
@@ -131,6 +132,14 @@
   }
   function errText(e) { return (e && e.message) || String(e); }
   // 保序分片并发：同时最多 limit 个 worker，结果按入参顺序返回（等价 Promise.all + 限流）。
+  // 项目最近编辑记录（localStorage；散作品记在「未归类」名下）
+  function readRecent() { try { return JSON.parse(localStorage.getItem(LS.recent) || "{}") || {}; } catch (_) { return {}; } }
+  function touchRecent(proj) {
+    const m = readRecent();
+    m[proj || DATA.UNGROUPED] = Date.now();
+    try { localStorage.setItem(LS.recent, JSON.stringify(m)); } catch (_) {}
+  }
+
   async function mapPool(list, fn, limit = 6) {
     const out = new Array(list.length);
     let i = 0;
@@ -424,7 +433,7 @@
           const st = DATA.deriveSegState(seg, scan, { needsDrive: scan.meta["分支"] === "动作迁移" });
           counts[st] = (counts[st] || 0) + 1;
         }
-        return { name, meta: scan.meta, segCount: scan.segs.length, counts, error: scan.error };
+        return { name, meta: scan.meta, segCount: scan.segs.length, counts, error: scan.error, editTime: scan.editTime || 0 };
       });
       state.works = works;
     } catch (e) {
@@ -462,6 +471,7 @@
 
   function openProj(name) {
     state.proj = name;
+    touchRecent(name);
     state.branchFilter = ""; // 换项目：旧筛选对新项目多半无意义
     try { localStorage.setItem(LS.proj, name); } catch (_) {}
     state.view = "works";
@@ -510,7 +520,10 @@
 
     if (state.loading) { renderSpin("扫描项目…"); return; }
 
-    const projs = [...state.layout.projects].sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+    // 最近编辑在前（同导演台 lastOpened 思路）：无记录的新项目沉底按名排
+    const recent = readRecent();
+    const projs = [...state.layout.projects].sort((a, b) =>
+      (recent[b.name] || 0) - (recent[a.name] || 0) || a.name.localeCompare(b.name, "zh-CN"));
     body.appendChild(sec(null, "项目", `${projs.length} 个${state.layout.loose.length ? ` · 未归类 ${state.layout.loose.length} 个散作品` : ""}`));
     const grid = el("div", `project-grid grid-${state.gridSize}`);
     // 未归类＝前缀层根下的散作品（旧两层模型遗留），进项目即可批量收纳
@@ -703,7 +716,10 @@
     for (const cn of Object.values(BRANCH_CN)) if (state.works.some((w) => w.meta["分支"] === cn)) branchKeys.push(cn);
     if (state.works.some((w) => !w.meta["分支"])) branchKeys.push(NO_BRANCH);
     if (!branchKeys.includes(state.branchFilter)) state.branchFilter = ""; // 该档作品已删空→回全部
-    const shown = state.works.filter((w) => !state.branchFilter || (w.meta["分支"] || NO_BRANCH) === state.branchFilter);
+    // 作品卡同口径：磁盘 mtime（scanWork.editTime）最新在前，无 mtime 回落按名
+    const shown = state.works
+      .filter((w) => !state.branchFilter || (w.meta["分支"] || NO_BRANCH) === state.branchFilter)
+      .slice().sort((a, b) => (b.editTime || 0) - (a.editTime || 0) || a.name.localeCompare(b.name, "zh-CN"));
     const fbar = el("div", "row branch-bar");
     for (const k of branchKeys) {
       const label = k === "" ? "全部" : k === NO_BRANCH ? "未选分支" : k;
@@ -791,6 +807,7 @@
   async function openWork(name) {
     const seq = (state.openSeq = (state.openSeq || 0) + 1);
     const live = () => seq === state.openSeq;
+    touchRecent(state.proj);
     for (const c of Object.values(state.clips)) if (c.url) URL.revokeObjectURL(c.url);
     for (const c of Object.values(state.driveClips)) if (c.url) URL.revokeObjectURL(c.url);
     for (const u of Object.values(state.refThumbs)) if (u) URL.revokeObjectURL(u);
@@ -1901,6 +1918,7 @@
     await FS.writeText(state.token, workRel(cur.name, DATA.WORK_FILE), DATA.serializeWorkMeta(cur.meta));
     await FS.writeText(state.token, workRel(cur.name, DATA.SEG_FILE), DATA.serializeSegFile(currentSegs(), RENDER));
     state.dirty = false;
+    touchRecent(state.proj); // 真写过盘＝项目最近编辑，回项目列表即置顶
     const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, cur.name);
     state.cur = { name: cur.name, ...scan };
     toast("已保存 作品.md + 段.md");
@@ -2784,6 +2802,7 @@
   async function pinAdopted(segId, file) {
     const map = { ...(state.cur.adopted || {}), [segId]: file };
     await FS.writeText(state.token, workRel(state.cur.name, DATA.ADOPT_FILE), DATA.serializeAdopted(map));
+    touchRecent(state.proj);
     state.cur.adopted = map;
     const v = state.cur.videos[segId];
     if (v) { v.file = file; v.pinned = !!v.versions.find((x) => x.name === file); }
@@ -2948,6 +2967,7 @@
         } catch (_) { /* 清理失败不伤已落盘成片 */ }
       }
       note2(seg, "ok", `已落盘 ${nxt.name}`);
+      touchRecent(state.proj); // 成片写盘＝项目最小编辑
       if (JOBS && jobId) JOBS.finish(jobId, { file: nxt.name });
       const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, state.cur.name);
       state.cur.videos = scan.videos;
