@@ -144,6 +144,11 @@
       if (SEL && c.wfSel && SEL.isInvalid(c.wfSel, { templates: state.wfTpls, tplLoaded: state.tplsLoaded, rawPaths, rawLoaded: state.comfy.listed })) {
         c.wfSel = ""; c.workflowPath = "";
       }
+      // 模板卡 path 现解：模板页改了模式指向 → 老卡跟新文件，不让卡上旧 path 继续跑错流
+      if (SEL && c.wfSel && c.backend === "comfy") {
+        const r = SEL.resolveSelection(c.wfSel, state.wfTpls);
+        if (r.path && r.path !== c.workflowPath) { c.workflowPath = r.path; c.offGroups = []; c.offSeeded = false; }
+      }
       if (c.backend === "comfy" && c.workflowPath && !c.wfSel && state.comfy.listed &&
           !state.comfy.workflows.some((w) => w.path === c.workflowPath)) c.workflowPath = "";
       if (!c.workflowPath && c.backend === "comfy" && state.comfy.workflows.length) c.workflowPath = state.comfy.workflows[0].path;
@@ -521,12 +526,14 @@
   async function loadParamsInto(card, host) {
     const I = IMG();
     try {
+      const hit = I.wfTplResolve(state.wfTpls, card.wfSel || "");
+      // 模板卡 path 现解：模板页改模式指向后，参数层也看新文件
+      if (hit && hit.path && card.workflowPath !== hit.path) { card.workflowPath = hit.path; card.offGroups = []; card.offSeeded = false; touch(card); patchCard(card); }
       let groups = [], seed = null;
       try {
         const g = await I.comfyWorkflowGroups(card.workflowPath);
         groups = g.groups || []; seed = Array.isArray(g.seed) ? g.seed : null;
       } catch (_) { groups = []; seed = null; }
-      const hit = I.wfTplResolve(state.wfTpls, card.wfSel || "");
       // 首次开层先播种关组清单（导演台 resolveOffGroups 同口径）：空 offGroups convert 会把已静音组错误救活。
       // 模板命中＝按白名单 def 播种（非白名单组仍听文件）；仅成功取到分组才置 offSeeded，取不到留待下次（含生成路径）重试。
       if (!card.offSeeded && seed) { card.offGroups = hit ? I.wfTplSeedOff(hit.mode, groups, seed) : seed.slice(); card.offSeeded = true; touch(card); }
@@ -997,18 +1004,19 @@
     const J = JOBS();
     if (card.refs && card.refs.some((r) => r.blob)) J.stage(jobId, "upload", `参考图 ×${card.refs.filter((r) => r.blob).length}`);
     J.stage(jobId, "submit");
+    const T = window.__MS_WF_TPL__;
+    const hit = T && card.wfSel ? T.resolve(state.wfTpls, card.wfSel) : null;
+    // 模板卡：提交前按模板现解 path 对账一次（模板页改模式指向后，老卡不跑旧流）
+    if (hit && hit.path && card.workflowPath !== hit.path) { card.workflowPath = hit.path; card.offGroups = []; card.offSeeded = false; touch(card); }
     // 没开过参数层＝没播种过关组清单：先按文件旁路态播种再生成（空 offGroups convert 会错误救活静音组）
     if (!card.offSeeded) {
       try {
         const g = await I.comfyWorkflowGroups(card.workflowPath);
-        const h0 = I.wfTplResolve(state.wfTpls, card.wfSel || "");
-        card.offGroups = h0 ? I.wfTplSeedOff(h0.mode, g.groups || [], g.seed) : (Array.isArray(g.seed) ? g.seed.slice() : []);
+        card.offGroups = hit ? I.wfTplSeedOff(hit.mode, g.groups || [], g.seed) : (Array.isArray(g.seed) ? g.seed.slice() : []);
         card.offSeeded = true;
         touch(card);
       } catch (_) { /* 播种失败按原样生成，别拦 */ }
     }
-    const T = window.__MS_WF_TPL__;
-    const hit = T && card.wfSel ? T.resolve(state.wfTpls, card.wfSel) : null;
     const edits = hit ? T.mergeEdits(hit.mode, card.edits) : (card.edits || {});
     let offGroups = card.offGroups || [];
     if (hit) { // 生成前再对账一次（没开过参数层的卡也吃模板白名单口径）
