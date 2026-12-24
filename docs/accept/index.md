@@ -14,7 +14,7 @@
 | 画布视频 / 语音节点与浮卡 | canvas-videoaudio.md | 18d、18e、18e2、18f |
 | ComfyUI（池 / 节点卡 / 参数面板） | canvas-comfy.md | 7b、7b2-7b5、19i |
 | 用量统计与云雾计价 | canvas-usage.md | 7a2e、7a2f |
-| 工作台外壳 / 目录授权 / 任务与成片 | studio.md | 19、20、23、19f、19g |
+| 工作台外壳 / 目录授权 / 任务队列 | studio.md | 19、20、23、19m、19g |
 | 图片工坊（卡片出图 / 参考图 / 落盘） | workshop.md | W1-W8 |
 | 音色库（音色卡 / 试听 / 落盘） | voices.md | V1-V10 |
 | 导演台入口 / 项目卡 / 剧集树 | story-desk.md | 19、19a |
@@ -28,6 +28,7 @@
 - 主站「数据管理」tab——在线编辑四份 JSON + 海报上传面板整页移除。改数据直接编辑 `data/*.json`；真实海报＝放图进 `uploads/posters/`（或 `__media_upload?dir=posters`）并在 `data/anime.json` 成对写 `image`/`imageRoot`。
 - 工作台「设定与出图」`type:"soon"` 占位工作区——已删；「音色库」已转 frame（见 `19`、voices.md），`soon` 机制保留无现役使用者。
 - tasks「导出」占位 tab——已砍不再回来；「队列」是接登记层的真视图（见 `19g`）。
+- tasks「汇总」视图（项目扫描/产物弹层）与「任务与成片」名——整删，页面只剩队列更名「任务队列」；素材浏览归 media/ 独立页（主站 #media 与工作台「素材管理」共用，见 site.md `1b`、studio.md `19m`）。`19f` 编号作废。
 - 工作台左下角根授权 chip 与 `request-root-directory` 顶层代理——根授权唯一入口＝设置→常用五张存储卡，同源 iframe 在手势链内直调 `pickRootDirectory(domain)`（见 `19a0c`、`21`、`22`）。
 
 ## 验证口径

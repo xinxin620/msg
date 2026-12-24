@@ -14,13 +14,8 @@
     <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png?v=20261114-7" />
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261114-7" />
     <link rel="manifest" href="assets/site.webmanifest?v=20261114-7" />
-    <link rel="stylesheet" href="assets/styles.css?v=20261212-5" />
-    <!-- 素材管理 FSA 源：story-fs 与 story/tasks/motion 页同 URL 同版本（命中同一缓存）；扫描/上传/回收见 media-fsa 头注释。
-         motion-data 纯逻辑无 DOM，只为数字人源复用「项目→作品」两层判别（布局属主单点，别处不重写） -->
-    <script src="story/assets/story-fs.js?v=20261217-3" defer></script>
-    <script src="motion/assets/motion-data.js?v=20261224-1" defer></script>
-    <script src="assets/media-fsa.js?v=20261216-2" defer></script>
-    <script src="assets/app.js?v=20261212-5" defer></script>
+    <link rel="stylesheet" href="assets/styles.css?v=20261224-1" />
+    <script src="assets/app.js?v=20261224-1" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -60,9 +55,6 @@
       </symbol>
       <symbol id="icon-chevron" viewBox="0 0 24 24">
         <path d="m8 10 4 4 4-4"></path>
-      </symbol>
-      <symbol id="icon-trash" viewBox="0 0 24 24">
-        <path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v6M14 11v6"></path>
       </symbol>
     </svg>
 
@@ -441,45 +433,9 @@
       </section>
       </div>
 
-      <div class="page" data-page="media">
-      <section class="media-section section-space" id="media" aria-labelledby="mediaTitle">
-        <div class="page-shell">
-          <div class="section-heading">
-            <div>
-              <h2 id="mediaTitle">素材管理</h2>
-              <p class="section-description">
-                画布、剧情导演台、数字人视频的图片、视频、音频统一在这里浏览与预览。画布源上传落 uploads 根；项目源选项目后落该项目「上传」目录。删除一律移入回收目录不直接销毁。
-              </p>
-            </div>
-            <div class="media-head-actions">
-              <button class="button button-outline" type="button" id="mediaRefresh">
-                重新扫描
-                <svg class="icon"><use href="#icon-arrow"></use></svg>
-              </button>
-              <button class="button button-primary media-upload-button" type="button" id="mediaUploadBtn">上传素材</button>
-              <input type="file" id="mediaUploadInput" multiple hidden />
-            </div>
-          </div>
-
-          <div class="filter-bar media-sources" role="group" aria-label="素材来源" id="mediaSources"></div>
-
-          <div class="media-select-bar" id="mediaSelectBar" hidden>
-            <span id="mediaSelectCount">已选 0 项</span>
-            <button class="text-button" type="button" id="mediaSelectAll">全选当前</button>
-            <button class="text-button" type="button" id="mediaSelectNone">取消选择</button>
-            <button class="text-button media-danger" type="button" id="mediaDeleteSel">删除选中</button>
-          </div>
-
-          <div class="media-upload-bar" id="mediaUploadBar" hidden>
-            <span id="mediaUploadText">上传中…</span>
-            <span class="media-upload-track"><span class="media-upload-fill" id="mediaUploadFill"></span></span>
-          </div>
-
-          <div class="filter-bar media-filter" role="group" aria-label="素材类型筛选" id="mediaFilter"></div>
-
-          <div class="media-grid" id="mediaGrid" aria-live="polite"></div>
-        </div>
-      </section>
+      <div class="page page-media" data-page="media">
+        <!-- 素材内容属主迁至 media/index.html（主站与工作台共用一份）；首显时才赋 src，避免开机即扫盘 -->
+        <iframe id="mediaFrame" title="素材管理"></iframe>
       </div>
 
     </main>
@@ -552,46 +508,6 @@
           <svg class="icon"><use href="#icon-close"></use></svg>
         </button>
         <div id="detailContent"></div>
-      </div>
-    </div>
-
-    <div class="media-lightbox" id="mediaLightbox" aria-hidden="true">
-      <div class="media-lightbox-backdrop" data-close-media></div>
-      <div class="media-lightbox-dialog" role="dialog" aria-modal="true" aria-labelledby="mediaLightboxTitle">
-        <button class="icon-button media-lightbox-close" type="button" aria-label="关闭预览" data-close-media>
-          <svg class="icon"><use href="#icon-close"></use></svg>
-        </button>
-        <div class="media-lightbox-stage" id="mediaLightboxStage"></div>
-        <div class="media-lightbox-foot">
-          <div>
-            <h3 id="mediaLightboxTitle"></h3>
-            <p class="media-lightbox-meta" id="mediaLightboxMeta"></p>
-          </div>
-          <div class="media-lightbox-actions">
-            <a class="text-button" id="mediaDownload" download style="display:none">下载</a>
-            <button class="text-button" type="button" id="mediaCopyPath" style="display:none">复制路径</button>
-            <button class="text-button" type="button" id="mediaOpenFolder">
-              打开所在目录
-              <svg class="icon"><use href="#icon-arrow"></use></svg>
-            </button>
-            <button class="text-button media-danger" type="button" id="mediaTrash">移入回收</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="media-pick" id="mediaUploadPick" aria-hidden="true">
-      <div class="media-pick-backdrop" data-close-pick></div>
-      <div class="media-pick-dialog" role="dialog" aria-modal="true" aria-labelledby="mediaPickTitle">
-        <h3 id="mediaPickTitle">上传素材到项目</h3>
-        <p class="media-pick-note">文件将存入所选项目根目录的「上传」文件夹（图片 / 视频 / 音频）。</p>
-        <label class="media-pick-field" for="mediaUploadProject">目标项目</label>
-        <select id="mediaUploadProject" class="media-pick-select"></select>
-        <p class="media-pick-empty" id="mediaPickEmpty" hidden>没有已授权的项目。先在剧情导演台 / 数字人视频里打开一次项目完成目录授权。</p>
-        <div class="media-pick-actions">
-          <button class="text-button" type="button" data-close-pick>取消</button>
-          <button class="button button-primary" type="button" id="mediaPickChoose">选择文件</button>
-        </div>
       </div>
     </div>
 

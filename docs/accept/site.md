@@ -3,7 +3,7 @@
 入口：`index.html`。机制见 docs/site.md，键位见 docs/keys.md。
 
 1. 导航「社区」右侧出现「AI 创作工作台」「资产」；桌面导航与移动菜单文案/链接一致，指向 `studio/index.html`、`gallery/index.html`，主站不再直接链 `canvas/index.html`。1440/1280/1100/1000px 都不得出现横向滚动。
-1b. `#media` 三源子 tab：
+1b. `#media`（iframe 托管 `media/index.html`，首次切到该 tab 才加载；主站与工作台同一实现）三源子 tab：
     - 画布源=`__media_index` 枚举 + 类型筛选 + lightbox 预览/删除→回收 + 上传落 `uploads` 根。
     - 导演台/数字人源=`media-fsa` 扫已授权项目，卡片带「项目·集 / 作品·类」标签、缩略图异步填（失败留占位），FSA 源无「打开所在目录」。
     - 三源均可上传：画布源直接开文件框，项目源先弹项目选择层（只列已授权，无授权则「选择文件」禁用）→落项目根「上传/」（重名加 `-N`），传完就地可见。

@@ -7,7 +7,7 @@
 - `index.html`：SPA 骨架（`main > .page[data-page]` 容器）+ 版本守卫。
 - `assets/app.js`：全部渲染与事件逻辑。
 - `assets/styles.css`：样式；尾部 `main > .page{display:none}` 是 tab 显隐机制的一部分，勿动。
-- `assets/media-fsa.js`：素材管理页的授权目录扫描层，复用 `story/assets/story-fs.js` 的 FSA 句柄（同源共享 `story:projects` 授权）。
+- `assets/media-fsa.js`：素材页的授权目录扫描层，复用 `story/assets/story-fs.js` 的 FSA 句柄（同源共享 `story:projects` 授权）；由 `media/index.html` 加载。
 - `server.py`：枚举/预览/上传/回收端点（`__media_index` / `__media/` / `__media_upload`）。
 
 ## 导航（SPA）
@@ -30,7 +30,10 @@
 - 图片放 `uploads/posters/`（或走 `__media_upload?dir=posters`），再在 `data/anime.json` 给该番写 `anime.image` + `imageRoot`（**成对**，值为 `posters/cover-<id>.<ext>` 与根下标）。
 - `coverMarkup` 有图渲染 `.cover-photo` 照片封面、无图保持汉字渐变默认；hero 海报同步。
 
-## 素材管理页 `#media`（三源子 tab）
+## 素材管理页 media/（唯一属主，主站与工作台共用）
+- `media/index.html` + `assets/media.js` + `assets/media.css`：自包含独立页。主站 `#media`＝iframe 托管（首显才赋 src，免开机扫盘）；工作台左栏「素材管理」＝同一页。app.js/styles.css 内不再有 media 代码。
+- 三源扫描都走本 frame 顶层直连 IDB（media 不在 story-fs HOST 名单，`isEmbedded` 恒 false，不弹系统框）。
+
 | 源 | 内容来源 | 上传落点 | 删除 |
 | --- | --- | --- | --- |
 | 画布 | GET `__media_index` 枚举 `ALLOWED_FOLDERS` 根（画布根递归收 images/videos/audio + msg + uploads） | `uploads/` 根（`__media_upload`，accept 含文本类） | server move 进根 `.trash`（可 restore 平铺回根） |
@@ -41,6 +44,5 @@
 - FSA 源上传：点按钮先弹**项目选择层**（`listAuthedProjects` 只列已授权项目），选完点「选择文件」才在手势链内开框；`uploadToProject` 落项目根 `上传/`（重名加 `-N`，accept 只媒体）。两源扫描都纳入 `上传/`，group 名 `<项目> · 上传`，传完即在列表可见。
 - 预览走 `readBlob` + `createObjectURL` 缓存；另提供下载、复制路径。
 - `trashMove` 保相对路径 + 秒级时间戳前缀，可手动找回；**大视频复制慢**（确认框已提示）。
-- `story-fs` 在本页是顶层窗口直连（`isEmbedded` 恒 false），扫描先 `hasPermission` 筛，不弹系统框。
 - 画布源响应返回相对路径清单与 `roots`（**前端不写死路径**，root 下标由响应给出）；预览 `/__media/<rel>?root=N`；仅本机、限深 6、上限 4000、跳过 `.trash` 等目录。
 - `POST /__media_upload/?name=<文件>[&dir=posters]`：原始字节流式写 `uploads/`（第 3 根，`.gitignore` 不入库）；`dir` 只认 `UPLOAD_SUBDIRS` 白名单；扩展名限 `MEDIA_INDEX_KINDS`；文件名取 basename 防穿越；重名加序号；`.part` 原子改名；2GB 上限；仅本机。前端 XHR 带进度、完成自动重扫。

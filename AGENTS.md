@@ -12,11 +12,11 @@
 | 设置整页（顶栏分区 / 五张存储根卡） | `docs/canvas-settings.md` | `canvas/settings.html`+`settings-page-patch.js` |
 | 画布节点 inspector / 连线放行 / 小地图 | `docs/canvas-nodes.md` | `canvas/*-inspector-patch.js`、`*-node-patch.js` |
 | 姿势库 / 资产库 / 姿势·服装·人像 / 嵌入 | `docs/gallery.md` | `gallery/assets/gallery.js`、`gallery.css` |
-| 工作台 / studio / 目录授权 / 工作区 / 任务与成片 / 图片工坊 | `docs/studio.md` | `studio/assets/studio.js`、`workshop/assets/*.js`、`tasks/assets/tasks*.js` |
+| 工作台 / studio / 目录授权 / 工作区 / 任务队列 / 图片工坊 | `docs/studio.md` | `studio/assets/studio.js`、`workshop/assets/*.js`、`tasks/assets/task-jobs.js` |
 | 音色库 / 音色卡 / 试听 / TTS 合成 | `docs/voices.md` | `voices/assets/voice-*.js`、`voices/assets/voices.js` |
 | 剧情导演台 / 项目管理 / 制作流水线（导入小说·小说转剧本·资产提取·剧本转分镜）/ 剧集树 / 剧本查看渲染 | `docs/story.md` | `story/assets/story*.js`、`story/index.html` |
 | 看背影识人 / 小游戏 / 背影素材 / 战绩榜 | `docs/game.md` | `game/assets/game.js`、`game/data/roster.json` |
-| 主站 / 首页 / 番剧 / 收藏 / 排播 / 网站大全 / 素材管理（三源页内 tab）/ 番剧海报 | `docs/site.md` | `index.html` + `assets/app.js` + `assets/styles.css`、`assets/media-fsa.js`、枚举端点 `server.py` `__media_index` |
+| 主站 / 首页 / 番剧 / 收藏 / 排播 / 网站大全 / 素材管理（media/ 独立页，主站与工作台共用）/ 番剧海报 | `docs/site.md` | `index.html` + `assets/app.js`、`media/`、`assets/media-fsa.js`、枚举端点 `server.py` `__media_index` |
 | 回归验收项 | `docs/accept/<域>.md`（索引 `docs/accept/index.md`） | — |
 | 存储键名 | `docs/keys.md`（**唯一键位表**，别处只引用） | — |
 | 长期约定 / 踩坑总则 / 视觉 | `docs/conventions.md` | — |

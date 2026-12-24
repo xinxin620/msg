@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261220-4";
+  const VERSION = "20261224-1";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -86,10 +86,21 @@
       state: "在线",
     },
     {
-      id: "tasks",
-      label: "任务与成片",
-      tagline: "汇总、队列、清单",
-      kicker: "PIPELINE",
+      id: "media",
+      label: "素材管理",
+      tagline: "画布/导演台/数字人素材统一浏览与回收",
+      kicker: "MEDIA SHELF",
+      icon: "icon-media",
+      type: "frame",
+      // 与主站 #media 共用 media/ 独立页；不在 story-fs HOST 名单，同源 iframe 本帧直读授权记录
+      url: "../media/index.html?v=" + VERSION + "&host=studio",
+      state: "在线",
+    },
+    {
+      id: "queue",
+      label: "任务队列",
+      tagline: "跨模块生成台账：停止、重试、清理",
+      kicker: "TASK QUEUE",
       icon: "icon-task",
       type: "frame",
       url: "../tasks/index.html?v=" + VERSION + "&host=studio",
@@ -197,7 +208,7 @@
     // 画布/设置/剧情导演台/工坊/音色库自带整页标题栏，外壳这一行是重复信息：整行收起，
     // 舞台区用 flex:1 自动占满，其它 tab（姿势库）保持原样。
     // story/数字人 顶栏自带「返回 + 首页」，重载走 Ctrl+R，与 settings 同口径。
-    if (studioBar) studioBar.hidden = ["canvas", "settings", "story", "tasks", "human", "workshop", "voices"].includes(workspace.id);
+    if (studioBar) studioBar.hidden = ["canvas", "settings", "story", "media", "queue", "human", "workshop", "voices"].includes(workspace.id);
     barKicker.textContent = workspace.kicker;
     barTitle.textContent = workspace.label;
     barDesc.textContent = workspace.tagline;

@@ -1,15 +1,15 @@
-# AI 创作工作台（studio/）+ 任务台账（tasks/）+ 数字人（motion/）
+# AI 创作工作台（studio/）+ 任务队列（tasks/）+ 数字人（motion/）
 
 > 域记忆。AGENTS.md 路由到此，再进 `studio/assets/studio.js`、`tasks/assets/task-jobs.js` 头注释。键位见 `docs/keys.md`。
 
 ## 定位
-零依赖外壳（IIFE 无构建）。frame 九页：`canvas`/`assets`/`workshop`/`voices`/`story`/`human`/`game`/`settings`/`tasks`。**只做外壳+路由**（能力在各页自身与 `server.py`，不代理 API 配置/资产索引/工作流）。导演台见 `docs/story.md`；音色库见 `docs/voices.md`；「设置」＝画布弹窗整页化，配置与画布同源。
+零依赖外壳（IIFE 无构建）。frame 页：`canvas`/`assets`/`workshop`/`voices`/`story`/`human`/`game`/`media`/`queue`/`templates`/`settings`。**只做外壳+路由**（能力在各页自身与 `server.py`，不代理 API 配置/资产索引/工作流）。导演台见 `docs/story.md`；音色库见 `docs/voices.md`；素材页属主与机制见 `docs/site.md`；「设置」＝画布弹窗整页化，配置与画布同源。
 
 ## 外壳
 | 件 | 要点 |
 | --- | --- |
 | `studio.js` | `WORKSPACES` 唯一注册表（`frame` 带 `url`/`tabs`；`soon` 只渲染规划说明）。`buildUrl()` 只重写 `assets`，其余 frame 的 `url` 自带版本参数。旧存已删 id → `findWorkspace` 回落首项 |
-| `renderBar()` | 切 `canvas`/`settings`/`story`/`tasks`/`human`/`workshop`/`voices` 时整行收起外壳工具条（各有整页顶栏，重复信息）；`.studio-bar[hidden]{display:none}` 必需（自身 `display:flex` 会盖掉 `hidden`） |
+| `renderBar()` | 切 `canvas`/`settings`/`story`/`media`/`queue`/`human`/`workshop`/`voices` 时整行收起外壳工具条（各有整页顶栏，重复信息）；`.studio-bar[hidden]{display:none}` 必需（自身 `display:flex` 会盖掉 `hidden`） |
 | `studio.css` | `--rail-width:216px`；`.rail-item` 常驻 1px 边框（hover 加深、激活 `--primary`+底色），默认只显标题、激活才显 `.item-body small`，状态徽标靠右。**边界线别用 `transparent`**（只剩 hover 可见＝踩过的坑），靠颜色区分 |
 | `index.html` | 静态骨架（`#railList`/`#stageFrame`/工具条/`#soonTemplate`）+ 版本守卫自动重定向 |
 | `ensureFrame()`/`activate()` | 每工作区只建一次 iframe，切走隐藏不销毁（保留工作流与已载索引），「重载」才强刷；当前工作区写 studio 状态键（见 `docs/keys.md`），hash `#canvas`/`#assets` 深链 |
@@ -31,15 +31,10 @@
 - 重试双轨：卡上「重试未成张」直接跑；队列页 `requestRetry` → 本页逐卡 `takeRetries(card.id)` 消费（boot+visibility）。停止＝owner 页 ctrl.abort + 台账 `requestStop` 位（跨 frame）。
 - 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 隐发送钮→workshop 下 ➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
 
-## 任务台账域（`tasks/`）
-- 组成：`index.html` + `assets/tasks.js`（视图）+ `assets/tasks-data.js`（纯逻辑，双导出可 node require）+ `tasks.css`。
-- **复用导演台两个纯逻辑层**：直载 `../story/assets/story-fs.js`（`__MS_STORY_FS__`）+ `story-render.js`（`__MS_STORY_RENDER__`）——两者零 `document.` 引用；**绝不载 `story.js`**（boot 抓 DOM）。
-- 汇总视图（`DATA.scanAll(fs,render)`）：逐项目 `hasPermission` 先筛（未授权绝不调 `listDir`）→ `listDir("剧集")` → 各集并行 `listDirDetail` + 读 `H3分镜.md`/`资产生图提示词.md` 经 `parseH3`/`parseAssetPrompts` 取单元/IMG-ID
-  → `listDir` 资产/成片目录按 ID 精确匹配（口径同 story `adoptedMap`：mtime 优先、`-N` 兜底、前缀不吞）→ 四列完成度（剧本/分镜/资产图/成片；成片＝`videos/`+`videos/manual/` 并集）
-  → 单集失败只少计一集、缺 `剧集/` 当 0 集、`withTimeout 8000` 防 IDB 占锁。**只读，不写文件、不改 story 状态**。
-- 产物弹层：`scanEpisode` 回带 `unitIds/assetIds/videoFiles` 等，配 `groupAssets`/`groupVideos`/`assetDir`/`videoDir` 纯函数；`epRow` 资产/成片列渲染成 `artifactEntry` 入口卡（**affordance 必须显式**，只加 `cursor:pointer` 被反馈「看不出能点」）→ `openArtifacts`。blob **点开才 `FS.readBlob`+`createObjectURL`**，关闭/Esc/重扫统一 revoke。
-- 首页即汇总：`DATA.projectStats(p)` 驱动页顶 `.stat-bar` 四格 + 项目卡头 `.pipe` 四段徽标（绿=齐 蓝=部分 琥珀=0有需求 灰=无数据）；0 集项目 `.is-empty` 弱化。**教训：静态页别做「后续接入」占位 tab，tab 只在有真实视图时存在。**
-- 队列视图：筛选（模块×状态胶囊）+ 列表 + 行详情（阶段步骤条/meta/失败原因/日志/停止·重试·去模块页）；2s ticker 仅在本 tab 且有 live 行时跑，离开即 `clearInterval`＋摘 `storage` 监听；`storage` 防抖 200ms 重绘；删除一律 confirm；空态分「从没跑过」/「筛选无结果」。
+## 任务队列域（`tasks/`）
+- 组成：`index.html` + `assets/tasks.js`（视图）+ `assets/task-jobs.js`（登记层）+ `tasks.css`。原「任务与成片」汇总视图（项目扫描/产物弹层）与 `tasks-data.js` 已整删——素材浏览归 media/ 独立页（属主与三源机制见 `docs/site.md`）；页只剩队列，无 tab 切换。
+- 队列视图：筛选（模块×状态胶囊）+ 列表 + 行详情（阶段步骤条/meta/失败原因/日志/停止·重试·去模块页）；2s ticker 常驻 + 监听台账键的 `storage` 事件（键名见 `docs/keys.md`）防抖 200ms 重绘；删除一律 confirm；空态分「从没跑过」/「筛选无结果」。
+- **教训（留档）**：静态页别做「后续接入」占位 tab，tab 只在有真实视图时存在；汇总类只读扫描页若与浏览页重复，宁删勿并。
 
 ## `task-jobs.js`（跨模块登记层，`window.__MS_TASK_JOBS__`）
 - **真相源＝localStorage**，键分冷热：冷＝任务数组（上限 120，先淘汰最老已结束）；热＝心跳（2s）、停止、重试、`prompt_id→{id,base}`。**不落 `jobs.json`**：登记要覆盖提交前失败行（那刻无目录句柄）+ 队列页零授权列历史 + 同源 LS 跨 frame 自带 `storage` 推送；代价＝换浏览器丢台账（产物在盘，可接受）。
