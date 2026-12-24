@@ -444,8 +444,9 @@
     root.appendChild(acts);
     if (card.error && !isLive) root.appendChild(el("p", "pc-err", card.error));
 
-    // 结果缩略（默认只露 2 行，超出走「展开全部」胶囊，见 updateMoreChips）
-    if (total) {
+    // 结果缩略（默认只露 2 行，超出走「展开全部」胶囊，见 updateMoreChips）；末尾＝手动挂的本地素材格＋「＋」添加格
+    const extras = card.extras || [];
+    if (total || extras.length) {
       const res = el("div", "pc-results");
       res.dataset.card = card.id;
       card.images.forEach((im, i) => {
@@ -466,6 +467,25 @@
         cell.addEventListener("click", () => openDetail(card));
         res.appendChild(cell);
       });
+      extras.forEach((ex, i) => {
+        const cell = el("div", "res-thumb is-extra" + (ex.blob ? "" : " is-missing"));
+        if (ex.blob && !ex.url) ex.url = URL.createObjectURL(ex.blob);
+        if (ex.url) { const im2 = el("img"); im2.src = ex.url; im2.alt = ex.name || ""; cell.appendChild(im2); }
+        else cell.appendChild(el("span", null, "重传"));
+        cell.title = (ex.name || "本地素材") + "（手动添加，仅展示，不参与生成）";
+        const rx = el("button", "res-x");
+        rx.type = "button"; rx.title = "移除该素材";
+        rx.appendChild(svgIcon("s-icon-close"));
+        rx.addEventListener("click", stop(() => { const [gone] = card.extras.splice(i, 1); if (gone) refBlobDelete(gone.rid); touch(card); patchCard(card); }));
+        cell.appendChild(rx);
+        res.appendChild(cell);
+      });
+      const addEx = el("button", "res-add");
+      addEx.type = "button";
+      addEx.title = "添加本地素材（只显示在卡上，不参与生成）";
+      addEx.appendChild(svgIcon("s-icon-plus"));
+      addEx.addEventListener("click", stop(() => { extraTargetCard = card; $("#extraFileInput").click(); }));
+      res.appendChild(addEx);
       root.appendChild(res);
     }
     return root;
@@ -781,6 +801,28 @@
     return true;
   }
 
+  /* ===== 结果排「＋」挂本地素材（仅展示，不参与生成；blob 同参考图走 IndexedDB） ===== */
+  let extraTargetCard = null;
+  $("#extraFileInput").addEventListener("change", async () => {
+    const files = Array.from($("#extraFileInput").files || []);
+    $("#extraFileInput").value = "";
+    const card = extraTargetCard;
+    extraTargetCard = null;
+    if (!card || !files.length) return;
+    card.extras = card.extras || [];
+    let added = 0;
+    for (const f of files) {
+      if (!/^image\//.test(f.type)) { toast(`「${f.name}」不是图片`, true); continue; }
+      if (f.size > MAX_REF_MB * 1024 * 1024) { toast(`「${f.name}」超过 ${MAX_REF_MB}MB`, true); continue; }
+      if (card.extras.length >= D().MAX_REFS) { toast(`手动素材最多 ${D().MAX_REFS} 张`, true); break; }
+      const rid = `x${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      card.extras.push({ name: f.name, rid, blob: f, url: URL.createObjectURL(f) });
+      refBlobPut(rid, f).catch(() => {});
+      added += 1;
+    }
+    if (added) { touch(card); patchCard(card); }
+  });
+
   /* ===== 参考图 blob 持久化（IndexedDB；localStorage 存不了 blob，重开页不再要人肉重传） ===== */
   const REF_DB = "manshiguang-workshop-refs", REF_STORE = "blobs";
   let refDbPromise = null;
@@ -821,6 +863,7 @@
   // 删卡/删槽时顺带清 blob；整库孤儿清扫在 boot 回填后做（列表页不扫，防误删并发写入）
   function purgeCardRefs(card) {
     (card.refs || []).forEach((r) => refBlobDelete(r.rid));
+    (card.extras || []).forEach((r) => refBlobDelete(r.rid));
   }
   async function sweepOrphanRefs() {
     try {
@@ -831,14 +874,17 @@
         req.onerror = () => reject(req.error);
       });
       const alive = new Set();
-      state.cards.forEach((c) => (c.refs || []).forEach((r) => { if (r.rid) alive.add(r.rid); }));
+      state.cards.forEach((c) => {
+        (c.refs || []).forEach((r) => { if (r.rid) alive.add(r.rid); });
+        (c.extras || []).forEach((r) => { if (r.rid) alive.add(r.rid); });
+      });
       await Promise.all(keys.filter((k) => !alive.has(k)).map((k) => refBlobDelete(k)));
     } catch (_) { /* 清扫失败不影响使用 */ }
   }
   // boot 回填：老数据无 rid（当时根本没存 blob）维持「重传」口径；新数据按 rid 取回 blob
   async function hydrateRefs() {
     const jobs = [];
-    state.cards.forEach((card) => (card.refs || []).forEach((ref) => {
+    state.cards.forEach((card) => [...(card.refs || []), ...(card.extras || [])].forEach((ref) => {
       if (ref.blob || !ref.rid) return;
       jobs.push(refBlobGet(ref.rid).then((blob) => {
         if (!blob) return;

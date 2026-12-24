@@ -20,14 +20,14 @@
 ## 图片工坊域（`workshop/`）
 - 组成：`index.html` + `workshop-data.js`（纯逻辑）+ `workshop.js`（视图）+ `workshop.css`（同 story 浅色 token，禁紫）。载 story-fs/story-img/task-jobs 复用层，**不载 usage-meter**（story/motion 同口径）。
 - 卡＝一次出图任务：提示词+参考图（≤12）+后端（comfy/api）；一次生成＝新出一张并自动落盘（历史累积在卡内），每槽快照当次 `images[i].prompt`（详情可回看/「用这词」写回）；状态机 draft→queued→running→done|failed|stopped 与台账互转；每出一张＝台账一行（`work=card.id,segNo=i`）。
-- 结果缩略逐槽可删（`res-x`，非 running 时出；done 移出卡片磁盘留，failed/stopped 清记录，槽删空且卡 failed/stopped 回落 draft）。**删卡/删槽走页内确认弹层** `#confirmModal`——原生 confirm 会被 iframe/「禁止再创建对话框」静默吞。
-- 卡片结果缩略默认只露 **2 行**：`updateMoreChips()` 按 `offsetTop` 实测行口折叠（render/patchCard 后＋resize 防抖），超出补 `.res-more` 展开（`expandedCards` 仅内存）。禁 `max-height` 裁（每行张数随卡宽变）。
-- 卡上无提示词框，只有 `pc-promptbtn`（显首行预览）开 `#promptModal`：大编辑区 + 参考图/结果图缩略，点缩略图把**文件名插到光标处**（工作流按名引素材）；新建卡直接开此弹层。
-- 主题行左常驻搜索框 `#searchInput`（`matchSearch` 按标题、空标题回落首行）。参数弹层对齐 `wfSheet`（分组胶囊/`card.auth`/☆置顶 `workshop:wf-pins`/常用+全部折叠；`edits` 空值＝删键；播种同 `resolveOffGroups`）；`#paramsClear` 只清 `edits`。
-- 出图：`IMG.generateImageComfy({refs})`（refs 逐张 upload 本机→`applyRefImages`，无槽报错引导换流）/ `IMG.generateImage({refs})`（API 后端亦喂参考图，通道与限张见 `docs/story-image.md`）；卡内逐张串行，ComfyUI 每张走池（无假进度）。
+- 结果缩略逐槽可删（`res-x`，非 running 时出；done 移出卡片磁盘留，failed/stopped 清记录，槽删空且卡 failed/stopped 回落 draft）。删卡/删槽走页内 `#confirmModal`（原生 confirm 会被 iframe 静默吞）。
+- 卡片结果缩略默认只露 **2 行**：`updateMoreChips()` 按 `offsetTop` 实测行口折叠（render/patchCard 后＋resize 防抖），超出补 `.res-more` 展开（`expandedCards` 仅内存）。禁 `max-height` 裁。
+- 卡上无提示词框，只有 `pc-promptbtn`（显首行预览）开 `#promptModal`：大编辑区 + 参考图/结果图缩略，点缩略图把**文件名插到光标处**；新建卡直接开此弹层。
+- 主题行左常驻搜索框 `#searchInput`（`matchSearch` 按标题、空标题回落首行）。参数弹层对齐 `wfSheet`（分组胶囊/`card.auth`/☆置顶 `workshop:wf-pins`/常用+全部折叠；`edits` 空值＝删键；播种同 `resolveOffGroups`）。
+- 出图：`IMG.generateImageComfy({refs})`（refs 逐张 upload 本机→`applyRefImages`，无槽报错引导换流）/ `IMG.generateImage({refs})`（API 后端亦喂参考图，通道与限张见 `docs/story-image.md`）；卡内逐张串行，ComfyUI 每张走池。
 - 落盘：`<wroot:sub>/出图/<主题>/<卡id>/img-N.png + 记录.md`；`sub=effectiveSubdir("workshop")` 必读勿硬编码；同卡重跑 `nextImageName` 取下一空名不覆盖。未授根＝照常出图、仅页内预览+下载。
-- takeover：comfy 选项行全局勾选默认开，落盘成功后删 ComfyUI 输出目录原件（契约见 `docs/story-image.md`）；`comfySource` 只存内存槽，未授根/落盘失败绝不触发。
-- 卡片索引＝localStorage（≤80 卡）；**参考图 blob 落 IndexedDB**（库 `manshiguang-workshop-refs`/store `blobs`，LS 只存 `{name,rid}`，boot 按 rid 回填免重传；删槽/卡即删＋孤儿清扫）；结果回显优先内存 blob，缺则 `readBlob` 现取。
+- takeover：comfy 选项行全局勾选默认开，落盘成功后删 ComfyUI 输出目录原件（契约见 `docs/story-image.md`）；`comfySource` 只存内存槽，未授根/落盘失败不触发。
+- 卡片索引＝localStorage（≤80 卡）；**参考图/手动素材 blob 落 IndexedDB**（库 `manshiguang-workshop-refs`/store `blobs`，LS 只存 `{name,rid}`，boot 按 rid 回填免重传；删槽/卡即删＋孤儿清扫）；结果排末「＋」(`res-add`) 挂本地素材 `card.extras`（≤12，仅展示不参与生成，逐格可删，随 2 行折叠）；结果回显优先内存 blob，缺则 `readBlob` 现取。
 - 重试双轨：卡上「重试未成张」直接跑；队列页 `requestRetry` → 本页逐卡 `takeRetries(card.id)` 消费（boot+visibility）。停止＝owner 页 ctrl.abort + 台账 `requestStop` 位（跨 frame）。
 - 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 才隐发送钮→workshop 下 ➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
 

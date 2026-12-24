@@ -54,6 +54,7 @@
       profileId: "",    // API 后端选中的中转
       model: "",        // API 后端选中的模型
       refs: [],         // [{name, dataUrl?}] 仅记名字/预览，重开显「需重新上传」
+      extras: [],       // 结果排手动挂的本地素材 [{name, rid}]（仅展示，不参与生成）
       images: [],       // [{file, status(pending|done|failed|stopped), url?, error?}]
       jobIds: [],       // 关联台账行（每出一张一行）
       status: "draft",  // draft|queued|running|done|failed|stopped
@@ -71,6 +72,7 @@
     c.backend = c.backend === "api" ? "api" : "comfy";
     delete c.count;
     c.refs = Array.isArray(c.refs) ? c.refs.slice(0, MAX_REFS) : [];
+    c.extras = Array.isArray(c.extras) ? c.extras.slice(0, MAX_REFS) : [];
     c.images = Array.isArray(c.images) ? c.images : [];
     c.jobIds = Array.isArray(c.jobIds) ? c.jobIds : [];
     c.edits = c.edits && typeof c.edits === "object" ? c.edits : {};
@@ -87,6 +89,7 @@
       const o = Object.assign({}, c);
       // blob 不进 localStorage：参考图留名字+rid（blob 在 IndexedDB，boot 时按 rid 回填），结果图留 file/saved
       o.refs = (c.refs || []).map((r) => ({ name: r.name, rid: r.rid || "" }));
+      o.extras = (c.extras || []).map((r) => ({ name: r.name, rid: r.rid || "" }));
       // prompt＝该轮生成时的提示词快照（换词再生成后仍可回看每张图的旧词）
       o.images = (c.images || []).map((im) => ({ file: im.file, status: im.status, saved: !!im.saved, error: im.error || "", prompt: im.prompt || "" }));
       return o;

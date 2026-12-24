@@ -235,6 +235,16 @@ button { color: inherit; }
 .res-thumb.is-failed { display: grid; place-items: center; color: var(--danger); }
 .res-thumb.is-pending { display: grid; place-items: center; color: var(--muted-deep); }
 .res-thumb .res-x { position: absolute; top: 1px; right: 1px; font-size: 9px; color: var(--danger); background: rgba(255,255,255,0.85); border-radius: 4px; padding: 0 3px; }
+.res-thumb.is-extra { cursor: default; border-style: dashed; }
+.res-thumb.is-extra:hover { transform: none; }
+.res-thumb.is-extra.is-missing { display: grid; place-items: center; color: var(--gold); font-size: 9.5px; }
+.res-add {
+  width: 58px; height: 58px; border: 1px dashed var(--border-strong); border-radius: 8px;
+  background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; flex: 0 0 auto;
+  transition: 0.15s ease;
+}
+.res-add:hover { border-color: var(--secondary); color: var(--secondary); }
+.res-add .icon { width: 16px; height: 16px; }
 
 /* ===== 弹层（参考图选择 / 结果详情）===== */
 /* 显式 display（grid/flex）会压过 UA 的 [hidden]，靠 hidden 收放的元素必须补回（同 story.css .task-pane[hidden] 教训）。 */
