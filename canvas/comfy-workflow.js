@@ -671,15 +671,25 @@
     return prompt;
   }
 
-  // 提交前给采样种子盖真随机值：「种子模式=随机」是 ComfyUI 前端控件（control_after_generate），
+  // 提交前给采样种子盖真随机值：「生成后控制」是 ComfyUI 前端控件（control_after_generate），
   // /prompt API 不认，页面提交永远用文件里的固定种子——int8+加速节点工作流会固定踩中脏种子出颗粒图。
   // edits＝本次已显式覆写的 {nodeId:{key}}（用户/模板钉过的种子保留不动），其余数值型种子键现取新值。
+  // 例外（按节点绑定）：节点自带「种子模式」类控件且值为「固定」＝用户明说要锁种子，该节点的种子不盖随机
+  // （沿用面板/文件当前值）；选「随机」或节点无此控件＝照旧每轮现随机。
   const SEED_KEY_RE = /^((noise_)?(rand|random)?_?seed|种子值?)$/i;
+  const SEED_MODE_KEY_RE = /^(种子模式|种子方式|seed_?mode)$/i;
+  const SEED_FIXED_RE = /^(固定|固定种子|fixed|static|manual|手动)$/i;
+  function seedLocked(ins) {
+    for (const [key, val] of Object.entries(ins)) {
+      if (SEED_MODE_KEY_RE.test(key) && typeof val === "string" && SEED_FIXED_RE.test(val.trim())) return true;
+    }
+    return false;
+  }
   function randomizeSeeds(prompt, edits) {
     if (!prompt || typeof prompt !== "object") return prompt;
     for (const [nodeId, node] of Object.entries(prompt)) {
       const ins = node && node.inputs;
-      if (!ins) continue;
+      if (!ins || seedLocked(ins)) continue; // 该节点自选「固定」→ 尊重当前种子值
       const kept = (edits && edits[nodeId]) || {};
       for (const key of Object.keys(ins)) {
         if (!SEED_KEY_RE.test(key)) continue;
