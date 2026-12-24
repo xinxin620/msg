@@ -27,7 +27,7 @@
       },
       {
         "label": "长视频",
-        "path": "大桶源工作流/v2.0工作流/视频/动作迁移②-scail2（适合较长视频）.json",
+        "path": "自己常用/视频/a-动作迁移②-scail2（适合较长视频）.json",
         "fields": [
           {
             "nodeId": "335",
@@ -45,7 +45,7 @@
     "modes": [
       {
         "label": "qwen2.1开源最强万能编辑",
-        "path": "大桶源工作流/v2.0工作流/图片/图像编辑①-qwen2.1开源最强万能编辑.json",
+        "path": "自己常用/图片/a-图像编辑①-qwen2.1开源最强万能编辑.json",
         "fields": [
           {
             "nodeId": "12",
@@ -60,9 +60,387 @@
           {
             "nodeId": "39",
             "key": "比例",
-            "label": "比例"
+            "label": "比例",
+            "def": "9:16"
+          },
+          {
+            "nodeId": "12",
+            "key": "seed",
+            "label": "种子"
+          },
+          {
+            "nodeId": "118",
+            "key": "negative_prompt",
+            "label": "negative_prompt",
+            "def": "水印，文字，字幕"
           }
         ]
+      }
+    ]
+  },
+  {
+    "id": "tmxzt7v9o",
+    "name": "提示词润色",
+    "kind": "text",
+    "modes": [
+      {
+        "label": "提示词",
+        "path": "自己常用/其它/a-文本润色、图片反推.json",
+        "fields": [],
+        "groups": [
+          {
+            "name": "文本组",
+            "def": true
+          },
+          {
+            "name": "图像组",
+            "def": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tmxzte8a9",
+    "name": "音频",
+    "kind": "audio",
+    "modes": [
+      {
+        "label": "替换原声",
+        "path": "自己常用/其它/a-变声-seedvc一条龙.json",
+        "fields": []
+      }
+    ]
+  },
+  {
+    "id": "tmxztiryf",
+    "name": "剧情视频",
+    "kind": "video",
+    "modes": [
+      {
+        "label": "H3+二采",
+        "path": "自己常用/视频/a-多图生视频①-H3加速+二采（1080p）.json",
+        "fields": []
+      },
+      {
+        "label": "H3+单采加速",
+        "path": "自己常用/视频/a-多图生视频②-H3单采加速 .json",
+        "fields": []
+      },
+      {
+        "label": "H3+单采标准",
+        "path": "自己常用/视频/a-多图生视频③-H3单采标准 .json",
+        "fields": []
+      }
+    ]
+  },
+  {
+    "id": "tmxztm6ja",
+    "name": "生图",
+    "kind": "image",
+    "modes": [
+      {
+        "label": "Qwen2.1",
+        "path": "liblib/liblib-Qwen-Imgae-2.1文生图工作流.json",
+        "fields": [
+          {
+            "nodeId": "40",
+            "key": "aspect_ratio",
+            "label": "画面比例"
+          },
+          {
+            "nodeId": "40",
+            "key": "megapixels",
+            "label": "清晰度（百万像素）"
+          },
+          {
+            "nodeId": "39",
+            "key": "batch_size",
+            "label": "批量"
+          },
+          {
+            "nodeId": "37",
+            "key": "steps",
+            "label": "步数"
+          },
+          {
+            "nodeId": "37",
+            "key": "cfg",
+            "label": "CFG"
+          },
+          {
+            "nodeId": "40",
+            "key": "multiple",
+            "label": "倍数",
+            "def": 16
+          },
+          {
+            "nodeId": "37",
+            "key": "seed",
+            "label": "种子"
+          }
+        ]
+      },
+      {
+        "label": "超写实超细节wan",
+        "path": "自己常用/图片/a-文生图①-超写实超细节wan+z.json",
+        "fields": [
+          {
+            "nodeId": "156",
+            "key": "aspect_ratio",
+            "label": "画面比例"
+          },
+          {
+            "nodeId": "156",
+            "key": "megapixels",
+            "label": "清晰度（百万像素）"
+          },
+          {
+            "nodeId": "156",
+            "key": "multiple",
+            "label": "倍数",
+            "def": 16
+          },
+          {
+            "nodeId": "192",
+            "key": "steps",
+            "label": "步数"
+          },
+          {
+            "nodeId": "192",
+            "key": "cfg",
+            "label": "CFG"
+          },
+          {
+            "nodeId": "198",
+            "key": "种子模式",
+            "label": "种子模式"
+          }
+        ]
+      },
+      {
+        "label": "H3超大图",
+        "path": "自己常用/图片/a-文生图②-H3超大图直出（真实质感）.json",
+        "fields": [
+          {
+            "nodeId": "32",
+            "key": "aspect_ratio",
+            "label": "画面比例"
+          },
+          {
+            "nodeId": "32",
+            "key": "megapixels",
+            "label": "清晰度（百万像素）"
+          },
+          {
+            "nodeId": "32",
+            "key": "multiple",
+            "label": "倍数",
+            "def": 16
+          },
+          {
+            "nodeId": "63",
+            "key": "steps",
+            "label": "步数"
+          },
+          {
+            "nodeId": "90",
+            "key": "种子模式",
+            "label": "种子模式"
+          }
+        ]
+      },
+      {
+        "label": "krea2多风格",
+        "path": "自己常用/图片/a-文生图③-krea2多风格选择.json",
+        "fields": [
+          {
+            "nodeId": "49",
+            "key": "aspect_ratio",
+            "label": "画面比例"
+          },
+          {
+            "nodeId": "49",
+            "key": "megapixels",
+            "label": "清晰度（百万像素）"
+          },
+          {
+            "nodeId": "49",
+            "key": "multiple",
+            "label": "倍数"
+          },
+          {
+            "nodeId": "363",
+            "key": "steps",
+            "label": "步数"
+          },
+          {
+            "nodeId": "365",
+            "key": "batch_size",
+            "label": "批量"
+          },
+          {
+            "nodeId": "397",
+            "key": "种子模式",
+            "label": "种子模式"
+          }
+        ]
+      },
+      {
+        "label": "Moss",
+        "path": "自己常用/图片/a-文生图④-moss无审查.json",
+        "fields": [
+          {
+            "nodeId": "6",
+            "key": "aspect_ratio",
+            "label": "画面比例"
+          },
+          {
+            "nodeId": "6",
+            "key": "megapixels",
+            "label": "清晰度（百万像素）"
+          },
+          {
+            "nodeId": "6",
+            "key": "multiple",
+            "label": "倍数"
+          },
+          {
+            "nodeId": "8",
+            "key": "batch_size",
+            "label": "批量"
+          },
+          {
+            "nodeId": "9",
+            "key": "steps",
+            "label": "步数"
+          }
+        ]
+      },
+      {
+        "label": "z-image",
+        "path": "自己常用/图片/a-文生图⑤-极速基础z-image.json",
+        "fields": [
+          {
+            "nodeId": "70",
+            "key": "aspect_ratio",
+            "label": "画面比例"
+          },
+          {
+            "nodeId": "70",
+            "key": "megapixels",
+            "label": "清晰度（百万像素）"
+          },
+          {
+            "nodeId": "10",
+            "key": "batch_size",
+            "label": "批量"
+          },
+          {
+            "nodeId": "63",
+            "key": "种子模式",
+            "label": "种子模式"
+          },
+          {
+            "nodeId": "66",
+            "key": "steps",
+            "label": "步数"
+          },
+          {
+            "nodeId": "70",
+            "key": "multiple",
+            "label": "倍数",
+            "def": 16
+          }
+        ]
+      },
+      {
+        "label": "krea2二次元",
+        "path": "自己常用/图片/a-文生图⑥-krea2二次元风格.json",
+        "fields": [
+          {
+            "nodeId": "49",
+            "key": "aspect_ratio",
+            "label": "画面比例"
+          },
+          {
+            "nodeId": "49",
+            "key": "megapixels",
+            "label": "清晰度（百万像素）"
+          },
+          {
+            "nodeId": "49",
+            "key": "multiple",
+            "label": "倍数",
+            "def": 16
+          },
+          {
+            "nodeId": "363",
+            "key": "steps",
+            "label": "步数"
+          },
+          {
+            "nodeId": "365",
+            "key": "batch_size",
+            "label": "批量"
+          },
+          {
+            "nodeId": "398",
+            "key": "种子模式",
+            "label": "种子模式"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tmxztqeu0",
+    "name": "对口型",
+    "kind": "video",
+    "modes": [
+      {
+        "label": "Infinitetalk图片对口型",
+        "path": "自己常用/视频/a-数字人①-infinitetalk图片对口型（站桩输出）.json",
+        "fields": []
+      },
+      {
+        "label": "H3图片对口型+二采",
+        "path": "自己常用/视频/a-数字人②-H3图片对口型加速+二采（1080p）） .json",
+        "fields": []
+      },
+      {
+        "label": "H3对口型加速",
+        "path": "自己常用/其它/a-minimax对口型（加速版）.json",
+        "fields": []
+      }
+    ]
+  },
+  {
+    "id": "tmxztu8q4",
+    "name": "视频高清",
+    "kind": "video",
+    "modes": [
+      {
+        "label": "RelayVSR分段",
+        "path": "自己常用/其它/a-视频高清放大4K+RelayVSR分段处理.json",
+        "fields": []
+      },
+      {
+        "label": "FlashVSR分段",
+        "path": "自己常用/其它/a-视频高清放大 FlashVSR 分段处理.json",
+        "fields": []
+      }
+    ]
+  },
+  {
+    "id": "tmxztwisu",
+    "name": "图像高清",
+    "kind": "video",
+    "modes": [
+      {
+        "label": "seedvr2高清",
+        "path": "自己常用/图片/a-高清放大①-seedvr2细节高清.json",
+        "fields": []
       }
     ]
   }
