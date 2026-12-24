@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="assets/motion.css?v=20261221-10" />
     <script>
       (() => {
-        const currentVersion = "20261224-4";
+        const currentVersion = "20261224-5";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -75,7 +75,7 @@
 
     <!-- 复用剧情导演台的纯逻辑层（均无 DOM 副作用）：骨架数据 / ComfyUI 转换器 / 文件层 / H3 渲染 / 文本 API / 图片·视频生成 -->
     <script src="../canvas/skill-templates-data.js?v=20261212-1"></script>
-    <script defer src="../canvas/comfy-workflow.js?v=20261224-4"></script>
+    <script defer src="../canvas/comfy-workflow.js?v=20261224-5"></script>
     <script defer src="../canvas/wf-templates.js?v=20261222-5"></script>
     <script defer src="../canvas/wf-select.js?v=20261223-2"></script>
     <script defer src="../canvas/comfy-pool.js?v=20261223-3"></script>

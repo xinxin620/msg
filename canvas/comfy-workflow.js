@@ -487,19 +487,30 @@
       if (!type) continue;
       if (!nodeKept(node)) continue; // 前端/子图/虚拟/静音/关闭组/真旁路 统一由 nodeKept 判定（画布开关优先）
 
-      const inputs = {};
+      const vals = {};
       const named = node.widgets_values_named;
       if (named && typeof named === "object") {
         for (const [name, value] of Object.entries(named)) {
           if (SKIP_WIDGETS.has(name)) continue;
-          inputs[name] = scalarValue(value);
+          vals[name] = scalarValue(value);
         }
       }
+      // inputs 键序＝卡面自上而下序（node.inputs 与卡面同源：convert 成槽的 widget 就排在卡面位），
+      // 面板按此排列好核对；ComfyUI 不看键序，仅显示层受益。无槽的 widget（纯前端控件）补尾。
+      const inputs = {};
+      const slotted = new Set();
       for (const slot of node.inputs || []) {
-        if (slot?.link == null) continue;
-        const resolved = resolve(slot.link);
-        if (!resolved) continue;
-        inputs[slot.name] = [resolved.id, resolved.slot];
+        const name = slot?.name;
+        if (name == null) continue;
+        slotted.add(name);
+        if (slot.link != null) {
+          const resolved = resolve(slot.link);
+          if (resolved) { inputs[name] = [resolved.id, resolved.slot]; continue; }
+        }
+        if (!(name in inputs) && Object.prototype.hasOwnProperty.call(vals, name)) inputs[name] = vals[name];
+      }
+      for (const [name, value] of Object.entries(vals)) {
+        if (!slotted.has(name)) inputs[name] = value;
       }
       // 被画布救活的旁路节点：ComfyUI 端它仍是 bypass 模式会自己透传，但我们已把它当普通节点
       // 连好输入输出，这里按原 class_type 提交即可（mode 不进 API 格式，ComfyUI 只看 prompt 结构）。

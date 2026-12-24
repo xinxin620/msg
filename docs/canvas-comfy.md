@@ -7,13 +7,13 @@
   `pickTarget`＝`/queue` 探测 TTL 2s+单飞、`load+inflight` 升序、失败冷却 30s、`lockDecision` 链锁防同页双派同机。消费方一律懒取 `__MS_COMFY_POOL__`，取不到退各自旧解析。
   钉定忠实：override 不可达直接中文报错不换机。自动分配换机重试一次，触发＝连接级失败（`looksUnreachable`）或文件不在该机（`looksMissingWorkflow`，读盘 404 打 `workflowMissing`）。
   超时不算触发（重试＝重复出图）。后者根因：勾选挂 active 卡、派机按池可不同台。缺文件不冷却；池派空回落 active 那台（池外也认）。选机统一 `story-img.withComfyTarget(backend, run, {onNotice})`，画布节点 2 次循环同口径。池内并行、单机串行；
-  跨 iframe 各 realm 不共享 inflight，同刻撞同一台只损并行度不破正确性。冒烟 `_scratch/comfy_*_smoke.js`。
+  跨 iframe 各 realm 不共享 inflight，同刻撞同一台只损并行度不破正确性。
 - **`comfy-patch.js`（多卡 UI）**：内置 local/cloud + 可增删 `cloud-*` +「加入任务池」勾选（`poolIds`）；`activeId`＝当前配置只管勾选/展示。请求走 `/__comfy/`，云端密钥 `X-MS-Comfy-Key` 转上游 Bearer。删 `cloud-*` 清 `poolIds`/缓存、active 回落 local；内置两 id 永存。本机 ComfyUI 0.43 无 `validate_only`，`/prompt` 即真跑→只显式点击才发；
-  `analyze()` 判含虚拟节点/旧版未命名 widget/缺定义子图即不可转，禁用提交不假装成功。解析/URL 校验全走 POOL（`normalizeComfyUrl` 等）。
-- **`comfy-workflow.js`（编辑→API）**：`analyze()→{ok,blockers}`、`convert()`、`editableFields()`、`applyEdits()`、`collectOutputs()`；`analyze`/`convert` 开头各 `flatten()`。基准＝官方 `graphToPrompt` 对账。
+  `analyze()` 判含虚拟节点/旧版未命名 widget/缺定义子图即不可转，禁用提交不假装成功。解析/URL 校验全走 POOL。
+- **`comfy-workflow.js`（编辑→API）**：`analyze()→{ok,blockers}`、`convert()`、`editableFields()`、`applyEdits()`、`collectOutputs()`；`analyze`/`convert` 开头各 `flatten()`。基准＝官方 `graphToPrompt`。inputs 键序＝卡面槽序（面板好核对；ComfyUI 不认键序）。
   `flatten()`：UUID 实例节点替换为 `definitions.subgraphs[]` 内部节点并重写连线——内部 `links` 是对象 `{id,origin_id,...}`、外层是元组，统一 `normLink`；内部 link id 与外层重号→全部重发 id（全局 max 递增、按实例/内部节点 id 升序→结果确定，故重存增删后旧 comfyParams 指向合成 id 的覆盖静默失效）；实例输入槽按 **name** 对下标、扇出全部消费者；静音(2) 丢弃、旁路(4) 按类型穿透、passthrough、嵌套递归；
-  接线先全记录最后统一生成（deferred，否则旁路 feeds 未收齐丢边）。`collectOutputs()` 返 images/videos/audios/texts，媒体不按 history 键名分类（0.45+ mp4 放 `outputs.images`、VHS 动图放 `outputs.gifs`）→收集五键后按 `filename` 扩展名 + `video/audio:true` 判 `__kind` 跨键去重。
-  双格式：第三方「导出 (API)」格式顶层 `{节点id:{class_type,inputs}}`，`isApiFormat()` 命中→`analyze` 直接 ok、`convert` 深拷贝透传（防自愈改到缓存原文）。
+  接线先全记录最后统一生成（否则旁路 feeds 未收齐丢边）。`collectOutputs()` 返 images/videos/audios/texts，媒体不按 history 键名分类（0.45+ mp4 放 `outputs.images`、VHS 动图放 `outputs.gifs`）→收集五键后按 `filename` 扩展名 + `video/audio:true` 判 `__kind` 跨键去重。
+  双格式：第三方「导出 (API)」格式顶层 `{节点id:{class_type,inputs}}`，`isApiFormat()` 命中→`analyze` 直接 ok、`convert` 深拷贝透传（防改缓存原文）。
 
 ## ComfyUI：节点交互
 
