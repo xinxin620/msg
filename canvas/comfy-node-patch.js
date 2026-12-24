@@ -1855,6 +1855,13 @@
 
     // 由 field + object_info 规格算出控件元数据（kind：combo/range/bool/text/number）
     const fieldMeta = field => {
+      // 「生成后控制」前端注入控件，object_info 不认（会掉成 text）：强制下拉四项，英文原值映射中文。
+      if (field.key === "control_after_generate") {
+        const zh = { fixed: "固定", increment: "递增", decrement: "递减", randomize: "随机化" }[String(field.value).toLowerCase()] || "随机化";
+        return { id: field.nodeId + ":" + field.key, nodeId: field.nodeId, key: field.key, classType: field.classType,
+          baseValue: zh, type: "string", label: "生成后控制", kind: "combo",
+          value: (saved[field.nodeId] && saved[field.nodeId][field.key]) || zh, options: ["固定", "递增", "递减", "随机化"] };
+      }
       const spec = (types && fieldSpec(types[field.classType] || null, field.key)) || null;
       // combo 两种写法：经典 [选项数组, {...}] 与新版 ["COMBO", {options:[...]}]
       const opts = Array.isArray(spec?.[0]) ? spec[0]
@@ -2941,7 +2948,7 @@
       }
 
       helper.stampOutputPrefix(finalPrompt); // 盖唯一输出后缀：并行任务防撞名取串图（契约见 docs/story-image.md）
-      helper.randomizeSeeds(finalPrompt, edits); // 未钉过的种子每次现取新值（节点存参/模板默认算钉过）
+      helper.randomizeSeeds(finalPrompt, edits, helper.seedScope(path)); // 按「生成后控制」处理种子（节点存参/模板默认算钉过）
       const submitResp = await fetch(`${PROXY_PREFIX}prompt?base=${encodeURIComponent(url)}`, {
         method: "POST", cache: "no-store", headers, body: JSON.stringify({ prompt: finalPrompt }),
       });

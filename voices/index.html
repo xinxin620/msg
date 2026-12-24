@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="assets/voices.css?v=20261223-2" />
     <script>
       (() => {
-        const currentVersion = "20261224-5";
+        const currentVersion = "20261224-6";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -192,9 +192,9 @@
     <!-- 链路复用：落盘 story-fs（vroot: 域）+ 台账 task-jobs（module:"voice"）；
          ComfyUI 后端复用 story-img 管道（位序硬约束：comfy-workflow/comfy-pool 早于 story-img，同 workshop）。
          不载画布补丁（voice-api-patch 那份靠劫持 bundle fetch 生效）；协议层 voice-tts.js 自持三协议。 -->
-    <script defer src="../canvas/comfy-workflow.js?v=20261224-5"></script>
+    <script defer src="../canvas/comfy-workflow.js?v=20261224-6"></script>
     <script defer src="../canvas/comfy-pool.js?v=20261223-3"></script>
-    <script src="../story/assets/story-img.js?v=20261224-3"></script>
+    <script src="../story/assets/story-img.js?v=20261224-4"></script>
     <script src="../story/assets/story-fs.js?v=20261217-3"></script>
     <script src="../tasks/assets/task-jobs.js?v=20261219-1"></script>
     <script src="assets/voice-tts.js?v=20261223-1"></script>

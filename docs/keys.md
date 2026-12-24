@@ -25,6 +25,7 @@
 | `canvas-voice-api-profiles` | `voice-api-patch.js` | 语音 API profile |
 | `canvas-api-storage` | `api-profiles-patch.js` | API 配置目录模式（固定目录/句柄） |
 | `canvas-comfyui` | `comfy-pool.js` | ComfyUI 池：`activeId`+`poolIds`+profiles |
+| `wf-seed-last` | `comfy-workflow.js` | 「生成后控制」递增/递减记忆：{工作流路径:{"节点:键": 上次提交值}}，四页共用 |
 | `canvas-comfy-takeover` | `comfy-patch.js` | 桥接接管开关 |
 | `canvas-comfy-dismissed` / `-sheet-v2` / `-pins` | `comfy-node-patch.js` | 视频节点：关闭提示 / 面板偏好 / 置顶 |
 | `canvas-model-choice` | `model-patch.js` | 当前选中模型 |

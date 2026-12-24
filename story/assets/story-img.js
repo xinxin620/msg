@@ -1216,6 +1216,7 @@
   const WF_PARAM_LABELS = {
     steps: "步数", cfg: "CFG", cfg_scale: "CFG", guidance_scale: "CFG", true_cfg_scale: "CFG",
     seed: "种子", noise_seed: "种子", rand_seed: "种子", random_seed: "种子",
+    control_after_generate: "生成后控制",
     denoise: "降噪", scheduler: "调度器", sampler_name: "采样器",
     width: "宽", height: "高", length: "时长/帧数", duration: "时长",
     fps: "帧率", frame_rate: "帧率", num_frames: "帧数", frame_count: "帧数",
@@ -1255,7 +1256,10 @@
     }
     return out;
   }
-  const WF_SKIP_KEY_RE = /^(image|audio|video|mask|input_dir|subfolder|type|filename|filename_prefix|prefix|channel|control_after_generate)$/i;
+  // control_after_generate 不再屏蔽：convert 带出→面板当下拉（四模式中文值），提交前 randomizeSeeds 消费后删键。
+  const WF_SKIP_KEY_RE = /^(image|audio|video|mask|input_dir|subfolder|type|filename|filename_prefix|prefix|channel)$/i;
+  const CAG_KEY = "control_after_generate";
+  const CAG_OPTS = ["固定", "递增", "递减", "随机化"]; // 中文值即提交值：randomizeSeeds 按中文匹配，未命中＝随机化
 
   // object_info（控件归类用）：按地址缓存 5 分钟，取不到退回启发式（全按裸值渲染）
   const wfObjInfoCache = new Map(); // base -> {types, at}
@@ -1307,6 +1311,13 @@
       .filter((f) => !(typeof f.value === "string" && !WF_NEGATIVE_RE.test(f.key)
         && (WF_POSITIVE_RE.test(f.key) || WF_TEXT_NODE_RE.test(f.classType))))
       .map((f) => {
+        // 「生成后控制」是前端注入控件，object_info 不认（spec=null 会掉成 text）：强制下拉四项，
+        // 文件里存的英文原值（randomize/increment…）映射成中文显示值；映射不到＝随机化。
+        if (f.key === CAG_KEY) {
+          const zh = { fixed: "固定", increment: "递增", decrement: "递减", randomize: "随机化" }[String(f.value).toLowerCase()] || "随机化";
+          return { id: f.nodeId + ":" + f.key, nodeId: f.nodeId, key: f.key, classType: f.classType,
+            type: "string", value: zh, label: "生成后控制", kind: "combo", seed: false, options: CAG_OPTS };
+        }
         const spec = wfFieldSpec(types && types[f.classType] || null, f.key);
         const opts = Array.isArray(spec?.[0]) ? spec[0]
           : Array.isArray(spec?.[1]?.options) ? spec[1].options : null;
@@ -1444,7 +1455,7 @@
       }
 
       helper.stampOutputPrefix(finalPrompt); // 盖唯一输出后缀：并行任务防撞名取串图（契约见 docs/story-image.md）
-      helper.randomizeSeeds(finalPrompt, paramEdits && Object.keys(paramEdits).length ? capWfEdits(paramEdits) : null); // 未钉过的种子每次现取新值（契约见 docs/story-image.md）
+      helper.randomizeSeeds(finalPrompt, paramEdits && Object.keys(paramEdits).length ? capWfEdits(paramEdits) : null, helper.seedScope(workflowPath)); // 按「生成后控制」处理种子（契约见 docs/story-image.md）
       const submitResp = await fetch(`${COMFY_PROXY}prompt?base=${encodeURIComponent(base)}`, {
         method: "POST", headers, body: JSON.stringify({ prompt: finalPrompt }), signal, mode: "same-origin",
       });
@@ -1568,7 +1579,7 @@
       }
 
       helper.stampOutputPrefix(finalPrompt); // 盖唯一输出后缀：并行任务防撞名取串图（契约见 docs/story-image.md）
-      helper.randomizeSeeds(finalPrompt, paramEdits && Object.keys(paramEdits).length ? capWfEdits(paramEdits) : null); // 未钉过的种子每次现取新值（契约见 docs/story-image.md）
+      helper.randomizeSeeds(finalPrompt, paramEdits && Object.keys(paramEdits).length ? capWfEdits(paramEdits) : null, helper.seedScope(workflowPath)); // 按「生成后控制」处理种子（契约见 docs/story-image.md）
       const submitResp = await fetch(`${COMFY_PROXY}prompt?base=${encodeURIComponent(base)}`, {
         method: "POST", headers, body: JSON.stringify({ prompt: finalPrompt }), signal, mode: "same-origin",
       });

@@ -26,9 +26,10 @@
   const VIRTUAL = new Set([
     "PrimitiveNode", "GetNode", "SetNode", "Int", "Float", "String", "Boolean",
   ]);
-    // 只在前端有意义、官方 graphToPrompt 不会写进 API 格式的控件
+    // 只在前端有意义、官方 graphToPrompt 不会写进 API 格式的控件。
+    // control_after_generate 例外：带出给面板当下拉，提交前由 randomizeSeeds 消费后即删（服务端never sees）。
   const SKIP_WIDGETS = new Set([
-    "control_after_generate", "videopreview", "upload", "choose video to upload",
+    "videopreview", "upload", "choose video to upload",
     "dt_media_loader_ui", "StatusInfo", "fixed",
   ]);
 
@@ -499,15 +500,27 @@
       // 面板按此排列好核对；ComfyUI 不看键序，仅显示层受益。无槽的 widget（纯前端控件）补尾。
       const inputs = {};
       const slotted = new Set();
+      const seedSlotRe = /^(noise_)?(rand|random)?_?seed$/i;
       for (const slot of node.inputs || []) {
         const name = slot?.name;
         if (name == null) continue;
         slotted.add(name);
         if (slot.link != null) {
           const resolved = resolve(slot.link);
-          if (resolved) { inputs[name] = [resolved.id, resolved.slot]; continue; }
+          if (resolved) {
+            inputs[name] = [resolved.id, resolved.slot];
+            if (seedSlotRe.test(name)) slotted.add(CAG_KEY); // 种子被连线＝卡面不显「生成后控制」，面板同样别露（露了也是死的）
+            continue;
+          }
         }
-        if (!(name in inputs) && Object.prototype.hasOwnProperty.call(vals, name)) inputs[name] = vals[name];
+        if (!(name in inputs) && Object.prototype.hasOwnProperty.call(vals, name)) {
+          inputs[name] = vals[name];
+          // 「生成后控制」卡面就贴在种子下面：紧跟写出，别落到尾部补位（面板顺序才对得上）
+          if (seedSlotRe.test(name) && Object.prototype.hasOwnProperty.call(vals, CAG_KEY)) {
+            inputs[CAG_KEY] = vals[CAG_KEY];
+            slotted.add(CAG_KEY);
+          }
+        }
       }
       for (const [name, value] of Object.entries(vals)) {
         if (!slotted.has(name)) inputs[name] = value;
@@ -682,37 +695,73 @@
     return prompt;
   }
 
-  // 提交前给采样种子盖真随机值：「生成后控制」是 ComfyUI 前端控件（control_after_generate），
-  // /prompt API 不认，页面提交永远用文件里的固定种子——int8+加速节点工作流会固定踩中脏种子出颗粒图。
-  // edits＝本次已显式覆写的 {nodeId:{key}}（用户/模板钉过的种子保留不动），其余数值型种子键现取新值。
-  // 例外（按节点绑定）：节点自带「种子模式」类控件且值为「固定」＝用户明说要锁种子，该节点的种子不盖随机
-  // （沿用面板/文件当前值）；选「随机」或节点无此控件＝照旧每轮现随机。
+  // 提交前按「生成后控制」处理采样种子：control_after_generate 是 ComfyUI 前端控件，/prompt API 不认，
+  // 页面若照原样提交就永远踩文件固定种子（int8+加速节点会固定踩脏种子出颗粒图）。
+  // convert 已把它带进 inputs 供面板当下拉；这里消费后即删，服务端永远看不到该键。
+  // 四模式：固定＝沿用当前值；随机化/无此控件＝现取新值（默认，同旧行为）；递增/递减＝在上次值上 ±1。
+  // 递增/递减的「上次值」＝本轮实际提交值（非面板显示值），scope 为持久化桶 {key: number}（调用方按工作流给，缺省＝内存态）。
+  // edits＝本次已显式覆写的 {nodeId:{key}}（用户/模板钉过的种子保留不动）。
+  // 例外（按节点绑定）：节点自带「种子模式」类控件且值为「固定」＝用户明说要锁种子，该节点的种子不盖随机。
   const SEED_KEY_RE = /^((noise_)?(rand|random)?_?seed|种子值?)$/i;
   const SEED_MODE_KEY_RE = /^(种子模式|种子方式|seed_?mode)$/i;
   const SEED_FIXED_RE = /^(固定|固定种子|fixed|static|manual|手动)$/i;
+  const CAG_KEY = "control_after_generate";
+  const CAG_RE = /^(fixed|固定|固定种子|静态)$/i;
+  const CAG_INC_RE = /^(increment|递增|自增|加一|\+1)$/i;
+  const CAG_DEC_RE = /^(decrement|递减|自减|减一|-1)$/i;
+  // 面板下拉用（ComfyUI 前端注入的固定四项）；值＝提交/存储用的英文原值，label 只影响显示
+  const CAG_OPTIONS = ["fixed", "increment", "decrement", "randomize"];
+  const CAG_LABELS = { fixed: "固定", increment: "递增", decrement: "递减", randomize: "随机化" };
+  const SEED_LAST_KEY = "manshiguang:wf-seed-last"; // {workflowPath: {"节点id:种子键": 上次提交值}}
+  // 递增/递减的记忆桶：按工作流文件分桶持久化，四页共用（缺省回落进程内，node 测试可用）
+  function seedScope(path) {
+    const hasLS = typeof localStorage !== "undefined";
+    let store = {};
+    if (hasLS) { try { store = JSON.parse(localStorage.getItem(SEED_LAST_KEY) || "{}") || {}; } catch (_) { store = {}; } }
+    const bucket = (store[path] && typeof store[path] === "object") ? store[path] : {};
+    store[path] = bucket;
+    if (!hasLS) return bucket;
+    return new Proxy(bucket, {
+      set(t, k, v) {
+        t[k] = v;
+        try { localStorage.setItem(SEED_LAST_KEY, JSON.stringify(store)); } catch (_) {}
+        return true;
+      },
+    });
+  }
+  const lastSeedMem = {}; // scope 缺省时的进程内记忆（递增/递减）
   function seedLocked(ins) {
     for (const [key, val] of Object.entries(ins)) {
       if (SEED_MODE_KEY_RE.test(key) && typeof val === "string" && SEED_FIXED_RE.test(val.trim())) return true;
     }
     return false;
   }
-  function randomizeSeeds(prompt, edits) {
+  function randomizeSeeds(prompt, edits, scope) {
     if (!prompt || typeof prompt !== "object") return prompt;
+    const bucket = scope && typeof scope === "object" ? scope : lastSeedMem;
     for (const [nodeId, node] of Object.entries(prompt)) {
       const ins = node && node.inputs;
-      if (!ins || seedLocked(ins)) continue; // 该节点自选「固定」→ 尊重当前种子值
+      if (!ins) continue;
+      const cag = typeof ins[CAG_KEY] === "string" ? ins[CAG_KEY].trim() : "";
+      delete ins[CAG_KEY]; // 前端控件：消费完必须删，/prompt 带上会报 unexpected input
       const kept = (edits && edits[nodeId]) || {};
       for (const key of Object.keys(ins)) {
         if (!SEED_KEY_RE.test(key)) continue;
-        if (key in kept) { ins[key] = kept[key]; continue; } // 钉过的以覆写值为准（幂等，防调用方漏 applyEdits）
+        const memKey = nodeId + ":" + key;
+        if (key in kept) { ins[key] = kept[key]; bucket[memKey] = ins[key]; continue; } // 钉过的以覆写值为准，并续上记忆
         if (typeof ins[key] !== "number") continue; // 连线值/缺省不碰
-        ins[key] = Math.floor(Math.random() * 2 ** 31);
+        if (seedLocked(ins)) { bucket[memKey] = ins[key]; continue; } // 自带「种子模式=固定」→ 尊重当前值并续上记忆
+        if (CAG_RE.test(cag)) { /* 固定＝沿用面板/文件当前值，不盖 */ }
+        else if (CAG_INC_RE.test(cag)) ins[key] = (typeof bucket[memKey] === "number" ? bucket[memKey] : ins[key]) + 1;
+        else if (CAG_DEC_RE.test(cag)) ins[key] = Math.max(0, (typeof bucket[memKey] === "number" ? bucket[memKey] : ins[key]) - 1);
+        else ins[key] = Math.floor(Math.random() * 2 ** 31);
+        bucket[memKey] = ins[key]; // 记本轮实际提交值：下轮递增/递减从这里续，切「固定」后从这里起算
       }
     }
     return prompt;
   }
 
-  const api = { analyze, convert, editableFields, applyEdits, collectOutputs, isSubgraph, isApiFormat, hasOutputNode, sinkClasses, missingClasses, seedOffGroups, stampOutputPrefix, randomizeSeeds };
+  const api = { analyze, convert, editableFields, applyEdits, collectOutputs, isSubgraph, isApiFormat, hasOutputNode, sinkClasses, missingClasses, seedOffGroups, stampOutputPrefix, randomizeSeeds, seedScope, CAG_KEY, CAG_OPTIONS, CAG_LABELS };
   if (typeof window !== "undefined") window.__MS_COMFY_WORKFLOW__ = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();
