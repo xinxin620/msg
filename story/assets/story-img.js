@@ -1224,6 +1224,9 @@
     value: "value（秒）",
   };
   const WF_SEED_RE = /^(noise_)?(rand|random)?_?seed$/i;
+  // 种子键（含中文节点如 QwenImagePromptOptimizer 的「种子值」）：面板不配滑块（range 拖不动 0~42 亿），
+  // 走裸数字框＋「随机」按钮；提交前由 randomizeSeeds 盖新值。
+  const isSeedKey = (key) => WF_SEED_RE.test(String(key)) || /种子/.test(String(key));
   const WF_SECONDS_LABEL_RE = /秒/;
   const WF_SECONDS_DUR_RE = /^(duration|seconds|total_seconds)$/i;
   const WF_POSITIVE_RE = /(^|[^a-z])(text|prompt|positive)|prompt$/i;
@@ -1315,12 +1318,13 @@
         else if (f.type === "string") kind = "text";
         const hard = wfHardMax(f.key);
         const specMax = spec && spec[1] ? spec[1].max : undefined;
+        const seed = f.type === "number" && isSeedKey(f.key);
         return {
           id: f.nodeId + ":" + f.key,
           nodeId: f.nodeId, key: f.key, classType: f.classType,
           type: f.type, value: capWfParam(f.key, f.value),
           label: WF_PARAM_LABELS[String(f.key).toLowerCase()] || f.key,
-          kind, seed: WF_SEED_RE.test(f.key),
+          kind: seed ? "number" : kind, seed,
           min: spec && spec[1] ? spec[1].min : undefined,
           max: hard == null ? specMax : (specMax == null ? hard : Math.min(specMax, hard)),
           step: spec && spec[1] ? spec[1].step : undefined,
@@ -1440,6 +1444,7 @@
       }
 
       helper.stampOutputPrefix(finalPrompt); // 盖唯一输出后缀：并行任务防撞名取串图（契约见 docs/story-image.md）
+      helper.randomizeSeeds(finalPrompt, paramEdits && Object.keys(paramEdits).length ? capWfEdits(paramEdits) : null); // 未钉过的种子每次现取新值（契约见 docs/story-image.md）
       const submitResp = await fetch(`${COMFY_PROXY}prompt?base=${encodeURIComponent(base)}`, {
         method: "POST", headers, body: JSON.stringify({ prompt: finalPrompt }), signal, mode: "same-origin",
       });
@@ -1563,6 +1568,7 @@
       }
 
       helper.stampOutputPrefix(finalPrompt); // 盖唯一输出后缀：并行任务防撞名取串图（契约见 docs/story-image.md）
+      helper.randomizeSeeds(finalPrompt, paramEdits && Object.keys(paramEdits).length ? capWfEdits(paramEdits) : null); // 未钉过的种子每次现取新值（契约见 docs/story-image.md）
       const submitResp = await fetch(`${COMFY_PROXY}prompt?base=${encodeURIComponent(base)}`, {
         method: "POST", headers, body: JSON.stringify({ prompt: finalPrompt }), signal, mode: "same-origin",
       });

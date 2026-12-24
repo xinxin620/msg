@@ -1860,8 +1860,10 @@
       const opts = Array.isArray(spec?.[0]) ? spec[0]
         : Array.isArray(spec?.[1]?.options) ? spec[1].options : null;
       const hasRange = spec && typeof spec[1] === "object" && spec[1] && (spec[1].min != null || spec[1].max != null);
+      const seedField = field.type === "number" && (SEED_RE.test(field.key) || /种子/.test(String(field.key)));
       let kind;
       if (opts) kind = "combo";
+      else if (seedField) kind = "number"; // 种子不配滑块（0~42 亿拖不动），裸数字框＋随机按钮
       else if (field.type === "number" && hasRange) kind = "range";
       else if (field.type === "boolean") kind = "bool";
       else if (field.type === "string") kind = "text";
@@ -2223,7 +2225,7 @@
       const num = document.createElement("input"); num.type = "number"; num.className = CARD_CLASS + "__pnum";
       if (typeof item.value === "number") num.step = item.type === "number" && !Number.isInteger(item.value) ? "0.01" : "1";
       num.value = String(item.value);
-      if (item.kind === "number" && SEED_RE.test(item.key)) {
+      if (item.kind === "number" && (SEED_RE.test(item.key) || /种子/.test(String(item.key)))) {
         const rnd = document.createElement("button"); rnd.type = "button"; rnd.className = CARD_CLASS + "__prand"; rnd.textContent = "随机";
         rnd.addEventListener("click", ev => {
           ev.preventDefault(); ev.stopPropagation();
@@ -2939,6 +2941,7 @@
       }
 
       helper.stampOutputPrefix(finalPrompt); // 盖唯一输出后缀：并行任务防撞名取串图（契约见 docs/story-image.md）
+      helper.randomizeSeeds(finalPrompt, edits); // 未钉过的种子每次现取新值（节点存参/模板默认算钉过）
       const submitResp = await fetch(`${PROXY_PREFIX}prompt?base=${encodeURIComponent(url)}`, {
         method: "POST", cache: "no-store", headers, body: JSON.stringify({ prompt: finalPrompt }),
       });

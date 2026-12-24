@@ -24,9 +24,10 @@
 ## 导演台布局
 项目内是**单页工作台**（不是「卡片列表点进项目」）。一个授权目录＝一部剧＝下拉一项。DOM 看 `story.js`。
 
-- 结构：`.desk-bar`（项目下拉+刷新+增删）→ `.phase-cards`（`PHASES` 三卡：01 剧本创作 / 02 资产提炼与出图 / 03 分镜制作与出片，就绪态 `phaseReady()` 看该阶段视图文件是否存在）→ `.ep-row`（本集下拉 `state.activeEp`+文件计数+删本集）→ `.panel`（动作卡 `GEN_TASKS[phase]` + 查看区 `PHASE_VIEWS[phase]`）。深链 `?project=<token>` 直接载入。
+- 结构：`.desk-bar`（项目下拉+刷新+增删）→ `.phase-cards`（`PHASES` 三卡：01 剧本创作 / 02 资产提炼与出图 / 03 分镜制作与出片，就绪态 `phaseReady()` 看该阶段视图文件是否存在）→ `.ep-row`（本集下拉+文件计数+删本集）→ `.panel`（动作卡 `GEN_TASKS[phase]` + 查看区 `PHASE_VIEWS[phase]`）。深链 `?project=<token>` 直接载入。
 - **任何局部刷新都不要 `renderDesk()`**：它重建整面板，抹掉正在生成的卡、把结果写进已脱离文档的旧 DOM。切 tab/保存/追加/禁用按钮只 `loadView(host)` 或就地改 DOM。
-- `#apiChip`（`<button>`）＝文本 API 配置/模型/缺项，点击直达设置（嵌入态 postMessage `open-settings`，独立页 `window.open("../canvas/settings.html")`）。**徽标实时靠 `storage` 事件** → `refreshApiChip()`：iframe 只隐藏不销毁，切回不重跑 `renderDesk`，少这监听就永远显旧模型。
+
+- `#apiChip`（`<button>`）＝文本 API 配置/模型/缺项，点击直达设置（嵌入态 postMessage `open-settings`，独立页 `window.open`）。**徽标实时靠 `storage` 事件** → `refreshApiChip()`：iframe 只隐藏不销毁，切回不重跑 `renderDesk`，少这监听就永远显旧模型。
 
 ### 本集记忆与删集
 - 按项目记住本集（active-ep 键带 token 后缀）；切集/导入/删集回落都调 `rememberActiveEp`。重进恢复上次停留的集，该集被删才回落最新一集。
@@ -40,9 +41,9 @@
 
 ### 项目卡与统计
 未选项目时 `renderEmptyState()` 渲 `.desk-intro`。卡 `.project-card.pc-rich` **是 `div[role=button]`**（卡内放按钮，button 套 button 非法）。DOM 细节看 `story.js`。
-- **root: 卡改名/删除＝动磁盘**：`moveEntry` 探测原生 `move()`（草案 API，Chrome 156 未挂出），缺则回退同根「复制→删源」（`copyTreeHandle`，失败不删源可重跑，`onFallback` 提示耗时）；改名同步注册表 token/name（`renameRootProject`），删除＝`removeTree` 真删夹清注册表（`removeRootProject`）。
+- **root: 卡改名/删除＝动磁盘**：`moveEntry` 探测原生 `move()`（Chrome 156 未挂出），缺则回退同根「复制→删源」（`copyTreeHandle`，失败不删源可重跑）；改名同步注册表（`renameRootProject`），删除＝`removeTree` 真删夹清注册表（`removeRootProject`）。
 - **webdir: 旧卡只动卡片**：句柄无可寻父目录。`renameProject` 同时改注册表条目与 idb 记录 `name`（缺一边读回旧名）；`duplicateProject` 只复制授权不复制文件。token 第三段＝授权时抓的文件夹名（`dirNameOf` 解出），显示名≠文件夹名时下拉补「显示名（指向 文件夹名）」。
-- 统计 `scanProjectStats()`：`hasPermission`（只 query）→ `listDir(剧集)` → 各集并行 `listDirDetail(...,EP_FILE_NAMES)`（第三参 `onlyNames`：大目录逐文件 `getFile()` 拖慢）→ 单集读失败只少计一集。结果存会话内 `projectStats` Map，异步回填。
+- 统计 `scanProjectStats()`：`hasPermission`（只 query）→ `listDir(剧集)` → 各集并行 `listDirDetail(...,EP_FILE_NAMES)`（第三参 `onlyNames`：大目录逐文件 `getFile()` 拖慢）→ 单集读失败只少计一集。结果存 `projectStats` Map，异步回填。
 - **两个坑**：① 整体套 `withTimeout` 8 秒——IndexedDB 偶发被其他 frame 占锁时 `open` 不回调，try/catch 拦不住挂起的 Promise。② 回填时机：缓存命中时全程无 `await`，建卡循环里调用时 `card.isConnected` 仍 `false` 直接 return。
 
 ## 存储根模型（改这里前必读）
@@ -59,7 +60,7 @@
 | 画布链 | web-bridge / 画布默认目录 / `server.py` **没动** |
 
 ### 根授权
-- `pickRootDirectory(domain)` **只走当前 frame 手势栈直调 `showDirectoryPicker`，且必须是该函数首个 await**：前置 idb 读取/confirm/prompt 会耗尽 transient activation（＝「点确认后不再弹框」）。story/motion/settings 三 iframe 与工作台**同源**，直接弹即可；**委托别的窗口在 `postMessage` 回调里弹必被拒**（`NotAllowedError`）。
+- `pickRootDirectory(domain)` **只走当前 frame 手势栈直调 `showDirectoryPicker`，且必须是该函数首个 await**：前置 idb 读取/confirm/prompt 会耗尽 transient activation（＝「点确认后不再弹框」）。story/motion/settings 三 iframe 与工作台**同源**，直接弹即可；跨窗口 `postMessage` 回调里弹必被拒。
 - 成功后向顶层发 `directory-changed`（studio 转发所有 frame 重读根/重扫）。
 - **FSA 不能限制 `showDirectoryPicker` 可选范围**（无 root 白名单参数）：能选到任意盘是安全模型、非 bug。守卫做在选完之后：当前根或其子目录放行，根外先 `confirm`，取消＝旧根不动。`isWithinRoot` 自根 BFS（限深 4/预算 600）`isSameEntry` 比对。
 - story-fs 拆 `pickRootHandle`（只弹不写库）+ `saveRootHandle`（写库 + 广播），`pickRootDirectory` 仍合成两步（老调用方零改动）。

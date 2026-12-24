@@ -671,7 +671,27 @@
     return prompt;
   }
 
-  const api = { analyze, convert, editableFields, applyEdits, collectOutputs, isSubgraph, isApiFormat, hasOutputNode, sinkClasses, missingClasses, seedOffGroups, stampOutputPrefix };
+  // 提交前给采样种子盖真随机值：「种子模式=随机」是 ComfyUI 前端控件（control_after_generate），
+  // /prompt API 不认，页面提交永远用文件里的固定种子——int8+加速节点工作流会固定踩中脏种子出颗粒图。
+  // edits＝本次已显式覆写的 {nodeId:{key}}（用户/模板钉过的种子保留不动），其余数值型种子键现取新值。
+  const SEED_KEY_RE = /^((noise_)?(rand|random)?_?seed|种子值?)$/i;
+  function randomizeSeeds(prompt, edits) {
+    if (!prompt || typeof prompt !== "object") return prompt;
+    for (const [nodeId, node] of Object.entries(prompt)) {
+      const ins = node && node.inputs;
+      if (!ins) continue;
+      const kept = (edits && edits[nodeId]) || {};
+      for (const key of Object.keys(ins)) {
+        if (!SEED_KEY_RE.test(key)) continue;
+        if (key in kept) { ins[key] = kept[key]; continue; } // 钉过的以覆写值为准（幂等，防调用方漏 applyEdits）
+        if (typeof ins[key] !== "number") continue; // 连线值/缺省不碰
+        ins[key] = Math.floor(Math.random() * 2 ** 31);
+      }
+    }
+    return prompt;
+  }
+
+  const api = { analyze, convert, editableFields, applyEdits, collectOutputs, isSubgraph, isApiFormat, hasOutputNode, sinkClasses, missingClasses, seedOffGroups, stampOutputPrefix, randomizeSeeds };
   if (typeof window !== "undefined") window.__MS_COMFY_WORKFLOW__ = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

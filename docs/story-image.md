@@ -40,14 +40,15 @@
 
 ## 确认台出图后端（ComfyUI）
 - **工作流下拉可列虚拟模板**（`data/wf-templates.json`，见 `docs/keys.md`）：选择键存 `tpl:<id>@<n>` token，`wfSelPath` 解析后真实 path——offGroups/参数覆写/耗时缓存全按真实 path；参数行 `comfyParamsRow` 经 `cfg.tplHit` 收窄白名单＋def 垫基线，提交 `wfSubmitEdits`（＝mergeEdits）兜底。裸 path 选择行为零变化。出片同口径（`video-comfy-workflow` 键、`videoComfyWorkflow` token）。
-- **分组开关/「以传入素材为准」也吃模板白名单（配了才显示）**：`groups` 非空＝胶囊只显白名单组（`visibleGroups`），未勾组听文件旁路态；空＝不显胶囊；`fields` 空＝面板一项不露；`auth` 缺省＝不显该行。有效关组＝`effectiveOff(白名单∩本页记录, 非白名单∩seed)` 每次取用现算，旧脏记录自动接管。分组 def 与 `auth` 切到模板项那一刻物化（`applyTplOnSelChange` 删记录重播种＋写 auth 键），之后用户开关＝正常覆写；「重置」模板命中＝回模板 def。
-- 工作流候选进下拉＝**生图/图像编辑**判定（`comfyImageWorkflows`）：先过在线清单（`comfyWorkflowList`）剔掉已删文件（勾选清单是本地的不随删，原文还可能缓存命中）；再要求有图片输出末端（SaveImage/PreviewImage，或类名同含图片格式词 jpg/png/webp/image + save/preview/show/display——第三方节点如 DT_SaveJPG 不带 image 字面，只认 image 会整批漏）**且无视频合成末端**；读失败/判不出保留（误删比多显更伤），断网时对账跳过＝全保留。
+- **分组开关/「以传入素材为准」也吃模板白名单（配了才显示）**：`groups` 非空＝胶囊只显白名单组，未勾组听文件旁路态；空＝不显胶囊；`fields` 空＝面板不露；`auth` 缺省＝不显该行。有效关组＝`effectiveOff(白名单∩本页记录, 非白名单∩seed)` 现算。分组 def 与 `auth` 在切到模板项那一刻物化（`applyTplOnSelChange` 重播种＋写 auth 键），之后用户开关＝正常覆写；「重置」模板命中＝回模板 def。
+- 工作流候选进下拉＝**生图/图像编辑**判定（`comfyImageWorkflows`）：先过在线清单（`comfyWorkflowList`）剔掉已删文件（勾选清单本地、原文可能缓存命中）；要求有图片输出末端（SaveImage/PreviewImage，或类名同含格式词 jpg/png/image + save/preview/show——第三方如 DT_SaveJPG 不带 image 字面）**且无视频合成末端**；读失败/判不出保留（误删比多显更伤），断网跳过对账＝全保留。
 - 出音频版同文件 `comfyAudioWorkflows`/`generateAudioComfy`（音色库用，机制属主 docs/voices.md）。
 - 注入提示词照搬画布的节点判定（正向提示词正则/系统槽/combo），**不另写一套**，否则与画布行为漂移。取图走 `/__comfy/` 代理（带选机 key 头），提交→轮询 history→取 view 第一张输出。
 - 两后端共用同一套落盘／保留历史／批量／停止；`generateOne` 只做后端分发。**别在某一后端分支里单独改落盘语义。**
 - 并发只在 ComfyUI 后端开池，**图片/视频 API 后端保持串行**（中转限流与计费）。单卡失败不中断整批；顶部「停止」一次 abort 全停（signal 要贯穿 sleep）。选机与换机容错全在画布池模块（见 `docs/canvas.md`）。
 - **takeover「存后删除原文件」**：落盘成功后删 ComfyUI 输出目录原件（项目已存一份，防双份）。约束＝清理端点**仅本机 ComfyUI、只动 output 目录**；**宁留双份也不误删**（找不到/失败就跳过，前端只 toast，绝不拦生成）。story 侧从 ComfyUI 回来的每个结果都带来源，由落盘方 fire-and-forget 触发。开关各页独立（画布另有自己的开关）。
-- **提交前盖唯一输出后缀**（`comfy-workflow.js` `stampOutputPrefix`，四条提交路径共用）：输出节点按 filename_prefix+计数器命名，前缀相同且计数器复位时并行任务撞名＝取串图、takeover 还会删错人。故提交前给字符串型 `filename_prefix` 追加时间+随机 tag（连线值/无该控件不动）。
+- **提交前盖唯一输出后缀**（`stampOutputPrefix`，四条路径共用）：输出节点前缀相同且计数器复位时并行任务撞名＝取串图、takeover 还会删错人；故提交前给字符串型 `filename_prefix` 追加时间+随机 tag（连线值不动）。
+- **提交前盖随机种子**（`randomizeSeeds`，同四条路径）：「种子模式=随机」是前端控件，`/prompt` 不认，页面永远用文件固定种子——int8+加速节点会固定踩脏种子出颗粒图。故提交前给数值型种子键（`*seed`/「种子值」）现取新值，面板/节点/模板钉过的键保留；种子键面板一律裸数字框+「随机」，不出滑块。
 
 ## 落盘 / 批量 / 弹框
 - 落盘走文件系统层的二进制写（与文本写同一套句柄逻辑）。同 ID 重生成**不覆盖**：命名取下一个空位，保留历史版本。
