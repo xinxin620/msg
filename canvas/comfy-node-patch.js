@@ -27,6 +27,10 @@
     batch_size: "批量", shift: "shift",
     megapixels: "清晰度（百万像素）", multiple: "倍数", aspect_ratio: "画面比例",
     value: "value（秒）",
+    // VHS_LoadVideo 系（卡面中文由 VHS 自带 i18n，面板须自己映射）
+    frame_load_cap: "帧数读取上限", skip_first_frames: "跳过前 X 帧",
+    select_every_nth: "抽帧间隔", force_rate: "强制帧率",
+    custom_width: "自定义宽度", custom_height: "自定义高度",
   };
   const SEED_RE = /^(noise_)?(rand|random)?_?seed$/i;
 
