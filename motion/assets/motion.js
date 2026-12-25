@@ -1260,7 +1260,7 @@
     await flushSegs();
   }
 
-  // 组摘驱动：只断本组引用；文件在别的组/段还引用时保留（删文件走「删孤儿图」同口径的孤儿清理）
+  // 组摘驱动（段卡退出组等旧路径仍可调）
   async function removeGroupDrive(g) {
     const old = g.drive;
     for (const s of segsOfGroup(g)) {
@@ -1304,7 +1304,7 @@
     nameInput.className = "group-name";
     nameInput.value = g.name;
     nameInput.addEventListener("input", () => { g.name = safeName(nameInput.value) || g.name; markDirty(); });
-    nameInput.addEventListener("change", () => { nameInput.value = g.name; flushSegs(); });
+    nameInput.addEventListener("change", async () => { nameInput.value = g.name; await flushSegs(); render(); });
     hr.appendChild(el("b", "group-tag", g.id));
     hr.appendChild(nameInput);
     const segs = segsOfGroup(g);
@@ -1313,17 +1313,7 @@
     hr.appendChild(btn("btn-danger btn-mini", "删组", () => delGroup(g), "连组内段一起删，不删文件"));
     card.appendChild(hr);
 
-    const dr = el("div", "row");
-    if (g.drive) {
-      dr.appendChild(filePick("换一条", "video/*", (f) => replaceGroupDrive(g, f).catch((e) => toast(errText(e), true))));
-      dr.appendChild(btn("btn-ghost btn-mini", "摘掉", async () => {
-        if (!window.confirm(`摘掉「${g.name}」的驱动视频？组内 ${segs.length} 段变「缺驱动」；文件保留在 drive/。`)) return;
-        await removeGroupDrive(g);
-      }));
-    } else {
-      dr.appendChild(filePick("挂一条驱动视频", "video/*", (f) => replaceGroupDrive(g, f).catch((e) => toast(errText(e), true))));
-    }
-    card.appendChild(dr);
+    if (!g.drive) card.appendChild(filePick("挂一条驱动视频", "video/*", (f) => replaceGroupDrive(g, f).catch((e) => toast(errText(e), true))));
 
     const pr = el("div", "ref-strip");
     pr.appendChild(el("span", "ref-cap", "组池"));
@@ -1374,7 +1364,7 @@
       + (state.T != null ? ` · 合计 ${MAP.fmtSec(state.T)} 秒` : "")));
     box.appendChild(row);
     box.appendChild(el("p", "hint",
-      "同一个视频要管多段：导入一次成组，组卡里「＋加一段」或把段「并入组」。换/摘驱动都在组卡做，段卡只读。"
+      "同一个视频要管多段：导入一次成组，组卡里「＋加一段」或把段「并入组」。要换驱动就删组重导。段卡只读。"
       + "要改刀口回剪辑软件裁好再导（浏览器不裁视频）。没挂驱动视频的段不能出片——那是纯文生视频，不是动作迁移。"));
     for (const g of curGroups()) box.appendChild(renderGroupCard(g));
     const loose = currentSegs().filter((s) => !s.gid);
