@@ -1364,7 +1364,7 @@
       + (state.T != null ? ` · 合计 ${MAP.fmtSec(state.T)} 秒` : "")));
     box.appendChild(row);
     box.appendChild(el("p", "hint",
-      "同一个视频要管多段：导入一次成组，组卡里「＋加一段」或把段「并入组」。要换驱动就删组重导。段卡只读。"
+      "同一个视频要管多段：导入一次成组，组卡里「＋加一段」或把段「并入组」。整组换驱动＝删组重导；只换某一段去切段表该行的「换一条」。段卡只读。"
       + "要改刀口回剪辑软件裁好再导（浏览器不裁视频）。没挂驱动视频的段不能出片——那是纯文生视频，不是动作迁移。"));
     for (const g of curGroups()) box.appendChild(renderGroupCard(g));
     const loose = currentSegs().filter((s) => !s.gid);
@@ -1911,7 +1911,7 @@
     wrap.appendChild(sec("02", "切段表", `每段 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒 · 红＝越界`));
     const box = el("div", "panel");
     box.appendChild(el("p", "hint", tr_
-      ? "时长来自各条驱动视频，这里只看不改（改了秒数不会让视频变短）。换某组的驱动视频到上面 01 区组卡里点。"
+      ? "时长来自各条驱动视频，这里只看不改（改了秒数不会让视频变短）。每行「驱动视频」列可就地操作：「换一条」只换本段驱动（会脱组单飞），「摘掉」退组不删文件，「删除」只删本行。"
       : "改「起」＝把上一段末尾的刀口挪到这；改「止」＝下一段起点跟着走，永远无缝。"));
 
     const table = el("table", "cut-table");
@@ -1961,17 +1961,21 @@
 
       const wTd = el("td");
       if (tr_) {
-        // 驱动归组持有：这里只读展示（换/摘去 01 区组卡），避免同名覆盖误伤同组段
+        // 驱动行内直改：换一条只动本段（脱组单飞或就地换），导入给缺驱动段挂一条，删除仅删本行。
         const dr = el("div", "drive-cell");
         const g = groupOf(seg);
         dr.appendChild(el("span", seg.drive ? "dname" : "dnone",
           seg.drive ? seg.drive : "未挂驱动视频"));
         if (seg.drive) {
+          dr.appendChild(filePick("换一条", "video/*", (f) => soloDriveSeg(seg, f).catch((e) => toast(errText(e), true))));
           dr.appendChild(btn("btn-ghost btn-mini", "摘掉", async () => {
             if (!window.confirm(`把 ${seg.id} 退出组「${g ? g.name : seg.drive}」？该段变「缺驱动」，同组其他段不受影响。`)) return;
             await removeDrive(seg);
           }));
+        } else {
+          dr.appendChild(filePick("导入驱动", "video/*", (f) => soloDriveSeg(seg, f).catch((e) => toast(errText(e), true))));
         }
+        dr.appendChild(btn("btn-danger btn-mini", "删除", () => delSegRow(seg), "只删本行（段），drive/ 与 videos/ 文件保留"));
         wTd.appendChild(dr);
       } else {
         const wInput = document.createElement("input");
@@ -2033,6 +2037,44 @@
     markDirty();
     render();
     await flushSegs();
+  }
+  // 切段表「换一条/导入驱动」＝只换本段驱动：先脱组（不牵连同组他段），再挂新片。
+  // 新片落新名，旧组文件留着给同组他段。
+  async function soloDriveSeg(seg, file) {
+    const ext = (/\.(mp4|webm|mov|m4v|mkv)$/i.exec(file.name) || [])[1];
+    if (!ext) { toast("驱动视频得是 mp4/webm/mov/m4v/mkv", true); return; }
+    const dur = await AUD.probeVideoDuration(file);
+    seg.gid = "";
+    const fileName = uniqueDriveName(curGroups(), DATA.driveFileName(seg.id, ext));
+    await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${fileName}`), file, file.type || "video/mp4");
+    const ng = makeGroup(baseName(fileName).replace(/\.[^.]+$/, ""), fileName);
+    seg.gid = ng.id;
+    seg.drive = fileName;
+    seg.dur = dur;
+    const hit = state.driveClips[seg.id];
+    if (hit && hit.url) URL.revokeObjectURL(hit.url);
+    delete state.driveClips[seg.id];
+    state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
+    if (dur > MAP.SEG_MAX + 1e-9 || dur < MAP.SEG_MIN - 1e-9) toast(`新驱动 ${MAP.fmtSec(dur)}s，越出 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒（红），确认工作流吃得下`, true);
+    markDirty();
+    render();
+    await flushSegs();
+  }
+  // 切段表「删除」＝只删本行（段），重排剩余段；drive/ 与 videos/ 文件保留（未用走清理），
+  // 留下的空组壳不删（与段卡「摘掉」同口径：同组可再「＋加一段」补回）。
+  function delSegRow(seg) {
+    if (!window.confirm(`删掉 ${seg.id}？仅从切段表移除本段，drive/ 与 videos/ 里的文件保留。`)) return;
+    state.cur.segs = currentSegs().filter((s) => s !== seg);
+    const hit = state.driveClips[seg.id];
+    if (hit && hit.url) URL.revokeObjectURL(hit.url);
+    delete state.driveClips[seg.id];
+    state.pick.delete(seg.id);
+    state.open.delete(seg.id);
+    if (state.focus === seg.id) state.focus = "";
+    state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
+    markDirty();
+    render();
+    flushSegs();
   }
   function sumDeci() {
     return currentSegs().reduce((acc, s) => acc + MAP.toDeci(MAP.roundSec(s.to - s.from)), 0);
