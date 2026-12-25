@@ -837,10 +837,9 @@
 
     // ComfyUI 取参挪到视图已出之后：机器没开机/响应慢不再拖住开作品
     if (state.wf) {
-      try {
-        state.offGroups = await resolveOffGroups(state.wf);
-        await loadWfFields();
-      } catch (_) { /* 生成时会再报，不拦看段地图 */ }
+      try { state.offGroups = await resolveOffGroups(state.wf); }
+      catch (_) { /* 分组读不到：loadWfFields 会记 wfErr 并在出片区标红 */ }
+      await loadWfFields({ silent: true });
       if (!live()) return;
       render();
     }
@@ -2185,6 +2184,7 @@
       render();
     });
     wfF.appendChild(wfSel);
+    if (state.wfErr) wfF.appendChild(el("p", "err wf-err", "读工作流参数失败：" + state.wfErr));
     fields.appendChild(wfF);
 
     const skF = el("div", "field");
@@ -2308,7 +2308,8 @@
     state.wfMissing = [];
   }
 
-  async function loadWfFields() {
+  // silent＝开作品自动取参不弹 toast（只落 wfErr 在出片区内联显示；用户手动切工作流才弹）
+  async function loadWfFields({ silent = false } = {}) {
     if (!state.wf || !IMG) { state.wfFields = []; state.groups = []; state.wfErr = ""; return; }
     try {
       const gm = await IMG.comfyWorkflowGroups(state.wf);
@@ -2332,7 +2333,7 @@
       state.wfFields = [];
       state.groups = [];
       state.wfErr = errText(e);
-      toast("读工作流参数失败：" + state.wfErr, true);
+      if (!silent) toast("读工作流参数失败：" + state.wfErr, true);
     }
   }
 

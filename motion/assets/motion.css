@@ -93,6 +93,7 @@ button { color: inherit; }
 .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border-strong); border-top-color: var(--text); border-radius: 50%; animation: mspin 0.8s linear infinite; vertical-align: -2px; margin-right: 6px; }
 @keyframes mspin { to { transform: rotate(360deg); } }
 .err { color: var(--danger); font-size: 13.5px; }
+.wf-err { margin: 6px 0 0; line-height: 1.5; }
 .warn { color: var(--gold); font-size: 13.5px; }
 .ok { color: var(--success); font-size: 13.5px; }
 .hint { color: var(--muted); font-size: 13px; }
