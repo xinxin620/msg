@@ -65,6 +65,7 @@
     toastEl.classList.toggle("is-bad", !!bad);
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3200);
+    if (bad && JOBS() && JOBS().logError) { try { JOBS().logError("workshop", text); } catch (_) {} }
   }
 
   function el(tag, cls, text) {

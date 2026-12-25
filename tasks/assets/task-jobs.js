@@ -23,6 +23,8 @@
     retry: "manshiguang:task-jobs:retry",// 热数据：{[id]: ts} 队列页请求重试（模块页打开作品时取走）
   };
   const MAX_JOBS = 120;      // 上限：先淘汰最老的已结束任务
+  const MAX_LOGS = 60;       // 页面级错误日志行（kind:"log"）独立配额，不与任务行互挤
+  const LOG_DEDUPE_MS = 30000; // 同模块同文案 30s 内只留一条，防连点刷屏
   const MAX_LOG = 80;        // 单任务日志条数上限（滚动窗口）
   const STALL_MS = 20000;    // 心跳超过这个数＝owner 没了（刷新/关页/崩溃）
 
@@ -82,15 +84,18 @@
   function save(jobs) {
     writeJson(LS.jobs, { v: 1, jobs });
   }
-  // 只留最新 MAX_JOBS 条：已结束先淘汰，全在进行中也硬封顶（留最近开的），防异常堆积
+  // 只留最新 MAX_JOBS 条：已结束先淘汰，全在进行中也硬封顶（留最近开的），防异常堆积。
+  // 日志行（kind:"log"）单独走 MAX_LOGS 配额，先摘出来再淘汰任务行。
   function prune(jobs) {
-    if (jobs.length <= MAX_JOBS) return jobs;
     const byNew = (a, b) => (b.startedAt || 0) - (a.startedAt || 0) || (b.endedAt || 0) - (a.endedAt || 0);
+    const logs = jobs.filter((j) => j.kind === "log").sort(byNew).slice(0, MAX_LOGS);
+    jobs = jobs.filter((j) => j.kind !== "log");
+    if (jobs.length <= MAX_JOBS) return jobs.concat(logs).sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
     const live = jobs.filter((j) => j.status === "queued" || j.status === "running").sort(byNew);
     const dead = jobs.filter((j) => j.status !== "queued" && j.status !== "running").sort(byNew);
     const keepDead = dead.slice(0, Math.max(0, MAX_JOBS - live.length));
     return live.slice(0, MAX_JOBS).concat(keepDead.slice(0, Math.max(0, MAX_JOBS - Math.min(live.length, MAX_JOBS))))
-      .sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
+      .concat(logs).sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
   }
   function mutate(id, fn) {
     const jobs = load();
@@ -124,6 +129,30 @@
     jobs.push(job);
     save(prune(jobs));
     beat(job.id); // 创建者＝当下活着的 owner，立刻上心跳，免得刚登记的 queued 被误判「已中断」
+    return job.id;
+  }
+  // 页面级错误日志：一条 kind:"log" 的轻量行（不是任务），供队列页「日志」筛选统一回看。
+  // 只该在错误级 toast 处调用；同模块同文案 30s 去重，防连点刷屏。
+  function logError(module, text, ctx) {
+    const c = (ctx && typeof ctx === "object") ? ctx : {};
+    const jobs = load();
+    const t = str(text, 300);
+    const dup = jobs.some((j) => j.kind === "log" && j.module === module && j.error === t && now() - (j.startedAt || 0) < LOG_DEDUPE_MS);
+    if (dup) return null;
+    const job = {
+      id: uid(), kind: "log",
+      module: str(module || "story", 20),
+      work: str(c.work, 120),
+      segNo: "",
+      label: str(c.label || "页面操作", 80),
+      status: "failed",
+      stage: "", note: "",
+      stages: [], log: [],
+      startedAt: now(), endedAt: 0,
+      error: t, meta: {},
+    };
+    jobs.push(job);
+    save(prune(jobs));
     return job.id;
   }
   function log(id, text, cls) {
@@ -252,10 +281,10 @@
     const bm = beatMap || beats();
     const out = Object.assign({}, job);
     out.moduleLabel = (MODULES[job.module] || {}).label || job.module;
-    out.statusLabel = STATUS_LABEL[job.status] || job.status;
+    out.statusLabel = job.kind === "log" ? "报错" : (STATUS_LABEL[job.status] || job.status);
     out.beatAt = bm[job.id] || 0;
     out.live = !!out.beatAt && now() - out.beatAt < STALL_MS;
-    out.stalled = (job.status === "running" || job.status === "queued") && !out.live;
+    out.stalled = job.kind !== "log" && (job.status === "running" || job.status === "queued") && !out.live;
     out.stopReq = false;
     out.durMs = (job.endedAt || now()) - (job.startedAt || now());
     return out;
@@ -271,8 +300,10 @@
     });
     let out = jobs;
     if (o.module && o.module !== "all") out = out.filter((j) => j.module === o.module);
-    if (o.status === "live") out = out.filter((j) => j.status === "queued" || j.status === "running");
-    else if (o.status && o.status !== "all") out = out.filter((j) => j.status === o.status);
+    // 日志行（kind:"log"）只在「日志」筛选出现；任务状态筛选与「全部」都不混入
+    if (o.status === "logs") out = out.filter((j) => j.kind === "log");
+    else if (o.status && o.status !== "all") out = out.filter((j) => j.kind !== "log" && (o.status === "live" ? (j.status === "queued" || j.status === "running") : j.status === o.status));
+    else out = out.filter((j) => j.kind !== "log");
     return out.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
   }
   function get(id) {
@@ -292,7 +323,8 @@
     if (id in rm) { delete rm[id]; writeJson(LS.retry, rm); }
   }
   function clearFinished() {
-    const jobs = load().filter((j) => j.status === "queued" || j.status === "running");
+    // 只清已结束任务；页面级日志行（kind:"log"）保留——「清除已结束」不该顺手抹掉报错中心
+    const jobs = load().filter((j) => j.kind === "log" || j.status === "queued" || j.status === "running");
     save(jobs);
     const keep = new Set(jobs.map((j) => j.id));
     const bm = readJson(LS.beats, {});
@@ -394,8 +426,8 @@
   }
 
   const api = {
-    LS, MAX_JOBS, MAX_LOG, STALL_MS, MODULES, STATUS_LABEL, STAGES,
-    start, stage, log, beat, setMeta, finish, fail, stopped, reopen,
+    LS, MAX_JOBS, MAX_LOGS, MAX_LOG, STALL_MS, MODULES, STATUS_LABEL, STAGES,
+    start, stage, log, logError, beat, setMeta, finish, fail, stopped, reopen,
     requestStop, shouldStop, clearStop, dropBeat, beats,
     requestRetry, takeRetries,
     list, get, findOpen, remove, clearFinished, prune,

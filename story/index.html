@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="assets/story.css?v=20261222-1" />
     <script>
       (() => {
-        const currentVersion = "20261224-6";
+        const currentVersion = "20261225-1";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -69,12 +69,14 @@
     <script defer src="../canvas/wf-templates.js?v=20261222-5"></script>
     <script defer src="../canvas/wf-select.js?v=20261223-2"></script>
     <script defer src="../canvas/comfy-pool.js?v=20261223-3"></script>
+    <!-- 跨模块任务台账（页面级报错并入）：story.js 的 toast(bad) 写侧要用 -->
+    <script src="../tasks/assets/task-jobs.js?v=20261225-2"></script>
     <script src="assets/story-fs.js?v=20261217-3"></script>
     <script src="assets/story-render.js?v=20261208-1"></script>
     <script src="assets/story-gen.js?v=20261221-1"></script>
     <script src="../canvas/yunwu-pricing.js?v=20261211-18"></script>
     <script src="assets/story-img.js?v=20261224-4"></script>
     <script src="assets/story-video.js?v=20261224-4"></script>
-    <script src="assets/story.js?v=20261223-1" defer></script>
+    <script src="assets/story.js?v=20261225-1" defer></script>
   </body>
 </html>

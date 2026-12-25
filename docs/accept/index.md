@@ -14,7 +14,7 @@
 | 画布视频 / 语音节点与浮卡 | canvas-videoaudio.md | 18d、18e、18e2、18f |
 | ComfyUI（池 / 节点卡 / 参数面板） | canvas-comfy.md | 7b、7b2-7b5、19i |
 | 用量统计与云雾计价 | canvas-usage.md | 7a2e、7a2f |
-| 工作台外壳 / 目录授权 / 任务队列 | studio.md | 19、20、23、19m、19g |
+| 工作台外壳 / 目录授权 / 任务队列 | studio.md | 19、20、23、19m、19g、19l |
 | 图片工坊（卡片出图 / 参考图 / 落盘） | workshop.md | W1-W8 |
 | 音色库（音色卡 / 试听 / 落盘） | voices.md | V1-V10 |
 | 导演台入口 / 项目卡 / 剧集树 | story-desk.md | 19、19a |

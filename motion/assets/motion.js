@@ -129,6 +129,7 @@
     toastEl.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3400);
+    if (bad && JOBS && JOBS.logError) { try { JOBS.logError("motion", msg, { work: (state.cur && state.cur.name) || "" }); } catch (_) {} }
   }
   function errText(e) { return (e && e.message) || String(e); }
   // 保序分片并发：同时最多 limit 个 worker，结果按入参顺序返回（等价 Promise.all + 限流）。

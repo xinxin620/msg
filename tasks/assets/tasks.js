@@ -41,6 +41,7 @@
     { key: "done", label: "成功" },
     { key: "failed", label: "失败" },
     { key: "stopped", label: "已停止" },
+    { key: "logs", label: "日志" },
   ];
   const Q_MODULES = [
     { key: "all", label: "全部模块" },
@@ -53,17 +54,19 @@
   ];
 
   function statusBadge(j) {
+    if (j.kind === "log") return el("span", "q-badge bad", "报错");
     const cls = j.stalled ? "stall" : (j.status === "done" ? "ok" : j.status === "failed" ? "bad" : j.status === "stopped" ? "stop" : "live");
     const text = j.stalled ? "已中断" : j.statusLabel;
     return el("span", "q-badge " + cls, text);
   }
   // 耗时：进行中走表（含排队），已结束定格在 endedAt-startedAt，mm:ss
   function durText(j, tick) {
-    if (!JOBS) return "";
+    if (!JOBS || j.kind === "log") return "";
     const end = j.endedAt || (j.status === "queued" || j.status === "running" ? tick : j.startedAt);
     return JOBS.fmtDur(end - j.startedAt);
   }
   function stageNote(j, tick) {
+    if (j.kind === "log") return j.label || "页面操作"; // 日志行阶段位让给操作类型
     if (j.status === "done" || j.status === "failed" || j.status === "stopped") return j.stage || "—";
     const cf = state.qComfy[j.id];
     if (cf) return cf.running ? "生成中（ComfyUI 队列）" : `排队第 ${cf.ahead}（ComfyUI）`;
@@ -91,7 +94,7 @@
     const clr = el("button", "q-chip q-clear", "清除已结束");
     clr.type = "button";
     clr.addEventListener("click", () => {
-      if (!window.confirm("清除全部已结束（成功/失败/已停止）任务记录？进行中任务不受影响。")) return;
+      if (!window.confirm("清除全部已结束（成功/失败/已停止）任务记录？进行中任务与「日志」报错记录不受影响。")) return;
       JOBS.clearFinished();
       toast("已清除已结束任务");
       renderQueue();
@@ -102,6 +105,19 @@
 
   function qDetail(j) {
     const d = el("div", "q-detail");
+    if (j.kind === "log") {
+      // 页面级报错行：无阶段轨迹，正文即错误；只给「去模块页」
+      d.appendChild(el("div", "q-err", "报错：" + j.error));
+      const acts = el("div", "q-acts");
+      const page = (JOBS.MODULES[j.module] || {}).page;
+      if (page) {
+        const a = el("a", "q-btn", "去" + ((JOBS.MODULES[j.module] || {}).label || j.module) + "页");
+        a.href = page; a.target = "_blank"; a.rel = "noopener";
+        acts.appendChild(a);
+      }
+      d.appendChild(acts);
+      return d;
+    }
     // 阶段步骤条
     const steps = el("div", "q-steps");
     const track = j.stages && j.stages.length ? j.stages : [{ name: "run", label: "执行", at: j.startedAt }];
@@ -217,7 +233,7 @@
       inner.appendChild(el("div", "empty", "任务登记层（task-jobs.js）未加载，请刷新页面重试。"));
       return inner;
     }
-    inner.appendChild(el("p", "head-note", "跨模块生成任务台账：记录随浏览器存储保留，刷新不丢。数字人视频页的出片任务已接入，剧情/画布侧接入同一登记层后自动出现在这里。"));
+    inner.appendChild(el("p", "head-note", "跨模块生成任务台账：记录随浏览器存储保留，刷新不丢。各模块页面级报错也汇入这里（切「日志」筛选回看）。"));
     inner.appendChild(qFiltersBar());
     const jobs = JOBS.list({ module: state.qModule, status: state.qStatus });
     if (!jobs.length) {
@@ -227,7 +243,7 @@
         e.appendChild(icon("s-icon-refresh"));
         e.appendChild(el("div", null, "还没有任务。去数字人视频页点「出这一段」或「生成已勾段」，这里就会列出排队/进行中/失败。"));
       } else {
-        e.appendChild(el("div", null, "这个筛选下没有任务。"));
+        e.appendChild(el("div", null, state.qStatus === "logs" ? "还没有页面级报错记录。" : "这个筛选下没有任务。"));
       }
       inner.appendChild(e);
     } else {

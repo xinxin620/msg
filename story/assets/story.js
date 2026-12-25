@@ -467,6 +467,8 @@
     toastEl.classList.toggle("is-error", !!isError);
     window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => { toastEl.hidden = true; }, isError ? 6000 : 3200);
+    // 错误级并入台账（队列页「日志」筛选回看）；登记层没载/写失败都静默，绝不影响本页
+    if (isError && window.__MS_TASK_JOBS__) { try { window.__MS_TASK_JOBS__.logError("story", message, { work: state.projectName || "" }); } catch (_) {} }
   }
 
   function refreshApiChip() {

@@ -37,8 +37,10 @@
 - **教训（留档）**：静态页别做「后续接入」占位 tab，tab 只在有真实视图时存在；汇总类只读扫描页若与浏览页重复，宁删勿并。
 
 ## `task-jobs.js`（跨模块登记层，`window.__MS_TASK_JOBS__`）
-- **真相源＝localStorage**，键分冷热：冷＝任务数组（上限 120，先淘汰最老已结束）；热＝心跳（2s）、停止、重试、`prompt_id→{id,base}`。**不落 `jobs.json`**：登记要覆盖提交前失败行（那刻无目录句柄）+ 队列页零授权列历史 + 同源 LS 跨 frame 自带 `storage` 推送；代价＝换浏览器丢台账（产物在盘，可接受）。
+- **真相源＝localStorage**，键分冷热：冷＝任务数组（任务行上限 120 先淘汰最老已结束；页面级日志行独立配额 `MAX_LOGS` 60）；热＝心跳（2s）、停止、重试、`prompt_id→{id,base}`。**不落 `jobs.json`**：登记要覆盖提交前失败行（那刻无目录句柄）+ 队列页零授权列历史 + 同源 LS 跨 frame 自带 `storage` 推送；代价＝换浏览器丢台账（产物在盘，可接受）。
 - 记录形状：`{id, module, work, segNo, label, status(queued/running/done/failed/stopped), stage, note, stages[], log[], startedAt, endedAt, error, meta}`；`meta` 固定 `backend/file/wf`。
+- **页面级报错并入**：`logError(module, text, ctx)` 写一条 `kind:"log"` 轻量行（非任务，`stalled` 恒 false，30s 同文案去重）；各模块 `toast(msg, bad)` 的 bad 分支调用（story 传 `state.projectName`、motion 传 `state.cur.name` 作 work）。
+  队列页「日志」筛选只看这些行；`list()` 里日志行只在 `status:"logs"` 出现，不混进任务/全部。story 页须先载 `task-jobs.js` 再载 `story.js`。
 - 阶段化进度取代假百分比：`STAGES.comfy`＝读工作流→上传素材→提交→排队→生成中→取回→落盘；`stage(id,name,note)` 同名只更新尾注，换名才追加。**别画按耗时线性涨封顶 99% 的假条。** motion 真信号经 `generateVideoComfy(args)` 的可选回调 `onStage`/`onSubmit`/`onBackend` 回传（不传＝零变化）。`.gen-live` 只在「本页 busy」或「心跳活」时渲染。
 - 「已中断」不落库：running/queued 且心跳超 20s＝`stalled`，读侧 `decorate()` 现算——不造假状态。
 - 跨页停止：队列页写 stop 位 → owner 页取走 abort 本段（批量中**只掐本段继续跑下一段**）；owner 不在线→直接落 `stopped`。信号与 abort 解耦，写侧不等网络。
