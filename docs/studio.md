@@ -32,10 +32,10 @@
 - 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 隐发送钮→workshop 下 ➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
 
 ## 数字人域（`motion/`）动作迁移分组
-- 一组＝驱动＋图池管多段。`段.md` 头组行 `> 组: id || 名 || 驱动 || 池`，段块 `- 组：gid`；无组行 `migrateGroups` 按连续同驱动聚组。`drive/` 按组共用；切段表与段卡同一分块折叠（组头条，未归组红），驱动列就地换/摘/删本段（组名不动）。`refs/` 平铺按名引用，同名 `-2` 不覆盖，池 × 只摘名单，删文件走清理未用参考图。取参失败标红。
+- 一组＝驱动＋图池管多段。`段.md` 头组行 `> 组: id || 名 || 驱动 || 池`，段块 `- 组：gid`；无组行 `migrateGroups` 按连续同驱动聚组。`drive/` 按组共用；切段表与段卡同一分块折叠（组头条，未归组红），驱动列就地换/摘/删本段（组名不动）。`refs/` 平铺按名引用，同名 `-2` 不覆盖，池 × 只摘名单，删文件走清理未用参考图（有孤儿才现）。取参失败标红。
 
 ## 任务队列域（`tasks/`）
-- 组成：`index.html` + `assets/tasks.js`（视图）+ `assets/task-jobs.js`（登记层）+ `tasks.css`。原「任务与成片」汇总视图（项目扫描/产物弹层）与 `tasks-data.js` 已整删——素材浏览归 media/ 独立页（属主与三源机制见 `docs/site.md`）；页只剩队列，无 tab 切换。
+- 组成：`index.html` + `assets/tasks.js`（视图）+ `assets/task-jobs.js`（登记层）+ `tasks.css`。原「任务与成片」汇总视图与 `tasks-data.js` 已整删——素材浏览归 media/ 独立页（属主与三源机制见 `docs/site.md`）；页只剩队列。
 - 队列视图：筛选（模块×状态胶囊）+ 列表 + 行详情（阶段步骤条/meta/失败原因/日志/停止·重试·去模块页）；2s ticker 常驻 + 监听台账键的 `storage` 事件（键名见 `docs/keys.md`）防抖 200ms 重绘；删除一律 confirm；空态分「从没跑过」/「筛选无结果」。
 - **教训（留档）**：静态页别做「后续接入」占位 tab，tab 只在有真实视图时存在；汇总类只读扫描页若与浏览页重复，宁删勿并。
 

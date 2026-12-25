@@ -2342,14 +2342,16 @@
     box.appendChild(row);
     box.appendChild(checkRow);
 
-    // 参考图只在各段设置：refs/ 是各段图共用目录，没段引用的＝孤儿，给个清理入口（原来靠全局条统一管理）
+    // 参考图只在各段设置：refs/ 是各段图共用目录，没段引用的＝孤儿。有图才占行，有孤儿才出清理按钮（组池 × 只摘名单不删文件，这里是唯一删孤儿文件的入口）
     const orphanN = orphanRefNames().length;
-    const refRow = el("div", "row");
-    refRow.appendChild(btn("btn-ghost btn-mini", "清理未使用参考图", () => {
-      pruneOrphanRefs().catch((e) => toast(errText(e), true));
-    }, "删掉 refs/ 里没有任何段引用的图片（不可恢复）"));
-    refRow.appendChild(el("span", "hint", `参考图在各段段卡里挂；refs/ 现 ${state.refs.length} 张${orphanN ? `，${orphanN} 张没被任何段引用` : ""}。`));
-    box.appendChild(refRow);
+    if (state.refs.length) {
+      const refRow = el("div", "row");
+      if (orphanN) refRow.appendChild(btn("btn-ghost btn-mini", "清理未使用参考图", () => {
+        pruneOrphanRefs().catch((e) => toast(errText(e), true));
+      }, "删掉 refs/ 里没有任何段引用的图片（不可恢复）"));
+      refRow.appendChild(el("span", "hint", `参考图在各段段卡里挂；refs/ 现 ${state.refs.length} 张${orphanN ? `，${orphanN} 张没被任何段引用` : ""}。`));
+      box.appendChild(refRow);
+    }
 
     if (state.wf) {
       const prow = el("div", "row");
