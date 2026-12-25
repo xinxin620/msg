@@ -1279,10 +1279,19 @@
   }
 
   function delGroup(g) {
-    const n = segsOfGroup(g).length;
-    if (!window.confirm(`删掉组「${g.name}」？组内 ${n} 段变「缺驱动」（可再并入别的组），drive/ 与 refs/ 的文件都不删。`)) return;
+    const gone = segsOfGroup(g);
+    if (!window.confirm(`删掉组「${g.name}」？组内 ${gone.length} 段一起删掉（要重来可再导入/加段），drive/ 与 refs/ 的文件都不删。`)) return;
     state.cur.groups = curGroups().filter((x) => x !== g);
-    for (const s of segsOfGroup(g)) { s.gid = ""; s.drive = ""; }
+    state.cur.segs = currentSegs().filter((s) => s.gid !== g.id);
+    for (const s of gone) {
+      const hit = state.driveClips[s.id];
+      if (hit && hit.url) URL.revokeObjectURL(hit.url);
+      delete state.driveClips[s.id];
+      state.pick.delete(s.id);
+      state.open.delete(s.id);
+      if (state.focus === s.id) state.focus = "";
+    }
+    state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
     markDirty();
     render();
     flushSegs();
@@ -1302,7 +1311,7 @@
     const segs = segsOfGroup(g);
     hr.appendChild(el("span", "hint", `${segs.length} 段 · ${g.drive || "未挂驱动"} · 池 ${g.pool.length} 张`));
     hr.appendChild(btn("btn-ghost btn-mini", "＋加一段", () => addSegToGroup(g).catch((e) => toast(errText(e), true))));
-    hr.appendChild(btn("btn-danger btn-mini", "删组", () => delGroup(g), "只断引用不删文件"));
+    hr.appendChild(btn("btn-danger btn-mini", "删组", () => delGroup(g), "连组内段一起删，不删文件"));
     card.appendChild(hr);
 
     const dr = el("div", "row");
@@ -1919,7 +1928,7 @@
     const table = el("table", "cut-table");
     const thead = el("thead");
     const hr = el("tr");
-    for (const h of tr_ ? ["段", "起（秒）", "止（秒）", "时长", "驱动视频"] : ["段", "起（秒）", "止（秒）", "时长", "本段词"]) hr.appendChild(el("th", null, h));
+    for (const h of tr_ ? ["段", "组", "起（秒）", "止（秒）", "时长", "驱动视频"] : ["段", "起（秒）", "止（秒）", "时长", "本段词"]) hr.appendChild(el("th", null, h));
     thead.appendChild(hr);
     table.appendChild(thead);
     const tbody = el("tbody");
@@ -1935,6 +1944,14 @@
         idTd.appendChild(el("span", "badge kind-" + seg.kind, seg.kind === "silent" ? "间奏" : ""));
       }
       tr.appendChild(idTd);
+      if (tr_) {
+        const g = groupOf(seg);
+        const gTd = el("td");
+        const gTag = el("span", "group-tag" + (g ? "" : " is-none"), g ? `${g.id} ${g.name}` : "未归组");
+        gTag.title = g ? `组「${g.name}」· ${g.drive || "未挂驱动"}` : "没归组：到段卡「并入组」或 01 区建组";
+        gTd.appendChild(gTag);
+        tr.appendChild(gTd);
+      }
 
       const mk = (val, isTo) => {
         const td = el("td");
@@ -1959,7 +1976,7 @@
         const dr = el("div", "drive-cell");
         const g = groupOf(seg);
         dr.appendChild(el("span", seg.drive ? "dname" : "dnone",
-          seg.drive ? `${g ? g.name : seg.gid || "未归组"} · ${seg.drive}` : "未挂驱动视频"));
+          seg.drive ? seg.drive : "未挂驱动视频"));
         if (seg.drive) {
           dr.appendChild(btn("btn-ghost btn-mini", "摘掉", async () => {
             if (!window.confirm(`把 ${seg.id} 退出组「${g ? g.name : seg.drive}」？该段变「缺驱动」，同组其他段不受影响。`)) return;
@@ -2592,6 +2609,12 @@
     idSpan.title = "在右栏预览这一段";
     idSpan.addEventListener("click", (e) => { e.stopPropagation(); state.focus = seg.id; render(); });
     head.appendChild(idSpan);
+    if (tr_) {
+      const g = groupOf(seg);
+      const gTag = el("span", "group-tag" + (g ? "" : " is-none"), g ? `${g.id} ${g.name}` : "未归组");
+      gTag.title = g ? `组「${g.name}」· 驱动 ${g.drive || "未挂"}` : "没归组：到 01 区建组，或在段卡里并入已有组";
+      head.appendChild(gTag);
+    }
     const t = el("span", "seg-title");
     t.appendChild(document.createTextNode(seg.title || `第 ${seg.index || 1} 段`));
     if (seg.noLyrics) {

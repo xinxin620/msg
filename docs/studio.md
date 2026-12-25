@@ -32,7 +32,7 @@
 - 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 隐发送钮→workshop 下 ➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
 
 ## 数字人域（`motion/`）动作迁移分组
-- 一组＝驱动视频＋图池，管多段（时长＝组视频时长）。组行 `段.md` 头部 `> 组: id || 名 || 驱动 || 池`，段块 `- 组：gid`；旧文件无组行 `migrateGroups` 按连续同驱动聚组（保存固化）。`drive/` 按组挂可共用，换/摘在 01 区组卡（段卡只读）；`refs/` 平铺、池按名引用，同名导入 `-2` 改名不覆盖，池 × 只摘名单，删文件走「清理未使用参考图」。
+- 一组＝驱动视频＋图池管多段；删组连段删（重排不删文件）。`段.md` 头组行 `> 组: id || 名 || 驱动 || 池`，段块 `- 组：gid`；无组行 `migrateGroups` 按连续同驱动聚组。`drive/` 按组共用，换/摘在 01 区组卡（段卡只读）；切段表「组」列＋段卡徽标（未归组红）。`refs/` 平铺按名引用，同名 `-2` 不覆盖，池 × 只摘名单，删文件走「清理未使用参考图」。
 
 ## 任务队列域（`tasks/`）
 - 组成：`index.html` + `assets/tasks.js`（视图）+ `assets/task-jobs.js`（登记层）+ `tasks.css`。原「任务与成片」汇总视图（项目扫描/产物弹层）与 `tasks-data.js` 已整删——素材浏览归 media/ 独立页（属主与三源机制见 `docs/site.md`）；页只剩队列，无 tab 切换。
