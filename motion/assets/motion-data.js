@@ -9,9 +9,9 @@
   // 旧 webdir: 卡恒 数字人/<作品>/，story 项目内与 剧集/ 平级，不占 EP 号）：
   //   数字人/<作品名>/作品.md   - 键：值 元数据（分支/总时长/音频/字幕/画幅/后端/工作流/时间线）
   //   数字人/<作品名>/段.md     标准 H3 单元块（parseH3 原样读回）+ 自有 meta 行「- 时间：起-止」「- 本段词：」
-  //                            动作迁移另在文件头部带组行「> 组: gid || 组名 || 驱动 || 图池1 | 图池2」，段用「- 组：gid」归组
+  //                            动作迁移另在文件头部带组行「> 组: gid || 组名 || （旧驱动槽，忽略） || 图池1 | 图池2」，段用「- 组：gid」归组
   //   数字人/<作品名>/采用.md   一行一条 `- SEG-001 | 文件:SEG-001-2.mp4`（人肉版本取舍）
-  //   数字人/<作品名>/{audio,refs,videos,drive}/   drive/＝动作迁移分支的驱动视频（按组挂，一组一条，多段共用）
+  //   数字人/<作品名>/{audio,refs,videos,drive}/   drive/＝动作迁移分支的驱动视频（按段挂，一段一条；组＝标签＋图池，不持有驱动）
   // 段状态一律从文件系统派生（作品.md 有无时间行、段.md 有无正文/有无「- 驱动：」、videos/ 现扫、采用.md 钉没钉）。
   // 「生成中/失败/排队」自 20261212-2 起走共享任务登记层（tasks/assets/task-jobs.js，localStorage 台账）持久化，
   // 不再刷没；台账只做执行记录，段产物状态仍以文件系统为准，两边都不造假状态。
@@ -82,10 +82,10 @@
      meta 行必须排在 ### 小节之前才进 unit.meta（story-render serializeH3Unit 注释已写明）。
      「- 时间：0-11.5」＝本段起-止（一位小数）；「- 本段词：」＝该段歌词/讲词（可空）。 */
 
-  /* ===== 动作迁移分组：一组＝一条驱动视频＋一个图池，管多段 =====
+  /* ===== 动作迁移分组：一组＝标签＋图池；驱动随段（段块 `- 驱动：` 是唯一真源） =====
      段.md 头部组行（parseH3 前摘除，不污染单元块）：
-       > 组: G1 || 组名 || A.mp4 || img-1.png | img-13.png
-     段块内 `- 组：G1` 归属；旧文件无组行 → migrateGroups 按连续同「- 驱动：」聚组。 */
+       > 组: G1 || 组名 || （旧驱动槽，恒空/忽略） || img-1.png | img-13.png
+     段块内 `- 组：G1` 归属；旧文件无组行 → migrateGroups 按连续同「- 驱动：」聚组（驱动只当聚组键）。 */
   const GROUP_LINE = /^>\s*组\s*[:：]\s*(.+)$/;
   const GROUP_SEP = " || ";
 
@@ -108,8 +108,8 @@
     return groups;
   }
 
-  // 旧段.md（无组行）迁移：连续同驱动的段聚成一组；驱动名相同但不连续的拆两组（共用文件，视图负责不误删）。
-  // 无驱动的段（纯文生视频段）并入前一组；全空则建一个默认组。图池＝组内段 refs 并集（旧全局池收编）。
+  // 旧段.md（无组行）迁移：连续同驱动的段聚成一组（驱动只是聚组键，组不拥有驱动）；同名不连续拆两组。
+  // 无驱动的段并入前一组；全空则建一个默认组。图池＝组内段 refs 并集（旧全局池收编）。
   function migrateGroups(segs) {
     const groups = [];
     let cur = null;
@@ -127,14 +127,13 @@
     return groups;
   }
 
-  // 组内挂图解析：段喂图仍记在段上（seg.refs ⊆ group.pool）；段驱动以组为准回填。
+  // 组只管池：段喂图记在段上（seg.refs ⊆ group.pool）；驱动随段，组不回灌。
   function hydrateSegsFromGroups(segs, groups) {
     if (!groups.length) return;
     const byId = Object.fromEntries(groups.map((g) => [g.id, g]));
     for (const s of segs) {
       const g = s.gid && byId[s.gid];
       if (!g) continue;
-      s.drive = g.drive;
       s.refs = (s.refs || []).filter((n) => !g.pool.length || g.pool.includes(n));
     }
     // 组行有但段没挂上的池图，段卡挑图时自然可见，不用回填
@@ -499,9 +498,7 @@
       // 旧版把段.md 里的驱动名空格压成下划线，盘上仍是原名 → 空格/下划线互认纠回，保存后即固化
       const norm = (s) => String(s).replace(/\s+/g, "_");
       const fix = (name) => (!name || out.driveFiles.includes(name) ? name : out.driveFiles.find((f) => norm(f) === norm(name)) || name);
-      for (const g of out.groups) g.drive = fix(g.drive) || "";
-      if (out.groups.length) hydrateSegsFromGroups(out.segs, out.groups); // 组驱动纠名后回灌段
-      for (const seg of out.segs) seg.drive = fix(seg.drive) || "";
+      for (const seg of out.segs) seg.drive = fix(seg.drive) || ""; // 驱动随段：只纠段自己的，组不掺和
     }
 
     return out;
