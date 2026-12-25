@@ -978,6 +978,21 @@
     return g;
   }
   function segsOfGroup(g) { return currentSegs().filter((s) => s.gid === g.id); }
+  // 按组分块（切段表与 04 段卡共用，组序＝建组序）：未归组段并成尾部一块 g:null。
+  function segBuckets() {
+    const buckets = [];
+    const byId = new Map();
+    const loose = [];
+    currentSegs().forEach((seg, i) => {
+      const g = groupOf(seg);
+      if (!g) { loose.push([seg, i]); return; }
+      let b = byId.get(g.id);
+      if (!b) { b = { g, items: [] }; buckets.push(b); byId.set(g.id, b); }
+      b.items.push([seg, i]);
+    });
+    if (loose.length) buckets.push({ g: null, items: loose });
+    return buckets;
+  }
   // 段挪组：摘掉不属于新池的旧引用，驱动随组回填
   function moveSegToGroup(seg, g) {
     seg.gid = g.id;
@@ -1056,8 +1071,44 @@
       if (!isTransfer()) col.appendChild(renderTimelineBlock());
       col.appendChild(renderGenBlock());
       const done = currentSegs().filter((s) => DATA.deriveSegState(s, cur, segOpts()) === "已采用").length;
-      col.appendChild(sec(isTransfer() ? "04" : "05", "分段", `${currentSegs().length} 段 · 已采用 ${done}`));
-      for (const seg of currentSegs()) col.appendChild(renderSegCard(seg));
+      const secEl = sec(isTransfer() ? "04" : "05", "分段", `${currentSegs().length} 段 · 已采用 ${done}`);
+      const blocks = isTransfer() && curGroups().length ? segBuckets() : null;
+      if (blocks) {
+        const allFolded = blocks.every((b) => state.fold.has(b.g ? b.g.id : ""));
+        secEl.appendChild(btn("btn-ghost btn-mini", allFolded ? "展开全部" : "全部收起", () => {
+          for (const b of blocks) {
+            const k = b.g ? b.g.id : "";
+            if (allFolded) state.fold.delete(k); else state.fold.add(k);
+          }
+          render();
+        }));
+      }
+      col.appendChild(secEl);
+      if (blocks) {
+        // 与切段表同一组分块、同一折叠态（state.fold）：组头条＝块边界，点它收起/展开本组段卡。
+        for (const b of blocks) {
+          const key = b.g ? b.g.id : "";
+          const folded = state.fold.has(key);
+          const blk = el("div", "seg-group");
+          const hd = el("div", "seg-grp-head");
+          const caret = icon("s-icon-caret");
+          if (!folded) caret.classList.add("is-open");
+          hd.appendChild(caret);
+          hd.appendChild(el("b", "group-tag" + (b.g ? "" : " is-none"), b.g ? `${b.g.id} ${b.g.name}` : "未归组"));
+          const ad = b.items.filter(([s]) => DATA.deriveSegState(s, cur, segOpts()) === "已采用").length;
+          hd.appendChild(el("span", "hint", `${b.items.length} 段 · 已采用 ${ad}${b.g ? " · " + (b.g.drive || "未挂驱动") : ""}`));
+          hd.addEventListener("click", (e) => {
+            if (e.target.closest("button")) return;
+            if (state.fold.has(key)) state.fold.delete(key); else state.fold.add(key);
+            render();
+          });
+          blk.appendChild(hd);
+          if (!folded) for (const [seg] of b.items) blk.appendChild(renderSegCard(seg));
+          col.appendChild(blk);
+        }
+      } else {
+        for (const seg of currentSegs()) col.appendChild(renderSegCard(seg));
+      }
     }
     layout.appendChild(col);
     layout.appendChild(renderRail());
@@ -1986,18 +2037,7 @@
 
     if (tr_ && curGroups().length) {
       // 按组分块：组头行（点＝收起/展开，收起只藏行不动数据）＋成员段行缩进；没归组的段并到尾部「未归组」块。
-      const buckets = [];
-      const byId = new Map();
-      const loose = [];
-      segs.forEach((seg, i) => {
-        const g = groupOf(seg);
-        if (!g) { loose.push([seg, i]); return; }
-        let b = byId.get(g.id);
-        if (!b) { b = { g, items: [] }; buckets.push(b); byId.set(g.id, b); }
-        b.items.push([seg, i]);
-      });
-      if (loose.length) buckets.push({ g: null, items: loose });
-      for (const b of buckets) {
+      for (const b of segBuckets()) {
         const key = b.g ? b.g.id : "";
         const folded = state.fold.has(key);
         const gr = el("tr", "grp-row");
@@ -2687,12 +2727,6 @@
     idSpan.title = "在右栏预览这一段";
     idSpan.addEventListener("click", (e) => { e.stopPropagation(); state.focus = seg.id; render(); });
     head.appendChild(idSpan);
-    if (tr_) {
-      const g = groupOf(seg);
-      const gTag = el("span", "group-tag" + (g ? "" : " is-none"), g ? `${g.id} ${g.name}` : "未归组");
-      gTag.title = g ? `组「${g.name}」· 驱动 ${g.drive || "未挂"}` : "没归组：到 01 区建组，或在段卡里并入已有组";
-      head.appendChild(gTag);
-    }
     const t = el("span", "seg-title");
     t.appendChild(document.createTextNode(seg.title || `第 ${seg.index || 1} 段`));
     if (seg.noLyrics) {
