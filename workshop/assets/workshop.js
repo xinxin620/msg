@@ -214,39 +214,35 @@
   /* ===== 单卡 DOM ===== */
   const STATUS_TEXT = () => D().STATUS_TEXT;
   const expandedCards = new Set(); // 本次会话内展开过结果区的卡
-  // 插入 DOM 后按 offsetTop 实际行数折叠：超过 2 行只留 9 图＋同尺寸「+N」占位格（末位让给占位），点占位格展开
+  // 插入 DOM 后按 offsetTop 实际行数折叠：超过 2 行只留 9 图＋同尺寸「+N」占位格＋底部「展开全部」条；展开后不再提供收起
   function updateMoreChips() {
     body.querySelectorAll(".pc-results").forEach((res) => {
       const card = state.cards.find((c) => c.id === res.dataset.card);
       if (!card) return;
       res.querySelector(".res-more")?.remove();
+      res.querySelector(".res-more-bar")?.remove();
       const cells = [...res.children].filter((n) => n.classList.contains("res-thumb"));
       const add = res.querySelector(".res-add");
       cells.forEach((n) => n.style.removeProperty("display")); // 先全部可见再量行
       const tops = [...new Set(cells.map((n) => n.offsetTop))].sort((a, b) => a - b);
       if (tops.length <= 2) { if (add) add.style.removeProperty("display"); return; } // 不足 2 行无需折叠
-      const expanded = expandedCards.has(card.id);
-      const chip = el("button", "res-more");
+      if (expandedCards.has(card.id)) return; // 展开过就保持全显（无收起）
+      const cut = tops[2];
+      let hidden = 0;
+      let lastShown = null;
+      cells.forEach((n) => { if (n.offsetTop >= cut) { n.style.display = "none"; hidden++; } else lastShown = n; });
+      if (lastShown) { lastShown.style.display = "none"; hidden++; } // 末位槽留给占位格
+      if (add) add.style.display = "none";
+      const expand = () => { expandedCards.add(card.id); patchCard(card); };
+      const chip = el("button", "res-more", `+${hidden}`);
       chip.type = "button";
-      if (expanded) {
-        if (add) add.style.removeProperty("display");
-        chip.textContent = "收起";
-      } else {
-        const cut = tops[2];
-        let hidden = 0;
-        let lastShown = null;
-        cells.forEach((n) => { if (n.offsetTop >= cut) { n.style.display = "none"; hidden++; } else lastShown = n; });
-        if (lastShown) { lastShown.style.display = "none"; hidden++; } // 末位槽留给占位格
-        if (add) add.style.display = "none";
-        chip.textContent = `+${hidden}`;
-        chip.title = `还有 ${hidden} 张 · 展开全部`;
-      }
-      chip.addEventListener("click", (e) => {
-        e.stopPropagation();
-        expanded ? expandedCards.delete(card.id) : expandedCards.add(card.id);
-        patchCard(card);
-      });
+      chip.title = `还有 ${hidden} 张 · 展开全部`;
+      chip.addEventListener("click", (e) => { e.stopPropagation(); expand(); });
       res.appendChild(chip);
+      const bar = el("button", "res-more-bar", `还有 ${hidden} 张 · 展开全部`);
+      bar.type = "button";
+      bar.addEventListener("click", (e) => { e.stopPropagation(); expand(); });
+      res.appendChild(bar);
     });
   }
   function makeCard(card) {
