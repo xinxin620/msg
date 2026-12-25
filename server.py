@@ -819,11 +819,22 @@ class ManshiguangHandler(SimpleHTTPRequestHandler):
                 continue
             # find_comfy_output_file 只返回 ComfyUI 自己登记为 output 的文件（输出根直拼或 /api/assets 带 output 标签），
             # 项目已存一份，直接删；单文件失败不影响其余。
-            try:
-                source.unlink()
+            # WinError 32/33＝/view 刚发完图、ComfyUI 句柄未释放的竞态，退避重试等释放；仍失败跳过（宁留双份不误删）。
+            unlink_err = None
+            for attempt in range(4):
+                try:
+                    source.unlink()
+                    unlink_err = None
+                    break
+                except OSError as exc:
+                    unlink_err = exc
+                    if getattr(exc, "winerror", None) not in (32, 33):
+                        break
+                    time.sleep(0.15 * (attempt + 1))
+            if unlink_err is None:
                 deleted.append({"name": name, "from": str(source)})
-            except OSError as exc:
-                skipped.append({"name": name, "reason": str(exc)})
+            else:
+                skipped.append({"name": name, "reason": str(unlink_err)})
         self.send_json(HTTPStatus.OK, {"ok": True, "moved": len(deleted), "details": deleted, "skipped": skipped})
 
     def handle_comfy_proxy(self, request_path: str, method: str):
