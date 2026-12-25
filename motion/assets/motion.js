@@ -1327,7 +1327,7 @@
     markDirty();
     render();
     await flushSegs();
-    if (old) toast(`已摘「${g.name}」的驱动引用；文件 ${old} 仍在 drive/（没人用时可用「删孤儿图」清）`);
+    if (old) toast(`已摘「${g.name}」的驱动引用；文件 ${old} 仍在 drive/（要清掉请去文件夹手动删）`);
   }
 
   function delGroup(g) {
@@ -1824,28 +1824,6 @@
     await reloadRefs();
     return names;
   }
-  // refs/ 里没有任何段引用＝孤儿（全局条已删，只能靠引用判活），清掉防越攒越多
-  function orphanRefNames() {
-    const used = new Set();
-    for (const s of currentSegs()) for (const n of (s.refs || [])) used.add(n);
-    for (const g of curGroups()) for (const n of (g.pool || [])) used.add(n);
-    return state.refs.map((r) => r.name).filter((n) => !used.has(n));
-  }
-  async function pruneOrphanRefs() {
-    const orphans = orphanRefNames();
-    if (!orphans.length) { toast("没有未使用的参考图"); return; }
-    if (!window.confirm(`删掉 ${orphans.length} 张没被任何段引用的参考图？（refs/ 下这些文件将从磁盘删除，不可恢复）\n${orphans.join("\n")}`)) return;
-    for (const n of orphans) {
-      const r = state.refs.find((x) => x.name === n);
-      if (r) { try { await FS.removeFile(state.token, r.path); } catch (_) { /* 已被手删 */ } }
-      const u = state.refThumbs[n];
-      if (u) URL.revokeObjectURL(u);
-      delete state.refThumbs[n];
-    }
-    await reloadRefs();
-    markDirty(); render();
-    toast(`已删 ${orphans.length} 张未使用参考图`);
-  }
   // 图池逐张删：refs/ 是共用存放处，可能多段引用 → 删文件后那些段引用变红虚线悬空，各自点 × 摘
   async function delPoolRef(r) {
     const users = currentSegs().filter((s) => (s.refs || []).includes(r.name)).map((s) => s.id);
@@ -2335,23 +2313,10 @@
       if (state.abort) { state.abort.abort(); toast("正在停止…"); return; }
       batchGen().catch((e) => { if (e && e.name !== "AbortError") toast(errText(e), true); });
     }));
-    const checkRow = el("div", "row");
-    checkRow.appendChild(btn("btn-ghost btn-mini", "全勾", () => { state.pick = new Set(currentSegs().map((s) => s.id)); render(); }));
-    checkRow.appendChild(btn("btn-ghost btn-mini", "全不勾", () => { state.pick = new Set(); render(); }));
-    checkRow.appendChild(el("span", "hint", "已勾 " + state.pick.size + "/" + currentSegs().length + " 段；一段一段跑，单段失败不拦后面的。"));
+    row.appendChild(btn("btn-ghost btn-mini", "全勾", () => { state.pick = new Set(currentSegs().map((s) => s.id)); render(); }));
+    row.appendChild(btn("btn-ghost btn-mini", "全不勾", () => { state.pick = new Set(); render(); }));
+    row.appendChild(el("span", "hint", "已勾 " + state.pick.size + "/" + currentSegs().length + " 段；一段一段跑，单段失败不拦后面的。"));
     box.appendChild(row);
-    box.appendChild(checkRow);
-
-    // 参考图只在各段设置：refs/ 是各段图共用目录，没段引用的＝孤儿。有图才占行，有孤儿才出清理按钮（组池 × 只摘名单不删文件，这里是唯一删孤儿文件的入口）
-    const orphanN = orphanRefNames().length;
-    if (state.refs.length) {
-      const refRow = el("div", "row");
-      if (orphanN) refRow.appendChild(btn("btn-ghost btn-mini", "清理未使用参考图", () => {
-        pruneOrphanRefs().catch((e) => toast(errText(e), true));
-      }, "删掉 refs/ 里没有任何段引用的图片（不可恢复）"));
-      refRow.appendChild(el("span", "hint", `参考图在各段段卡里挂；refs/ 现 ${state.refs.length} 张${orphanN ? `，${orphanN} 张没被任何段引用` : ""}。`));
-      box.appendChild(refRow);
-    }
 
     if (state.wf) {
       const prow = el("div", "row");
