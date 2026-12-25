@@ -821,7 +821,7 @@
       scan = await DATA.scanWork(FS, RENDER, MAP, state.token, name, { timeoutMs: 8000 });
     } catch (e) {
       if (!live()) return;
-      state.cur = { name, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], driveFiles: [], error: errText(e) };
+      state.cur = { name, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], driveFiles: [], groups: [], error: errText(e) };
       render();
       toast("读取作品失败：" + errText(e), true);
       return;
@@ -900,7 +900,7 @@
   // 开作品/切作品时复位本页瞬态（占位与回填共用，字段口径同旧版）
   function resetWorkState(name) {
     state.view = "work";
-    state.cur = { name, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], driveFiles: [], error: "" };
+    state.cur = { name, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], driveFiles: [], groups: [], error: "" };
     state.dirty = false;
     state.buffer = null;
     state.wave = null;
@@ -953,7 +953,7 @@
   function markDirty() { state.dirty = true; }
   // 驱动/本段参考图这类「文件已落盘」的改动：段.md 紧跟写盘，刷新后段记录不丢（其余改动仍走保存按钮）
   async function flushSegs() {
-    try { await FS.writeText(state.token, workRel(state.cur.name, DATA.SEG_FILE), DATA.serializeSegFile(currentSegs(), RENDER)); }
+    try { await FS.writeText(state.token, workRel(state.cur.name, DATA.SEG_FILE), DATA.serializeSegFile(currentSegs(), RENDER, isTransfer() ? curGroups() : null)); }
     catch (e) { toast(`段.md 即时写入失败：${errText(e)}`, true); }
   }
   // 场景参考这类 meta 改动：立刻进 作品.md，刷新不丢（saveAll 同函数，幂等）
@@ -962,6 +962,30 @@
     catch (e) { toast(`作品.md 即时写入失败：${errText(e)}`, true); }
   }
   function currentSegs() { return (state.cur && state.cur.segs) || []; }
+  /* ---- 动作迁移分组：一组＝一条驱动视频＋一个图池，管多段；段喂图 ⊆ 组池 ---- */
+  function curGroups() { return (state.cur && state.cur.groups) || []; }
+  function groupOf(seg) { return curGroups().find((g) => g.id === seg.gid) || null; }
+  function newGroupId() {
+    const used = new Set(curGroups().map((g) => g.id));
+    let n = used.size + 1;
+    while (used.has(`G${n}`)) n += 1;
+    return `G${n}`;
+  }
+  function makeGroup(name, drive) {
+    const g = { id: newGroupId(), name: name || `组${curGroups().length + 1}`, drive: drive || "", pool: [] };
+    state.cur.groups = [...curGroups(), g];
+    return g;
+  }
+  function segsOfGroup(g) { return currentSegs().filter((s) => s.gid === g.id); }
+  // 段挪组：摘掉不属于新池的旧引用，驱动随组回填
+  function moveSegToGroup(seg, g) {
+    seg.gid = g.id;
+    seg.drive = g.drive;
+    seg.refs = (seg.refs || []).filter((n) => g.pool.includes(n));
+    if (!seg.refs.length) delete seg.refs;
+    seg.refsOff = (seg.refsOff || []).filter((n) => seg.refs && seg.refs.includes(n));
+    if (!seg.refsOff || !seg.refsOff.length) delete seg.refsOff;
+  }
 
   /* ---- 截取区间：段地图活在 [a,b] 截出来的时间线上，切片时把秒数加回 a ---- */
   function trimA() { return state.trim && state.trim.a > 0 ? MAP.roundSec(state.trim.a) : 0; }
@@ -1146,8 +1170,8 @@
     });
     return acc;
   }
-  function uniqueDriveName(segs, name) {
-    const used = new Set(segs.map((s) => s.drive).filter(Boolean));
+  function uniqueDriveName(groups, name) {
+    const used = new Set(groups.map((g) => g.drive).filter(Boolean));
     if (!used.has(name)) return name;
     const dot = name.lastIndexOf(".");
     const stem = dot > 0 ? name.slice(0, dot) : name;
@@ -1157,6 +1181,7 @@
     return `${stem}-${n}${ext}`;
   }
 
+  // 导入驱动视频：每条视频建一个组（组名＝文件名去 ext），并给该组挂首段；同组再加段走组卡「＋加一段」
   async function importDrives(files) {
     const cur = state.cur;
     const segs = currentSegs().slice();
@@ -1166,13 +1191,14 @@
       const ext = (/\.(mp4|webm|mov|m4v|mkv)$/i.exec(f.name) || [])[1];
       if (!ext) { toast(`「${f.name}」不是 mp4/webm/mov/m4v/mkv，跳过`, true); continue; }
       const dur = await AUD.probeVideoDuration(f);
-      const base = (safeName(f.name).replace(/\.[^.]+$/, "") || "drive") + "." + ext.toLowerCase();
-      const fileName = uniqueDriveName(segs, base);
+      const stem = safeName(f.name).replace(/\.[^.]+$/, "") || "drive";
+      const fileName = uniqueDriveName(curGroups(), stem + "." + ext.toLowerCase());
       await FS.writeBinary(state.token, workRel(cur.name, `${DATA.DRIVE_DIR}/${fileName}`), f, f.type || "video/mp4");
       if (dur > MAP.SEG_MAX + 1e-9 || dur < MAP.SEG_MIN - 1e-9) over.push(`${fileName} ${MAP.fmtSec(dur)}s`);
+      const g = makeGroup(stem, fileName);
       segs.push({
         id: "", index: 0, from: 0, to: 0, dur, kind: "body", noLyrics: false, lines: [],
-        prompt: "", contrast: "", title: "", words: "", drive: fileName,
+        prompt: "", contrast: "", title: "", words: "", drive: fileName, gid: g.id,
       });
       added += 1;
     }
@@ -1185,22 +1211,166 @@
     render();
     flushSegs();
     if (over.length) toast(`${over.length} 条时长不在 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒：${over.join("、")}——确认工作流吃得下`, true);
-    else toast(`已导入 ${added} 条驱动视频，共 ${segs.length} 段`);
+    else toast(`已导入 ${added} 条驱动视频，各建一组，共 ${segs.length} 段`);
+  }
+
+  // 组内加一段：时长现读该组驱动视频（同段共用同一条视频）
+  async function addSegToGroup(g) {
+    if (!g.drive) { toast(`组「${g.name}」还没挂驱动视频，先挂一条`, true); return; }
+    let dur = 0;
+    try {
+      const blob = await FS.readBlob(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${g.drive}`));
+      dur = await AUD.probeVideoDuration(blob);
+    } catch (e) { toast(`驱动视频 ${g.drive} 读不到：${errText(e)}`, true); return; }
+    const segs = currentSegs();
+    segs.push({
+      id: "", index: 0, from: 0, to: 0, dur, kind: "body", noLyrics: false, lines: [],
+      prompt: "", contrast: "", title: "", words: "", drive: g.drive, gid: g.id,
+    });
+    state.T = MAP.fromDeci(relayoutTransfer(segs));
+    state.cur.segs = segs;
+    markDirty();
+    render();
+    await flushSegs();
+    if (dur > MAP.SEG_MAX + 1e-9 || dur < MAP.SEG_MIN - 1e-9) toast(`新段 ${MAP.fmtSec(dur)}s，越出 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒（红）`, true);
+  }
+
+  // 组换驱动：别的组共用旧文件 → 新名落盘、旧文件不动；没人共用 → 沿用原名覆盖。组内各段随组换片、时长重取。
+  async function replaceGroupDrive(g, file) {
+    const ext = (/\.(mp4|webm|mov|m4v|mkv)$/i.exec(file.name) || [])[1];
+    if (!ext) { toast("驱动视频得是 mp4/webm/mov/m4v/mkv", true); return; }
+    const dur = await AUD.probeVideoDuration(file);
+    const old = g.drive;
+    const shared = curGroups().some((x) => x !== g && x.drive && x.drive === old);
+    let fileName = old || uniqueDriveName(curGroups(), DATA.driveFileName(g.id, ext));
+    if (shared) fileName = uniqueDriveName(curGroups(), (old || DATA.driveFileName(g.id, ext)).replace(/\.[^.]+$/, "") + "-2." + ext.toLowerCase());
+    await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${fileName}`), file, file.type || "video/mp4");
+    if (!shared && old && old !== fileName) { try { await FS.removeFile(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${old}`)); } catch (_) { /* 已手删 */ } }
+    g.drive = fileName;
+    for (const s of segsOfGroup(g)) {
+      s.drive = fileName;
+      s.dur = dur;
+      const hit = state.driveClips[s.id]; // 同名换片：作废预览缓存，否则播的还是旧 blob
+      if (hit && hit.url) URL.revokeObjectURL(hit.url);
+      delete state.driveClips[s.id];
+    }
+    state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
+    if (dur > MAP.SEG_MAX + 1e-9 || dur < MAP.SEG_MIN - 1e-9) toast(`新驱动 ${MAP.fmtSec(dur)}s，越出 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒（红），确认工作流吃得下`, true);
+    markDirty();
+    render();
+    await flushSegs();
+  }
+
+  // 组摘驱动：只断本组引用；文件在别的组/段还引用时保留（删文件走「删孤儿图」同口径的孤儿清理）
+  async function removeGroupDrive(g) {
+    const old = g.drive;
+    for (const s of segsOfGroup(g)) {
+      const hit = state.driveClips[s.id];
+      if (hit && hit.url) URL.revokeObjectURL(hit.url);
+      delete state.driveClips[s.id];
+      s.drive = "";
+    }
+    g.drive = "";
+    state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
+    markDirty();
+    render();
+    await flushSegs();
+    if (old) toast(`已摘「${g.name}」的驱动引用；文件 ${old} 仍在 drive/（没人用时可用「删孤儿图」清）`);
+  }
+
+  function delGroup(g) {
+    const n = segsOfGroup(g).length;
+    if (!window.confirm(`删掉组「${g.name}」？组内 ${n} 段变「缺驱动」（可再并入别的组），drive/ 与 refs/ 的文件都不删。`)) return;
+    state.cur.groups = curGroups().filter((x) => x !== g);
+    for (const s of segsOfGroup(g)) { s.gid = ""; s.drive = ""; }
+    markDirty();
+    render();
+    flushSegs();
+  }
+
+  // 组卡：组名（可改）＋驱动视频（挂/换/摘）＋图池（导入/摘除）＋本组段（＋加一段）
+  function renderGroupCard(g) {
+    const card = el("div", "panel group-card");
+    const hr = el("div", "row");
+    const nameInput = document.createElement("input");
+    nameInput.className = "group-name";
+    nameInput.value = g.name;
+    nameInput.addEventListener("input", () => { g.name = safeName(nameInput.value) || g.name; markDirty(); });
+    nameInput.addEventListener("change", () => { nameInput.value = g.name; flushSegs(); });
+    hr.appendChild(el("b", "group-tag", g.id));
+    hr.appendChild(nameInput);
+    const segs = segsOfGroup(g);
+    hr.appendChild(el("span", "hint", `${segs.length} 段 · ${g.drive || "未挂驱动"} · 池 ${g.pool.length} 张`));
+    hr.appendChild(btn("btn-ghost btn-mini", "＋加一段", () => addSegToGroup(g).catch((e) => toast(errText(e), true))));
+    hr.appendChild(btn("btn-danger btn-mini", "删组", () => delGroup(g), "只断引用不删文件"));
+    card.appendChild(hr);
+
+    const dr = el("div", "row");
+    if (g.drive) {
+      dr.appendChild(filePick("换一条", "video/*", (f) => replaceGroupDrive(g, f).catch((e) => toast(errText(e), true))));
+      dr.appendChild(btn("btn-ghost btn-mini", "摘掉", async () => {
+        if (!window.confirm(`摘掉「${g.name}」的驱动视频？组内 ${segs.length} 段变「缺驱动」；文件保留在 drive/。`)) return;
+        await removeGroupDrive(g);
+      }));
+    } else {
+      dr.appendChild(filePick("挂一条驱动视频", "video/*", (f) => replaceGroupDrive(g, f).catch((e) => toast(errText(e), true))));
+    }
+    card.appendChild(dr);
+
+    const pr = el("div", "ref-strip");
+    pr.appendChild(el("span", "ref-cap", "组池"));
+    pr.appendChild(filePick("导入图池", "image/*", async (files) => {
+      const names = await importRefFiles(files); // 同名自动 -2 改名，绝不覆盖
+      for (const n of names) if (!g.pool.includes(n)) g.pool.push(n);
+      markDirty(); render(); await flushSegs();
+      toast(`已进「${g.name}」池：${names.join("、")}`);
+    }, true));
+    if (!g.pool.length) pr.appendChild(el("span", "hint", "还没图——本组段卡挑图会是空的"));
+    g.pool.forEach((name) => {
+      const r = state.refs.find((x) => x.name === name);
+      const chip = el("span", "badge ref-pick" + (r ? "" : " is-miss"));
+      if (r) chip.appendChild(refThumbNode(r));
+      chip.appendChild(el("span", "ref-nm", r ? name : `${name}（文件已不在）`));
+      chip.title = r ? "组池成员；段卡里点它才挂到段上。× ＝从池摘除（组内引用它的段一起摘）" : "refs/ 里已找不到，点 × 从池摘除";
+      if (r) chip.appendChild(refViewBtn(r));
+      const x = el("button", "ref-x", "×");
+      x.type = "button";
+      x.title = "从本组池摘除（不删磁盘文件；组内段的引用一并摘掉）";
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        g.pool = g.pool.filter((n) => n !== name);
+        for (const s of segs) {
+          s.refs = (s.refs || []).filter((n) => n !== name);
+          if (!s.refs.length) delete s.refs;
+          s.refsOff = (s.refsOff || []).filter((n) => n !== name);
+          if (!s.refsOff.length) delete s.refsOff;
+        }
+        markDirty(); render(); flushSegs();
+      });
+      chip.appendChild(x);
+      pr.appendChild(chip);
+    });
+    card.appendChild(pr);
+    return card;
   }
 
   function renderTransferSource() {
     const wrap = el("div");
-    wrap.appendChild(sec("01", "驱动视频", "一段一条驱动视频，段时长＝该视频时长"));
+    wrap.appendChild(sec("01", "驱动分组", "一组＝一条驱动视频＋一个图池，管多段；段时长＝该视频时长"));
     const box = el("div", "panel");
     const row = el("div", "row");
-    row.appendChild(filePick("导入驱动视频（可多选）", "video/*", importDrives, true));
+    row.appendChild(filePick("导入驱动视频（可多选，每条建一组）", "video/*", importDrives, true));
     const withDrive = currentSegs().filter((s) => s.drive).length;
     row.appendChild(el("span", "hint",
-      `挂了 ${withDrive}/${currentSegs().length} 段` + (state.T != null ? ` · 合计 ${MAP.fmtSec(state.T)} 秒` : "")));
+      `${curGroups().length} 组 · 挂了 ${withDrive}/${currentSegs().length} 段`
+      + (state.T != null ? ` · 合计 ${MAP.fmtSec(state.T)} 秒` : "")));
     box.appendChild(row);
     box.appendChild(el("p", "hint",
-      "要改刀口：回剪辑软件把那条视频裁好再导（浏览器不裁视频，改了时间数字也不会让视频变短）。"
-      + "没挂驱动视频的段不能出片——那是纯文生视频，不是动作迁移。"));
+      "同一个视频要管多段：导入一次成组，组卡里「＋加一段」或把段「并入组」。换/摘驱动都在组卡做，段卡只读。"
+      + "要改刀口回剪辑软件裁好再导（浏览器不裁视频）。没挂驱动视频的段不能出片——那是纯文生视频，不是动作迁移。"));
+    for (const g of curGroups()) box.appendChild(renderGroupCard(g));
+    const loose = currentSegs().filter((s) => !s.gid);
+    if (loose.length) box.appendChild(el("p", "warn", `有 ${loose.length} 段没归组：${loose.map((s) => s.id).join("、")}——到段卡「并入组」或这里给它们建组。`));
     if (currentSegs().length) {
       box.appendChild(btn("btn-danger btn-mini", "清空切段（保留已导入的视频）", () => {
         if (!window.confirm("清掉切段表？drive/ 与 videos/ 里的文件保留。")) return;
@@ -1546,8 +1716,8 @@
     const cRow = el("div", "row");
     cRow.appendChild(el("span", null, meta["场景参考"] || "未选"));
     cRow.appendChild(filePick("选场景图", "image/*", async (file) => {
-      await importRefFiles([file]);
-      meta["场景参考"] = safeName(file.name);
+      const names = await importRefFiles([file]);
+      meta["场景参考"] = names[0];
       markDirty(); render(); await flushWorkMeta();
     }));
     if (meta["场景参考"]) {
@@ -1581,11 +1751,22 @@
         .map((f) => ({ name: f.name, path: workRel(state.cur.name, `${DATA.REFS_DIR}/${f.name}`) }));
     } catch (_) { state.refs = []; }
   }
-  // 导入参考图统一入口：落盘进 refs/ → 重扫 → 返回新名（导入即落盘，段是否引用由调用方决定）
+  // 同名不覆盖：refs/ 平铺共用，命中盘上已有名 → 自动改名 img-13-2.png（组池按名引用，改名后挂新名）
+  function uniqueRefName(name) {
+    const used = new Set(state.refs.map((r) => r.name));
+    if (!used.has(name)) return name;
+    const dot = name.lastIndexOf(".");
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : "";
+    let n = 2;
+    while (used.has(`${stem}-${n}${ext}`)) n += 1;
+    return `${stem}-${n}${ext}`;
+  }
+  // 导入参考图统一入口：落盘进 refs/（同名自动改名，绝不覆盖）→ 重扫 → 返回新名
   async function importRefFiles(files) {
     const names = [];
     for (const f of files) {
-      const name = safeName(f.name);
+      const name = uniqueRefName(safeName(f.name));
       await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.REFS_DIR}/${name}`), f, f.type || "image/png");
       if (!names.includes(name)) names.push(name);
     }
@@ -1596,6 +1777,7 @@
   function orphanRefNames() {
     const used = new Set();
     for (const s of currentSegs()) for (const n of (s.refs || [])) used.add(n);
+    for (const g of curGroups()) for (const n of (g.pool || [])) used.add(n);
     return state.refs.map((r) => r.name).filter((n) => !used.has(n));
   }
   async function pruneOrphanRefs() {
@@ -1731,7 +1913,7 @@
     wrap.appendChild(sec("02", "切段表", `每段 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒 · 红＝越界`));
     const box = el("div", "panel");
     box.appendChild(el("p", "hint", tr_
-      ? "时长来自各条驱动视频，这里只看不改（改了秒数不会让视频变短）。换某段的驱动视频到下面段卡里点。"
+      ? "时长来自各条驱动视频，这里只看不改（改了秒数不会让视频变短）。换某组的驱动视频到上面 01 区组卡里点。"
       : "改「起」＝把上一段末尾的刀口挪到这；改「止」＝下一段起点跟着走，永远无缝。"));
 
     const table = el("table", "cut-table");
@@ -1773,12 +1955,14 @@
 
       const wTd = el("td");
       if (tr_) {
+        // 驱动归组持有：这里只读展示（换/摘去 01 区组卡），避免同名覆盖误伤同组段
         const dr = el("div", "drive-cell");
-        dr.appendChild(el("span", seg.drive ? "dname" : "dnone", seg.drive || "未挂驱动视频"));
-        dr.appendChild(filePick("换", "video/*", async (f) => { await replaceDrive(seg, f); }));
+        const g = groupOf(seg);
+        dr.appendChild(el("span", seg.drive ? "dname" : "dnone",
+          seg.drive ? `${g ? g.name : seg.gid || "未归组"} · ${seg.drive}` : "未挂驱动视频"));
         if (seg.drive) {
           dr.appendChild(btn("btn-ghost btn-mini", "摘掉", async () => {
-            if (!window.confirm(`摘掉 ${seg.id} 的驱动视频？该段变「缺驱动」，不能出片。`)) return;
+            if (!window.confirm(`把 ${seg.id} 退出组「${g ? g.name : seg.drive}」？该段变「缺驱动」，同组其他段不受影响。`)) return;
             await removeDrive(seg);
           }));
         }
@@ -1810,17 +1994,19 @@
     return wrap;
   }
 
+  // 段卡「换」＝换本段的组；同组共用一条视频，换驱动去组卡
   async function replaceDrive(seg, file) {
+    const g = groupOf(seg);
+    if (g) { await replaceGroupDrive(g, file); return; }
     const ext = (/\.(mp4|webm|mov|m4v|mkv)$/i.exec(file.name) || [])[1];
     if (!ext) { toast("驱动视频得是 mp4/webm/mov/m4v/mkv", true); return; }
     const dur = await AUD.probeVideoDuration(file);
-    const old = seg.drive;
-    const fileName = old || DATA.driveFileName(seg.id, ext);
+    const fileName = uniqueDriveName(curGroups(), DATA.driveFileName(seg.id, ext));
     await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${fileName}`), file, file.type || "video/mp4");
-    if (old && old !== fileName) { try { await FS.removeFile(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${old}`)); } catch (_) { /* 已手删 */ } }
+    const ng = makeGroup(seg.id, fileName);
+    seg.gid = ng.id;
     seg.drive = fileName;
     seg.dur = dur;
-    // 换视频沿用原文件名落盘，driveClips 按「段 ID+文件名」命中会拿到旧 blob 的 objectURL——先作废缓存
     const hit = state.driveClips[seg.id];
     if (hit && hit.url) URL.revokeObjectURL(hit.url);
     delete state.driveClips[seg.id];
@@ -1831,12 +2017,13 @@
     await flushSegs();
   }
   // 摘掉＝删 drive/ 里那条 + 本段断链（段保留，变「缺驱动」，可再单独挂）
+  // 段卡「摘掉」＝本段退出分组（不再喂驱动），不删文件、不影响同组其他段
   async function removeDrive(seg) {
-    if (seg.drive) { try { await FS.removeFile(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${seg.drive}`)); } catch (_) { /* 已手删 */ } }
+    seg.gid = "";
+    seg.drive = "";
     const hit = state.driveClips[seg.id];
     if (hit && hit.url) URL.revokeObjectURL(hit.url);
     delete state.driveClips[seg.id];
-    seg.drive = "";
     markDirty();
     render();
     await flushSegs();
@@ -1917,7 +2104,7 @@
     cur.meta["截取起"] = trimA() > 0 ? MAP.fmtSec(trimA()) : "";
     cur.meta["截取止"] = state.trim.b != null ? MAP.fmtSec(state.trim.b) : "";
     await FS.writeText(state.token, workRel(cur.name, DATA.WORK_FILE), DATA.serializeWorkMeta(cur.meta));
-    await FS.writeText(state.token, workRel(cur.name, DATA.SEG_FILE), DATA.serializeSegFile(currentSegs(), RENDER));
+    await FS.writeText(state.token, workRel(cur.name, DATA.SEG_FILE), DATA.serializeSegFile(currentSegs(), RENDER, isTransfer() ? curGroups() : null));
     state.dirty = false;
     touchRecent(state.proj); // 真写过盘＝项目最近编辑，回项目列表即置顶
     const scan = await DATA.scanWork(FS, RENDER, MAP, state.token, cur.name);
@@ -2533,9 +2720,12 @@
     }
     right.appendChild(g);
 
-    // 本段参考图：全局参考图条已删，喂图只认本段勾中的这些（refs/ 是各段图的共用存放目录）。
-    // 两行分开：上＝已挂（每张必带 ×，含 refs/ 里已不存在的悬空名，否则那条引用再也摘不掉）；下＝可选（点一下挂上）。
+    // 本段参考图：动作迁移只认本组池（group.pool），未归组段回落 refs/ 全量。
+    // 两行分开：上＝已挂（每张必带 ×，含盘上已不存在的悬空名，否则那条引用再也摘不掉）；下＝可选（点一下挂上）。
     const rw = el("div", "seg-refs");
+    const segGroup = groupOf(seg);
+    const poolNames = segGroup ? segGroup.pool : state.refs.map((r) => r.name);
+    const poolRefs = poolNames.map((n) => state.refs.find((r) => r.name === n)).filter(Boolean);
     const used = (seg.refs || []).slice();
     const offSet = new Set((seg.refsOff || []).filter((n) => used.includes(n))); // 已挂但取消喂
     const hitN = segRefItems(seg).length;
@@ -2592,9 +2782,9 @@
       rw.appendChild(onRow);
     }
     const offRow = el("div", "ref-strip");
-    offRow.appendChild(el("span", "ref-cap", "图池"));
-    const off = state.refs.filter((r) => !used.includes(r.name));
-    if (!off.length) offRow.appendChild(el("span", "hint", "refs/ 里已导入的都挂上了"));
+    offRow.appendChild(el("span", "ref-cap", segGroup ? `组池 ${segGroup.name}` : "图池"));
+    const off = poolRefs.filter((r) => !used.includes(r.name));
+    if (!off.length) offRow.appendChild(el("span", "hint", segGroup ? "本组池里已导入的都挂上了（加图去 01 区组卡）" : "refs/ 里已导入的都挂上了"));
     off.forEach((r) => {
       const chip = el("span", "badge ref-pick");
       chip.appendChild(refThumbNode(r));
@@ -2605,67 +2795,93 @@
         seg.refs = [...(seg.refs || []), r.name];
         markDirty(); render(); flushSegs();
       });
-      // 图池 ×＝从 refs/ 删这个文件（共用存放处）；其它段引用它会变红虚线悬空，可各自摘
-      const x = el("button", "ref-x", "×");
-      x.type = "button";
-      x.title = "从 refs/ 删掉这张图（不可恢复）";
-      x.addEventListener("click", (e) => {
-        e.stopPropagation();
-        delPoolRef(r);
-      });
-      chip.appendChild(x);
+      // 已归组段：池子归 01 区组卡管，这里只挑不删；未归组段 ×＝从 refs/ 删文件
+      if (!segGroup) {
+        const x = el("button", "ref-x", "×");
+        x.type = "button";
+        x.title = "从 refs/ 删掉这张图（不可恢复）";
+        x.addEventListener("click", (e) => {
+          e.stopPropagation();
+          delPoolRef(r);
+        });
+        chip.appendChild(x);
+      }
       offRow.appendChild(chip);
     });
-    // 图池＝refs/ 全量共用存放处，默认收起；否则每段都摊一池子图，看着像"全局图又回来了"
-    const fold = btn("btn-ghost btn-mini", state.refPick.has(seg.id) ? "收起图池" : "从图池挑图", (e) => {
+    // 组池默认收起；未归组段回落 refs/ 全量池
+    const fold = btn("btn-ghost btn-mini", state.refPick.has(seg.id) ? "收起图池" : (segGroup ? "从组池挑图" : "从图池挑图"), (e) => {
       e.stopPropagation();
       if (state.refPick.has(seg.id)) state.refPick.delete(seg.id); else state.refPick.add(seg.id);
       markDirty(); render();
-    }, "refs/ 是所有段共用的存放目录，这里只是挑图；不点不显示，挂没挂上只影响本段");
-    const imp = filePick("导入并挂本段", "image/*", async (files) => {
+    }, segGroup ? "本组图池在 01 区组卡维护；这里只是挑图，挂没挂上只影响本段" : "refs/ 是所有段共用的存放目录，这里只是挑图；不点不显示，挂没挂上只影响本段");
+    const imp = filePick(segGroup ? "导入进组池并挂本段" : "导入并挂本段", "image/*", async (files) => {
       const names = await importRefFiles(files);
+      if (segGroup) for (const n of names) if (!segGroup.pool.includes(n)) segGroup.pool.push(n);
       seg.refs = [...new Set([...(seg.refs || []), ...names])];
       markDirty(); render(); await flushSegs();
     }, true);
     const actRow = el("div", "ref-strip");
-    if (state.refs.length) actRow.appendChild(fold);
+    if (poolRefs.length) actRow.appendChild(fold);
     actRow.appendChild(imp);
     rw.appendChild(actRow);
     if (state.refPick.has(seg.id)) rw.appendChild(offRow);
     right.appendChild(rw);
 
-    // 动作迁移：本段驱动视频（预览＋换/摘），挂不上就不给出片按钮
+    // 动作迁移：驱动视频由组持有，段卡只读预览＋并入/退出组；没归组就不给出片按钮
     if (tr_) {
       const dw = el("div", "drive-box");
-      dw.appendChild(el("span", "hint", "本段驱动视频"));
+      dw.appendChild(el("span", "hint", "本段驱动视频（组持有）"));
       if (seg.drive) {
         const vb = videoBox("", true);
         dw.appendChild(vb.box);
         attachDrive(seg, vb.vd);
         const dr = el("div", "row");
-        dr.appendChild(el("span", "dname", seg.drive));
-        dr.appendChild(filePick("换一条", "video/*", (f) => replaceDrive(seg, f).catch((e) => toast(errText(e), true))));
+        dr.appendChild(el("span", "dname", `${segGroup ? segGroup.name + " · " : ""}${seg.drive}`));
         dr.appendChild(btn("btn-ghost btn-mini", "摘掉", () => {
-          if (!window.confirm(`摘掉 ${seg.id} 的驱动视频？该段变「缺驱动」，可再单独挂一条。`)) return;
+          if (!window.confirm(`把 ${seg.id} 退出组「${segGroup ? segGroup.name : seg.drive}」？该段变「缺驱动」（同组其他段不受影响），可再并入别的组。`)) return;
           removeDrive(seg).catch((e) => toast(errText(e), true));
         }));
         dw.appendChild(dr);
       } else {
-        dw.appendChild(el("p", "warn", "没挂驱动视频。到「驱动视频」区导入，或点下面的按钮给本段单独挂。"));
-        dw.appendChild(filePick("挂一条驱动视频", "video/*", async (f) => {
-          const ext = (/\.(mp4|webm|mov|m4v|mkv)$/i.exec(f.name) || [])[1];
-          if (!ext) { toast("驱动视频得是 mp4/webm/mov/m4v/mkv", true); return; }
-          const dur = await AUD.probeVideoDuration(f);
-          const fileName = uniqueDriveName(currentSegs(), DATA.driveFileName(seg.id, ext));
-          await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${fileName}`), f, f.type || "video/mp4");
-          seg.drive = fileName;
-          seg.dur = dur;
-          state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
-          markDirty();
-          render();
-          await flushSegs();
-        }));
+        dw.appendChild(el("p", "warn", "本段没归组，没驱动视频。到 01 区导入建组，或下面并入已有组/单独挂一条。"));
       }
+      const gr = el("div", "row");
+      if (curGroups().length) {
+        const sel = document.createElement("select");
+        const ph = el("option", null, seg.gid ? "并入其它组…" : "并入已有组…");
+        ph.value = "";
+        sel.appendChild(ph);
+        for (const g of curGroups()) {
+          if (g.id === seg.gid) continue;
+          const o = el("option", null, `${g.name}${g.drive ? " · " + g.drive : "（未挂驱动）"}`);
+          o.value = g.id;
+          sel.appendChild(o);
+        }
+        sel.addEventListener("change", async () => {
+          const g = curGroups().find((x) => x.id === sel.value);
+          if (!g) return;
+          moveSegToGroup(seg, g);
+          if (g.drive) {
+            // 段时长＝组驱动视频时长：并入即现读一次（同组各段共用同一时长）
+            const ref = segsOfGroup(g).find((s) => s !== seg && s.dur);
+            if (ref) seg.dur = ref.dur;
+            else {
+              try {
+                const blob = await FS.readBlob(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${g.drive}`));
+                seg.dur = await AUD.probeVideoDuration(blob);
+              } catch (_) { toast(`组驱动 ${g.drive} 读不到时长，先确认文件在 drive/`, true); }
+            }
+          }
+          state.T = MAP.fromDeci(relayoutTransfer(currentSegs()));
+          markDirty(); render(); await flushSegs();
+          toast(`${seg.id} 已并入「${g.name}」`);
+        });
+        gr.appendChild(sel);
+      }
+      if (!seg.gid) {
+        gr.appendChild(filePick("单独挂一条（新建组）", "video/*", (f) => replaceDrive(seg, f).catch((e) => toast(errText(e), true))));
+      }
+      if (gr.children.length) dw.appendChild(gr);
       right.appendChild(dw);
     }
 

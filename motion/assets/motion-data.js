@@ -9,8 +9,9 @@
   // 旧 webdir: 卡恒 数字人/<作品>/，story 项目内与 剧集/ 平级，不占 EP 号）：
   //   数字人/<作品名>/作品.md   - 键：值 元数据（分支/总时长/音频/字幕/画幅/后端/工作流/时间线）
   //   数字人/<作品名>/段.md     标准 H3 单元块（parseH3 原样读回）+ 自有 meta 行「- 时间：起-止」「- 本段词：」
+  //                            动作迁移另在文件头部带组行「> 组: gid || 组名 || 驱动 || 图池1 | 图池2」，段用「- 组：gid」归组
   //   数字人/<作品名>/采用.md   一行一条 `- SEG-001 | 文件:SEG-001-2.mp4`（人肉版本取舍）
-  //   数字人/<作品名>/{audio,refs,videos,drive}/   drive/＝动作迁移分支的驱动视频（一段一条）
+  //   数字人/<作品名>/{audio,refs,videos,drive}/   drive/＝动作迁移分支的驱动视频（按组挂，一组一条，多段共用）
   // 段状态一律从文件系统派生（作品.md 有无时间行、段.md 有无正文/有无「- 驱动：」、videos/ 现扫、采用.md 钉没钉）。
   // 「生成中/失败/排队」自 20261212-2 起走共享任务登记层（tasks/assets/task-jobs.js，localStorage 台账）持久化，
   // 不再刷没；台账只做执行记录，段产物状态仍以文件系统为准，两边都不造假状态。
@@ -81,6 +82,64 @@
      meta 行必须排在 ### 小节之前才进 unit.meta（story-render serializeH3Unit 注释已写明）。
      「- 时间：0-11.5」＝本段起-止（一位小数）；「- 本段词：」＝该段歌词/讲词（可空）。 */
 
+  /* ===== 动作迁移分组：一组＝一条驱动视频＋一个图池，管多段 =====
+     段.md 头部组行（parseH3 前摘除，不污染单元块）：
+       > 组: G1 || 组名 || A.mp4 || img-1.png | img-13.png
+     段块内 `- 组：G1` 归属；旧文件无组行 → migrateGroups 按连续同「- 驱动：」聚组。 */
+  const GROUP_LINE = /^>\s*组\s*[:：]\s*(.+)$/;
+  const GROUP_SEP = " || ";
+
+  function serializeGroupLine(g) {
+    return `> 组: ${[g.id, g.name || g.id, g.drive || "", (g.pool || []).join(" | ")].join(GROUP_SEP)}`;
+  }
+
+  function parseGroupLines(text) {
+    const groups = [];
+    String(text || "").replace(/\r\n?/g, "\n").split("\n").forEach((line) => {
+      const m = GROUP_LINE.exec(line);
+      if (!m) return;
+      const parts = m[1].split("||").map((s) => s.trim());
+      if (!parts[0]) return;
+      groups.push({
+        id: parts[0], name: parts[1] || parts[0], drive: parts[2] || "",
+        pool: (parts[3] || "").split("|").map((s) => s.trim()).filter(Boolean),
+      });
+    });
+    return groups;
+  }
+
+  // 旧段.md（无组行）迁移：连续同驱动的段聚成一组；驱动名相同但不连续的拆两组（共用文件，视图负责不误删）。
+  // 无驱动的段（纯文生视频段）并入前一组；全空则建一个默认组。图池＝组内段 refs 并集（旧全局池收编）。
+  function migrateGroups(segs) {
+    const groups = [];
+    let cur = null;
+    for (const s of segs) {
+      if (s.drive && (!cur || cur.drive !== s.drive)) {
+        cur = { id: `G${groups.length + 1}`, name: `组${groups.length + 1}`, drive: s.drive, pool: [] };
+        groups.push(cur);
+      } else if (!cur) {
+        cur = { id: `G${groups.length + 1}`, name: `组${groups.length + 1}`, drive: "", pool: [] };
+        groups.push(cur);
+      }
+      s.gid = cur.id;
+      for (const n of s.refs || []) if (!cur.pool.includes(n)) cur.pool.push(n);
+    }
+    return groups;
+  }
+
+  // 组内挂图解析：段喂图仍记在段上（seg.refs ⊆ group.pool）；段驱动以组为准回填。
+  function hydrateSegsFromGroups(segs, groups) {
+    if (!groups.length) return;
+    const byId = Object.fromEntries(groups.map((g) => [g.id, g]));
+    for (const s of segs) {
+      const g = s.gid && byId[s.gid];
+      if (!g) continue;
+      s.drive = g.drive;
+      s.refs = (s.refs || []).filter((n) => !g.pool.length || g.pool.includes(n));
+    }
+    // 组行有但段没挂上的池图，段卡挑图时自然可见，不用回填
+  }
+
   // render.serializeH3Unit 产出的块里插两行自有 meta（在第一个 ### 之前）。
   function serializeSegBlock(seg, render) {
     const base = render.serializeH3Unit({
@@ -95,6 +154,7 @@
     // 动作迁移：本段驱动视频（drive/ 下的文件名）。不落段.md 就刷新即丢，绝不靠内存态。
     // 文件名原样写：浏览器下载名常带空格，压成下划线会让重载后名字对不上盘上文件（旧版 bug）。
     if (seg.drive) inject.push(`- 驱动：${String(seg.drive).trim()}`);
+    if (seg.gid) inject.push(`- 组：${String(seg.gid).trim()}`);
     // 本段参考图（refs/ 下文件名，'|' 分隔——safeName 已滤掉 '|'，Windows 也不允许）。设了＝该段只用这些。
     if (seg.refs && seg.refs.length) inject.push(`- 参考图：${seg.refs.join(" | ")}`);
     // 已挂但取消喂的（refsOff ⊆ refs）：单独一行，旧文件无此行＝全喂，天然兼容
@@ -107,15 +167,20 @@
     return lines.slice(0, cut).concat(inject, lines.slice(cut)).join("\n");
   }
 
-  // 整篇段.md：各块之间恰一空行。
-  function serializeSegFile(segs, render) {
-    if (!segs.length) return "";
-    return segs.map((s) => serializeSegBlock(s, render)).join("\n\n") + "\n";
+  // 整篇段.md：组行置顶（有 groups 才写＝动作迁移分支由视图传入），各块之间恰一空行。
+  function serializeSegFile(segs, render, groups) {
+    if (!segs.length && !(groups && groups.length)) return "";
+    const head = (groups && groups.length) ? groups.map(serializeGroupLine).join("\n") + "\n\n" : "";
+    return head + segs.map((s) => serializeSegBlock(s, render)).join("\n\n") + "\n";
   }
 
-  // 用真 parseH3 读回，再把自有 meta 行拆成 seg 字段。
+  // 用真 parseH3 读回，再把自有 meta 行拆成 seg 字段；组行先摘除。
+  // 返回 groups：有组行用组行；旧文件无组行 → 按连续同驱动迁移聚组（不落盘，保存时固化）。
   function parseSegFile(text, render) {
-    const { units, stats } = render.parseH3(text || "");
+    const raw = String(text || "").replace(/\r\n?/g, "\n");
+    const groups = parseGroupLines(raw);
+    const body = raw.split("\n").filter((l) => !GROUP_LINE.test(l)).join("\n");
+    const { units, stats } = render.parseH3(body);
     const segs = units.map((u) => {
       const time = String(u.meta["时间"] || "").trim();
       const m = /^([\d.]+)-([\d.]+)$/.exec(time);
@@ -130,6 +195,7 @@
         dur: durM ? Number(durM[1]) : null,
         words: String(u.meta["本段词"] || "").trim(),
         drive: String(u.meta["驱动"] || "").trim(),
+        gid: String(u.meta["组"] || "").trim(),
         refs: String(u.meta["参考图"] || "").split("|").map((s) => s.trim()).filter(Boolean),
         refsOff: String(u.meta["参考图未选"] || "").split("|").map((s) => s.trim()).filter(Boolean),
         prompt: u.prompt || "",
@@ -137,7 +203,9 @@
         truncated: !!u.truncated,
       };
     });
-    return { segs, stats };
+    const out = groups.length ? groups : (segs.some((s) => s.drive) ? migrateGroups(segs) : []);
+    if (groups.length) hydrateSegsFromGroups(segs, groups);
+    return { segs, stats, groups: out };
   }
 
   // 切掉某段整块（复用 render.removeH3UnitBlock 的边界口径），其余字节不动。
@@ -394,7 +462,7 @@
 
   async function scanWorkInner(fs, render, map, token, workDir) {
     const base = workRel(await prefixOf(fs, token), workDir);
-    const out = { work: workDir, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], driveFiles: [], error: "" };
+    const out = { work: workDir, meta: {}, segs: [], stats: null, adopted: {}, videos: {}, audioFiles: [], driveFiles: [], groups: [], error: "" };
     try {
       if (!(await fs.hasPermission(token))) { out.error = "未授权"; return out; }
     } catch (_) { out.error = "授权待确认"; return out; }
@@ -417,7 +485,7 @@
     const segText = (sr && sr.text) || "";
     if (segText.trim()) {
       const parsed = parseSegFile(segText, render);
-      out.segs = parsed.segs; out.stats = parsed.stats;
+      out.segs = parsed.segs; out.stats = parsed.stats; out.groups = parsed.groups || [];
     }
     out.adopted = parseAdopted((ar && ar.text) || "");
 
@@ -425,16 +493,15 @@
 
     if (au) out.audioFiles = au.files.filter((f) => new RegExp("\\.(" + AUDIO_EXT_ALT + ")$", "i").test(f.name)).map((f) => f.name);
 
-    // 动作迁移的驱动视频目录：现扫，视图据此判断段.md 里写的「- 驱动：」文件还在不在
+    // 动作迁移的驱动视频目录：现扫，视图据此判断组行/段块里写的驱动文件还在不在
     if (dv) {
       out.driveFiles = dv.files.filter((f) => new RegExp("\\.(" + VID_EXT_ALT + ")$", "i").test(f.name)).map((f) => f.name);
       // 旧版把段.md 里的驱动名空格压成下划线，盘上仍是原名 → 空格/下划线互认纠回，保存后即固化
       const norm = (s) => String(s).replace(/\s+/g, "_");
-      for (const seg of out.segs) {
-        if (!seg.drive || out.driveFiles.includes(seg.drive)) continue;
-        const hit = out.driveFiles.find((f) => norm(f) === norm(seg.drive));
-        if (hit) seg.drive = hit;
-      }
+      const fix = (name) => (!name || out.driveFiles.includes(name) ? name : out.driveFiles.find((f) => norm(f) === norm(name)) || name);
+      for (const g of out.groups) g.drive = fix(g.drive) || "";
+      if (out.groups.length) hydrateSegsFromGroups(out.segs, out.groups); // 组驱动纠名后回灌段
+      for (const seg of out.segs) seg.drive = fix(seg.drive) || "";
     }
 
     return out;
@@ -523,6 +590,7 @@
     VID_EXT_ALT, AUDIO_EXT_ALT, WORK_KEYS,
     escapeRegExp, parseWorkMeta, serializeWorkMeta,
     serializeSegBlock, serializeSegFile, parseSegFile, removeSegBlock,
+    serializeGroupLine, parseGroupLines, migrateGroups, hydrateSegsFromGroups,
     parseAdopted, serializeAdopted,
     segVidRe, versionNum, listSegVideos, adoptedVideo, nextSegVideoName,
     PROJECT_FILE, UNGROUPED, classifyDirs, projWorks, scanLayout, ensureProject, copyTree, moveWork,
