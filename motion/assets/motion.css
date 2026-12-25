@@ -387,6 +387,14 @@ details summary:hover { color: var(--text); }
 
 /* ===== 动作迁移：驱动视频 ===== */
 .cut-table .tval { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-soft); }
+.cut-table tr.grp-row > td { background: var(--surface-raised); border-bottom: 1px solid var(--border-strong); padding: 3px 8px; }
+.cut-table tr.grp-row { cursor: pointer; }
+.cut-table tr.grp-row:hover > td { background: #ecebe8; }
+.grp-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.grp-bar .icon { color: var(--muted-deep); transition: transform 0.18s; flex: 0 0 auto; }
+.grp-bar .icon.is-open { transform: rotate(90deg); }
+.grp-bar .hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cut-table tr.seg-sub .seg-id { margin-left: 18px; }
 .drive-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .dname { font-size: 12.5px; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
 .dnone { font-size: 12.5px; color: var(--danger); font-weight: 600; }

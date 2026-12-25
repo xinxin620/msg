@@ -87,6 +87,7 @@
     jobIds: {},             // 段 ID -> 登记层任务 ID（跨刷新真相源在 task-jobs.js）
     abort: null,            // 批量共享 AbortController
     open: new Set(),        // 展开的段卡
+    fold: new Set(),        // 切段表收起的组 gid（""＝未归组块；仅显示态，不动数据）
     clips: {},              // 段 ID -> {file, url}
     driveClips: {},         // 段 ID -> 驱动视频预览 objectURL（与成片分开缓存）
     refThumbs: {},          // 参考图名 -> 缩略图 objectURL（仅成功才占位；失败不缓存，防破图永久化）
@@ -915,6 +916,7 @@
     state.notes2 = {};
     state.jobIds = {};
     state.open = new Set();
+    state.fold = new Set();
     state.pick = new Set();
     state.clips = {};
     state.driveClips = {};
@@ -1911,19 +1913,21 @@
     wrap.appendChild(sec("02", "切段表", `每段 ${MAP.SEG_MIN}–${MAP.SEG_MAX} 秒 · 红＝越界`));
     const box = el("div", "panel");
     box.appendChild(el("p", "hint", tr_
-      ? "时长来自各条驱动视频，这里只看不改（改了秒数不会让视频变短）。每行「驱动视频」列可就地操作：「换一条」只换本段驱动（会脱组单飞），「摘掉」退组不删文件，「删除」只删本行。"
+      ? "时长来自各条驱动视频，这里只看不改（改了秒数不会让视频变短）。按组分块，点组头收起/展开。每行「驱动视频」列可就地操作：「换一条」只换本段驱动（组名不变），「摘掉」退组不删文件，「删除」只删本行。"
       : "改「起」＝把上一段末尾的刀口挪到这；改「止」＝下一段起点跟着走，永远无缝。"));
 
     const table = el("table", "cut-table");
     const thead = el("thead");
     const hr = el("tr");
-    for (const h of tr_ ? ["段", "组", "起（秒）", "止（秒）", "时长", "驱动视频"] : ["段", "起（秒）", "止（秒）", "时长", "本段词"]) hr.appendChild(el("th", null, h));
+    for (const h of tr_ ? ["段", "起（秒）", "止（秒）", "时长", "驱动视频"] : ["段", "起（秒）", "止（秒）", "时长", "本段词"]) hr.appendChild(el("th", null, h));
     thead.appendChild(hr);
     table.appendChild(thead);
     const tbody = el("tbody");
     const segs = currentSegs();
-    segs.forEach((seg, i) => {
+
+    const rowOf = (seg, i, sub) => {
       const tr = el("tr");
+      if (sub) tr.classList.add("seg-sub");
       const dur = MAP.roundSec(seg.to - seg.from);
       if (dur < MAP.SEG_MIN - 1e-9 || dur > MAP.SEG_MAX + 1e-9) tr.classList.add("bad");
       const idTd = el("td");
@@ -1933,14 +1937,6 @@
         idTd.appendChild(el("span", "badge kind-" + seg.kind, seg.kind === "silent" ? "间奏" : ""));
       }
       tr.appendChild(idTd);
-      if (tr_) {
-        const g = groupOf(seg);
-        const gTd = el("td");
-        const gTag = el("span", "group-tag" + (g ? "" : " is-none"), g ? `${g.id} ${g.name}` : "未归组");
-        gTag.title = g ? `组「${g.name}」· ${g.drive || "未挂驱动"}` : "没归组：到段卡「并入组」或 01 区建组";
-        gTd.appendChild(gTag);
-        tr.appendChild(gTd);
-      }
 
       const mk = (val, isTo) => {
         const td = el("td");
@@ -1961,7 +1957,7 @@
 
       const wTd = el("td");
       if (tr_) {
-        // 驱动行内直改：换一条只动本段（脱组单飞或就地换），导入给缺驱动段挂一条，删除仅删本行。
+        // 驱动行内直改：换一条只动本段（独苗组就地换、多人组单飞保组名），导入给缺驱动段挂一条，删除仅删本行。
         const dr = el("div", "drive-cell");
         const g = groupOf(seg);
         dr.appendChild(el("span", seg.drive ? "dname" : "dnone",
@@ -1985,8 +1981,52 @@
         wTd.appendChild(wInput);
       }
       tr.appendChild(wTd);
-      tbody.appendChild(tr);
-    });
+      return tr;
+    };
+
+    if (tr_ && curGroups().length) {
+      // 按组分块：组头行（点＝收起/展开，收起只藏行不动数据）＋成员段行缩进；没归组的段并到尾部「未归组」块。
+      const buckets = [];
+      const byId = new Map();
+      const loose = [];
+      segs.forEach((seg, i) => {
+        const g = groupOf(seg);
+        if (!g) { loose.push([seg, i]); return; }
+        let b = byId.get(g.id);
+        if (!b) { b = { g, items: [] }; buckets.push(b); byId.set(g.id, b); }
+        b.items.push([seg, i]);
+      });
+      if (loose.length) buckets.push({ g: null, items: loose });
+      for (const b of buckets) {
+        const key = b.g ? b.g.id : "";
+        const folded = state.fold.has(key);
+        const gr = el("tr", "grp-row");
+        const gt = el("td");
+        gt.colSpan = 5;
+        const bar = el("div", "grp-bar");
+        const caret = icon("s-icon-caret");
+        if (!folded) caret.classList.add("is-open");
+        bar.appendChild(caret);
+        bar.appendChild(el("b", "group-tag" + (b.g ? "" : " is-none"), b.g ? `${b.g.id} ${b.g.name}` : "未归组"));
+        const sumD = b.items.reduce((a, [s]) => a + MAP.toDeci(MAP.roundSec(s.to - s.from)), 0);
+        bar.appendChild(el("span", "hint", `${b.items.length} 段 · 合计 ${MAP.fmtSec(sumD / 10)}s${b.g ? " · " + (b.g.drive || "未挂驱动") : ""}`));
+        if (b.g) {
+          bar.appendChild(btn("btn-ghost btn-mini", "＋加一段", () => addSegToGroup(b.g).catch((e) => toast(errText(e), true))));
+          bar.appendChild(btn("btn-danger btn-mini", "删组", () => delGroup(b.g), "连组内段一起删，不删文件"));
+        }
+        gt.appendChild(bar);
+        gr.appendChild(gt);
+        gr.addEventListener("click", (e) => {
+          if (e.target.closest("button")) return;
+          if (state.fold.has(key)) state.fold.delete(key); else state.fold.add(key);
+          render();
+        });
+        tbody.appendChild(gr);
+        if (!folded) for (const [seg, i] of b.items) tbody.appendChild(rowOf(seg, i, true));
+      }
+    } else {
+      segs.forEach((seg, i) => tbody.appendChild(rowOf(seg, i, false)));
+    }
     table.appendChild(tbody);
     box.appendChild(table);
 
@@ -2038,16 +2078,21 @@
     render();
     await flushSegs();
   }
-  // 切段表「换一条/导入驱动」＝只换本段驱动：先脱组（不牵连同组他段），再挂新片。
-  // 新片落新名，旧组文件留着给同组他段。
+  // 切段表「换一条/导入驱动」＝只换本段驱动，组名一律不动（组 id 也不动）：
+  // 组里只有本段＝就地换组（新片落新名，旧组文件不删）；同组还有他段＝本段脱组单飞，
+  // 新组沿用原组名，新片落新名，旧组文件留着给同组他段。
   async function soloDriveSeg(seg, file) {
     const ext = (/\.(mp4|webm|mov|m4v|mkv)$/i.exec(file.name) || [])[1];
     if (!ext) { toast("驱动视频得是 mp4/webm/mov/m4v/mkv", true); return; }
+    const g = groupOf(seg);
+    const solo = !!g && !segsOfGroup(g).some((s) => s !== seg);
     const dur = await AUD.probeVideoDuration(file);
-    seg.gid = "";
+    const gName = g ? g.name : "";
     const fileName = uniqueDriveName(curGroups(), DATA.driveFileName(seg.id, ext));
     await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${fileName}`), file, file.type || "video/mp4");
-    const ng = makeGroup(baseName(fileName).replace(/\.[^.]+$/, ""), fileName);
+    let ng;
+    if (solo) { g.drive = fileName; ng = g; }
+    else ng = makeGroup(gName, fileName);
     seg.gid = ng.id;
     seg.drive = fileName;
     seg.dur = dur;
