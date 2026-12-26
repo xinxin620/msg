@@ -196,6 +196,42 @@
     }
     if (!m.loaded && !m.loading) loadMediaCounts();
 
+    const plats = $("#ovPlatforms");
+    plats.innerHTML = "";
+    const byPlat = {};
+    state.accounts.forEach((a) => { byPlat[a.platform] = (byPlat[a.platform] || 0) + 1; });
+    D().PLATFORMS.filter((p) => p.id !== "other" || byPlat.other).forEach((p) => {
+      const chip = el("button", "ov-plat");
+      chip.type = "button";
+      chip.appendChild(el("span", "ov-plat-name", p.label));
+      chip.appendChild(el("span", `badge${byPlat[p.id] ? " is-on" : ""}`, byPlat[p.id] ? `${byPlat[p.id]} 账号` : "未登记"));
+      chip.title = p.upload ? `${p.label}：${p.upload}` : `${p.label}：自行在账号卡填上传页`;
+      chip.addEventListener("click", () => switchTab("accounts"));
+      plats.appendChild(chip);
+    });
+
+    const acctBox = $("#ovAccounts");
+    acctBox.innerHTML = "";
+    if (!state.accounts.length) {
+      acctBox.innerHTML = '<div class="ws-empty">还没有登记账号。点「管理账号」添加，备稿时才能勾选发往哪个号。</div>';
+    } else {
+      state.accounts.slice(0, 6).forEach((a) => {
+        const row = el("button", "ov-acct");
+        row.type = "button";
+        row.appendChild(el("span", "ov-acct-name", a.name || "（未命名）"));
+        row.appendChild(el("span", "hst-plat", D().platformLabel(a.platform)));
+        row.appendChild(el("span", "ov-acct-up", a.upload ? "有上传页" : "缺上传页"));
+        row.addEventListener("click", () => switchTab("accounts"));
+        acctBox.appendChild(row);
+      });
+      if (state.accounts.length > 6) {
+        const more = el("button", "mini-btn", `管理全部 ${state.accounts.length} 个账号 →`);
+        more.type = "button";
+        more.addEventListener("click", () => switchTab("accounts"));
+        acctBox.appendChild(more);
+      }
+    }
+
     const todayBox = $("#ovToday");
     todayBox.innerHTML = "";
     const today = D().today();

@@ -249,6 +249,23 @@ button { color: inherit; }
 .ov-due:hover { border-color: var(--secondary); }
 .ov-due-title { flex: 1 1 200px; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-due-file { flex: 0 1 200px; min-width: 0; color: var(--muted); font-size: 11.5px; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-plats { display: flex; gap: 10px; flex-wrap: wrap; }
+.ov-plat {
+  display: inline-flex; gap: 8px; align-items: center; cursor: pointer;
+  padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: inherit; font: inherit; transition: border-color 0.15s ease;
+}
+.ov-plat:hover { border-color: var(--secondary); }
+.ov-plat-name { font-size: 13px; font-weight: 600; }
+.ov-plat .badge.is-on { border-color: #cfe0f5; background: rgba(33, 113, 204, 0.08); color: var(--secondary); }
+.ov-acct {
+  display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; cursor: pointer;
+  padding: 10px 14px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: inherit; font: inherit; transition: border-color 0.15s ease;
+}
+.ov-acct:hover { border-color: var(--secondary); }
+.ov-acct-name { flex: 1 1 160px; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-acct-up { flex: 0 0 auto; margin-left: auto; color: var(--muted); font-size: 11.5px; }
 
 /* ===== 发布日历 ===== */
 .cal-head { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }

@@ -13,7 +13,7 @@
 | --- | --- |
 | `index.html` | 六分区 `<section data-tab>`（`overview/compose/drafts/history/calendar/accounts`）+ 四个弹层（选片 / 文案兜底 / 账号编辑 / 确认）+ 自带 sprite。守卫 `currentVersion` 与 `studio.js` 里注册的 `?v=` 一致 |
 | `assets/publish-data.js` | 纯逻辑/存储层 `__MS_PUBLISH__`：`PLATFORMS`/`TABS`、草稿·账号·历史读写、`composeText`、`buildMonth`、`today`。无 DOM |
-| `assets/publish.js` | 视图层：分区切换、工作概览（统计卡+今日待发+最近动态，素材计数走五源扫描只数不预览）、备稿台、选片弹层、去发布、草稿/历史/账号三张列表 |
+| `assets/publish.js` | 视图层：分区切换、工作概览（统计卡+发布平台/发布账号两块+今日待发+最近动态，素材计数走五源扫描只数不预览）、备稿台、选片弹层、去发布、草稿/历史/账号三张列表 |
 | `assets/publish.css` | 抄 story/voices 同一套浅色 token（禁紫、无特效）；`.pub-tabs`/`.pub-compose`/`.hst-*`/`.cal-*` 为自有类 |
 
 ## 复用（不新写等价物）

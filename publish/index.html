@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>视频发布 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
-    <link rel="stylesheet" href="assets/publish.css?v=20261226-3" />
+    <link rel="stylesheet" href="assets/publish.css?v=20261226-4" />
     <script>
       (() => {
-        const currentVersion = "20261226-3";
+        const currentVersion = "20261226-4";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -62,6 +62,16 @@
             <button type="button" class="btn" id="ovRescan">
               <svg class="icon" aria-hidden="true"><use href="#s-icon-refresh"></use></svg> 重扫素材
             </button>
+          </div>
+          <div class="pub-panel ov-block">
+            <h3>发布平台</h3>
+            <p class="panel-note">本页支持的创作者入口（不接平台授权，不存密码）。徽标＝该平台已登记的账号数，点开去账号管理补登记。</p>
+            <div class="ov-plats" id="ovPlatforms"></div>
+          </div>
+          <div class="pub-panel ov-block">
+            <h3>发布账号</h3>
+            <p class="panel-note">已登记的发布账号，备稿台里按账号勾选目标。点一行进账号管理编辑。</p>
+            <div id="ovAccounts"></div>
           </div>
           <div class="pub-panel ov-block">
             <h3>今日待发</h3>
@@ -236,7 +246,7 @@
     <script src="../motion/assets/motion-data.js?v=20261225-3"></script>
     <script src="../assets/media-fsa.js?v=20261226-1"></script>
     <script src="../story/assets/story-gen.js?v=20261221-1"></script>
-    <script src="assets/publish-data.js?v=20261226-3"></script>
-    <script src="assets/publish.js?v=20261226-3" defer></script>
+    <script src="assets/publish-data.js?v=20261226-4"></script>
+    <script src="assets/publish.js?v=20261226-4" defer></script>
   </body>
 </html>
