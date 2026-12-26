@@ -154,7 +154,6 @@
       // 只 query 不弹窗（同 scanMotion 的 hasRoot 口径）：重启后 prompt 态＝进 noAuth，
       // 用户在上传/刷新的手势链里 requestRootPermission 补授权。
       if (!(await fs.hasRoot(domain))) return { items, noAuth: [label], errors: [] };
-      const rec = await fs.getRootRecord(domain);
       const token = fs.rootRelToken("", domain);
       const sub = await fs.effectiveSubdir(domain);
       const head = sub ? `${sub}/` : "";
