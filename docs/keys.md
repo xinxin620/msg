@@ -68,6 +68,7 @@
 | `manshiguang:voice:cards` / `:size` / `:group` / `:default-text` / `:projects` / `:comfy-takeover` | `voice-card-data.js`（takeover 在 `voices.js`） | 音色卡索引（≤80，字段见 voices.md；comfy 后端键位 `backend/workflowPath/edits/offGroups/offSeeded/auth`）/ 档位 / 上次分组 / 试听文本默认 / 项目登记 ≤40 / 存后删 ComfyUI 原件开关 |
 | IDB 库 `manshiguang-voice-refs` / store `blobs` | `voices.js` | 音色参考音频 blob（LS 只存 `{name,rid}`，boot 按 rid 回填；孤儿清扫） |
 | `manshiguang:game-backview-leaderboard` / `-best` / `-self` | `game.js` | 战绩榜 / 最佳 / 本人 |
+| `manshiguang:publish:drafts` / `:accounts` / `:history` / `:size` / `:tab` / `:last-video` | `publish-data.js` | 发布草稿 ≤60（`{title,desc,tags,video,accounts,scheduleDate,publishedAt}`，状态由字段推导）/ 平台账号 ≤30（昵称+上传页，无凭据）/ 去发布流水 ≤200 / 卡片档位 / 上次分区 / 上次选的视频 |
 | IDB 同 store → `backview:dir` | `game.js` | 背影外部素材目录 handle |
 
 ## FSA 根授权（唯一入口＝设置→常用五张卡）

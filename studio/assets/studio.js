@@ -86,6 +86,18 @@
       state: "在线",
     },
     {
+      id: "publish",
+      label: "视频发布",
+      tagline: "备稿、排期，一键带到平台上传页",
+      kicker: "PUBLISH DESK",
+      icon: "icon-publish",
+      type: "frame",
+      allow: "clipboard-write; popups",
+      // 半自动：不发平台请求，只复制文案 + 新标签打开上传页（故 iframe 需 allow popups）
+      url: "../publish/index.html?v=20261226-2&host=studio",
+      state: "在线",
+    },
+    {
       id: "media",
       label: "素材管理",
       tagline: "画布/导演台/数字人素材统一浏览与回收",
@@ -208,7 +220,7 @@
     // 画布/设置/剧情导演台/工坊/音色库自带整页标题栏，外壳这一行是重复信息：整行收起，
     // 舞台区用 flex:1 自动占满，其它 tab（姿势库）保持原样。
     // story/数字人 顶栏自带「返回 + 首页」，重载走 Ctrl+R，与 settings 同口径。
-    if (studioBar) studioBar.hidden = ["canvas", "settings", "story", "media", "queue", "human", "workshop", "voices"].includes(workspace.id);
+    if (studioBar) studioBar.hidden = ["canvas", "settings", "story", "media", "queue", "human", "workshop", "voices", "publish"].includes(workspace.id);
     barKicker.textContent = workspace.kicker;
     barTitle.textContent = workspace.label;
     barDesc.textContent = workspace.tagline;
@@ -221,7 +233,8 @@
     const iframe = document.createElement("iframe");
     iframe.title = workspace.label + " 工作区";
     iframe.src = buildUrl(workspace, readState().assetTab);
-    iframe.setAttribute("allow", "clipboard-write");
+    // 默认只放开剪贴板写入；workspace.allow 按需追加（publish 要 window.open 开平台上传页，缺 popups 会被静默拦）
+    iframe.setAttribute("allow", workspace.allow || "clipboard-write");
 
     const wrapper = document.createElement("div");
     wrapper.className = "stage-frame";

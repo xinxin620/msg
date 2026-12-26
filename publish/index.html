@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <meta name="description" content="漫时光视频发布：从素材管理选片、备标题简介与话题、排期，一键复制文案并打开抖音/快手/视频号/B站上传页，草稿·历史·日历·账号全在本地。" />
+    <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
+    <title>视频发布 · 漫时光</title>
+    <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
+    <link rel="stylesheet" href="assets/publish.css?v=20261226-2" />
+    <script>
+      (() => {
+        const currentVersion = "20261226-2";
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("v") === currentVersion) return;
+        url.searchParams.set("v", currentVersion);
+        window.location.replace(url.href);
+      })();
+    </script>
+  </head>
+  <body>
+    <!-- 视频发布（半自动备稿台）：不发任何平台请求——去发布＝复制文案 + 新标签打开该平台上传页。
+         机制与边界见 docs/publish.md；键位见 docs/keys.md。选片复用 assets/media-fsa.js 的五源扫描。 -->
+    <div class="publish" id="publish">
+      <header class="ws-top">
+        <div class="top-copy">
+          <p class="top-kicker">PUBLISH DESK</p>
+          <h1 class="top-title">视频发布</h1>
+        </div>
+        <div class="top-tools">
+          <div class="grid-size-bar" role="group" aria-label="卡片尺寸">
+            <button type="button" class="grid-size-btn" data-size="compact">紧凑</button>
+            <button type="button" class="grid-size-btn is-active" data-size="standard">标准</button>
+            <button type="button" class="grid-size-btn" data-size="large">放大</button>
+          </div>
+          <button type="button" class="top-btn" id="refreshBtn" title="重扫素材目录并刷新列表">
+            <svg class="icon" aria-hidden="true"><use href="#s-icon-refresh"></use></svg>
+          </button>
+          <a class="top-btn" href="../index.html?v=20261212-2" title="返回首页">
+            <svg class="icon" aria-hidden="true"><use href="#s-icon-home"></use></svg>
+          </a>
+        </div>
+      </header>
+
+      <div class="pub-tabs" id="pubTabs" role="tablist" aria-label="分区"></div>
+
+      <main class="ws-body">
+        <!-- 备稿台 -->
+        <section class="ws-section" id="sec-compose">
+          <div class="pub-compose">
+            <div class="pub-panel">
+              <h3>发布内容</h3>
+              <p class="panel-note">标题、简介、话题会拼成一段文本，点「去发布」时复制到剪贴板，到平台上传页粘贴。</p>
+              <label class="pf-row"><span>标题</span>
+                <input type="text" id="cTitle" maxlength="60" placeholder="平台标题（≤60 字，抖音建议 ≤24）" />
+              </label>
+              <label class="pf-row"><span>简介 <b class="pf-count" id="descCount">0 字</b></span>
+                <textarea id="cDesc" maxlength="2000" placeholder="这条视频讲什么、看点在哪…"></textarea>
+              </label>
+              <label class="pf-row"><span>话题（空格分隔，不带 #）</span>
+                <input type="text" id="cTags" maxlength="160" placeholder="AI短剧 国漫 变装" />
+              </label>
+              <div class="pf-two">
+                <label class="pf-row"><span>排期日期</span><input type="date" id="cDate" /></label>
+                <label class="pf-row"><span>备注（只存本地，不进文案）</span><input type="text" id="cNote" maxlength="120" placeholder="如：等封面重做完再发" /></label>
+              </div>
+              <div class="pf-row"><span>发到哪个平台（可多选，逐个点「去发布」）</span>
+                <div class="chip-set" id="cAccounts"></div>
+              </div>
+              <div class="pub-foot">
+                <button type="button" class="btn btn-go" id="cGo">
+                  <svg class="icon" aria-hidden="true"><use href="#s-icon-send"></use></svg> 去发布
+                </button>
+                <button type="button" class="btn btn-primary" id="cSave">存草稿</button>
+                <button type="button" class="btn" id="cCopy">只复制文案</button>
+                <button type="button" class="btn" id="cAi">AI 写简介</button>
+                <button type="button" class="btn" id="cNew">新建</button>
+                <button type="button" class="btn" id="cDrafts">看草稿箱</button>
+              </div>
+              <div class="go-guide" id="goGuide" hidden></div>
+            </div>
+
+            <div class="pub-panel">
+              <h3>视频</h3>
+              <p class="panel-note">从素材管理五源里挑，或选本地文件（本地文件只在本页有效，刷新需重选）。</p>
+              <div class="video-slot" id="videoSlot"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 草稿箱 -->
+        <section class="ws-section" id="sec-drafts" hidden>
+          <p class="ws-hint">草稿＝标题/简介/话题/所选视频/目标平台/排期，全存本机浏览器。状态：草稿 → 已排期 → 已发。</p>
+          <div class="ws-grid" id="draftGrid"></div>
+        </section>
+
+        <!-- 发布历史 -->
+        <section class="ws-section" id="sec-history" hidden>
+          <p class="ws-hint">每点一次「去发布」留一行（平台/文案/文件）。平台发布结果本站读不到，按你实际发出去的时间记。</p>
+          <div class="hst" id="histList"></div>
+        </section>
+
+        <!-- 发布日历 -->
+        <section class="ws-section" id="sec-calendar" hidden>
+          <div class="cal-head">
+            <button type="button" class="mini-btn" id="calPrev">← 上月</button>
+            <span class="cal-month" id="calMonth"></span>
+            <button type="button" class="mini-btn" id="calNext">下月 →</button>
+            <button type="button" class="mini-btn" id="calToday">回到本月</button>
+            <span class="ws-hint" style="margin:0">点日期＝把这天设成当前稿的排期</span>
+          </div>
+          <div class="cal-grid" id="calGrid"></div>
+        </section>
+
+        <!-- 账号管理 -->
+        <section class="ws-section" id="sec-accounts" hidden>
+          <p class="ws-hint">只登记平台昵称与上传页地址，<b>不存密码、不接平台授权</b>。上传页留空则用平台默认创作者中心。</p>
+          <div class="pub-foot" style="margin-bottom:14px">
+            <button type="button" class="btn btn-primary" id="acctNew">添加账号</button>
+            <button type="button" class="btn" id="acctSeed">一键铺常用平台</button>
+          </div>
+          <div class="ws-grid" id="acctGrid"></div>
+        </section>
+      </main>
+
+      <div class="ws-toast" id="wsToast" hidden></div>
+    </div>
+
+    <!-- 选片弹层：五源视频（复用素材管理扫描） -->
+    <div class="ws-modal" id="pickModal" hidden>
+      <div class="modal-panel pick-panel">
+        <div class="modal-head">
+          <strong>从素材管理选视频</strong>
+          <p class="modal-note">与「素材管理」页同一套扫描：画布走服务端枚举，其余走目录授权。未授权的源先去对应页跑一次生成。</p>
+          <div class="modal-actions">
+            <button type="button" class="ghost-btn" id="pickLocal">改选本地文件</button>
+            <button type="button" class="ghost-btn" id="pickClose">关闭</button>
+          </div>
+        </div>
+        <div class="pick-bar" id="pickSources"></div>
+        <div id="pickBody"></div>
+      </div>
+    </div>
+
+    <!-- 文案兜底：剪贴板不可用时给一个可全选复制的框 -->
+    <div class="ws-modal" id="textModal" hidden>
+      <div class="modal-panel text-panel">
+        <div class="modal-head">
+          <strong id="textTitle">复制文案</strong>
+          <div class="modal-actions">
+            <button type="button" class="ghost-btn" id="textCopy">复制</button>
+            <button type="button" class="ghost-btn" id="textClose">关闭</button>
+          </div>
+        </div>
+        <textarea class="text-area" id="textArea" readonly></textarea>
+      </div>
+    </div>
+
+    <!-- 账号编辑弹层 -->
+    <div class="ws-modal" id="acctModal" hidden>
+      <div class="modal-panel">
+        <div class="modal-head">
+          <strong id="acctTitle">添加账号</strong>
+          <p class="modal-note">昵称写你自己的平台账号名；上传页地址可从浏览器地址栏复制。</p>
+        </div>
+        <div class="pf-two">
+          <label class="pf-row"><span>平台</span><select id="afPlatform"></select></label>
+          <label class="pf-row"><span>昵称</span><input type="text" id="afName" maxlength="40" placeholder="如 阿亮啊" /></label>
+        </div>
+        <label class="pf-row"><span>上传页地址</span><input type="text" id="afUpload" maxlength="300" placeholder="https://…" /></label>
+        <label class="pf-row"><span>主页地址（可选）</span><input type="text" id="afHome" maxlength="300" placeholder="https://…" /></label>
+        <label class="pf-row"><span>备注（可选）</span><input type="text" id="afNote" maxlength="120" placeholder="竖屏 / 每周三更新" /></label>
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" id="acctClose">取消</button>
+          <button type="button" class="ghost-btn" id="acctSave">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 页内确认（原生 confirm 在 iframe 里被静默吞） -->
+    <div class="ws-modal confirm-modal" id="confirmModal" hidden>
+      <div class="modal-panel confirm-panel">
+        <div class="modal-head"><strong id="confirmTitle">确认</strong></div>
+        <p class="confirm-text" id="confirmText"></p>
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" id="confirmNo">取消</button>
+          <button type="button" class="ghost-btn is-danger" id="confirmYes">删除</button>
+        </div>
+      </div>
+    </div>
+
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="s-icon-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" /></symbol>
+      <symbol id="s-icon-home" viewBox="0 0 24 24"><path d="M3 12l9-8 9 8" /><path d="M5 12v7h14v-7" /></symbol>
+      <symbol id="s-icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></symbol>
+      <symbol id="s-icon-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8Z" /></symbol>
+      <symbol id="s-icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
+      <symbol id="s-icon-send" viewBox="0 0 24 24"><path d="M22 2 11 13" /><path d="M22 2 15 22l-4-9-9-4Z" /></symbol>
+    </svg>
+
+    <!-- 选片链路：story-fs（授权句柄）+ motion-data（数字人两层判别）+ media-fsa（五源扫描/预览）；
+         AI 写简介复用 story-gen（只读画布文本 API 配置，直连失败自动走 /__textapi/ 代理）。 -->
+    <script src="../story/assets/story-fs.js?v=20261217-3"></script>
+    <script src="../motion/assets/motion-data.js?v=20261225-3"></script>
+    <script src="../assets/media-fsa.js?v=20261226-1"></script>
+    <script src="../story/assets/story-gen.js?v=20261221-1"></script>
+    <script src="assets/publish-data.js?v=20261226-2"></script>
+    <script src="assets/publish.js?v=20261226-2" defer></script>
+  </body>
+</html>
