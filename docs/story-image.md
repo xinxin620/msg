@@ -46,7 +46,7 @@
 - 注入提示词照搬画布的节点判定（正向提示词正则/系统槽/combo），**不另写一套**，否则与画布行为漂移。取图走 `/__comfy/` 代理（带选机 key 头），提交→轮询 history→取 view 第一张输出。
 - 两后端共用同一套落盘／保留历史／批量／停止；`generateOne` 只做后端分发。**别在某一后端分支里单独改落盘语义。**
 - 并发只在 ComfyUI 后端开池，**图片/视频 API 后端保持串行**（中转限流与计费）。单卡失败不中断整批；顶部「停止」一次 abort 全停（signal 要贯穿 sleep）。选机与换机容错全在画布池模块（见 `docs/canvas.md`）。
-- **takeover「存后删除原文件」**：落盘成功后删 ComfyUI 输出原件防双份。约束＝清理端点**仅本机 ComfyUI、只动 output 目录**；**宁留双份不误删**（找不到/失败跳过，前端只 toast，不拦生成）。WinError 32/33（/view 发完句柄未释放）server 退避重试 4 次。story 侧 ComfyUI 结果都带来源，落盘方 fire-and-forget 触发。开关各页独立（画布另有开关）。
+- **takeover「存后删除原文件」**：落盘后删 ComfyUI 输出原件防双份。约束＝清理端点**仅本机 ComfyUI、只动 output 目录**；**宁留双份不误删**（找不到/失败跳过，不拦生成）。WinError 32/33（句柄未释放）退避重试 4 次，耗尽转后台 ≤30s 续删（`deferred`）。story 侧结果都带来源，落盘方 fire-and-forget 触发。开关各页独立（画布另有开关）。
 - **提交前盖唯一输出后缀**（`stampOutputPrefix`，四条路径共用）：前缀相同且计数器复位时并行任务撞名＝取串图、takeover 还会删错人；故给字符串型 `filename_prefix` 追加时间+随机 tag（连线值不动）。
 - **提交前按「生成后控制」处理种子**（`randomizeSeeds`，同四条路径）：`control_after_generate` 前端控件、`/prompt` 不认——convert 带进 inputs 供面板当下拉（固定/递增/递减/随机化），消费后即删键。无此控件＝随机化（防 int8 踩脏种子）；递增/递减按 `wf-seed-last` 续上次提交值（键见 keys.md）。**节点例外**：自带「种子模式」值＝固定/fixed/manual＝要锁，不盖。
 

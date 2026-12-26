@@ -3143,7 +3143,8 @@
       });
       const data = await resp.json().catch(() => null);
       if (!resp.ok || !data?.ok) throw new Error((data && data.error) || `HTTP ${resp.status}`);
-      if (!data.moved) {
+      // deferred＝句柄占用已转后台续删，不算失败不弹错
+      if (!data.moved && !data.deferred) {
         const why = (data.skipped && data.skipped[0] && data.skipped[0].reason) || "未知";
         toast(`ComfyUI 原文件未删除（${why}）：${src.name}`, true);
       }

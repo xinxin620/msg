@@ -92,6 +92,20 @@ COMFY_ALLOWED_SCHEMES = {"http", "https"}
 # 盘上绝对路径只能由本机服务从 /api/assets 的 metadata.file_path 解析后代做）。
 COMFY_CLEANUP_PREFIX = "/__comfy_cleanup/"
 COMFY_CLEANUP_MAX_FILES = 32
+COMFY_DEFERRED_DELETE_SECONDS = 30
+
+
+def comfy_deferred_unlink(path: Path):
+    """前台退避耗尽仍被句柄占用（WinError 32/33）时后台续删：每 2s 试一次，
+    ≤30s 内释放即删掉；超时或出错静默放弃（宁留双份不误删，用户不挨红 toast）。"""
+    deadline = time.time() + COMFY_DEFERRED_DELETE_SECONDS
+    while time.time() < deadline:
+        time.sleep(2)
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except OSError:
+            continue
 
 # ── 上游转发：长连接复用 ────────────────────────────────────────────────
 # 为何不用 urllib.request.urlopen：它每个请求新建一条 TCP，用完即关，连接在
@@ -799,6 +813,7 @@ class ManshiguangHandler(SimpleHTTPRequestHandler):
             return
         roots = comfy_output_roots(base)
         deleted = []
+        deferred = []
         skipped = []
         for item in files:
             name = str((item or {}).get("name") or "").strip()
@@ -819,7 +834,8 @@ class ManshiguangHandler(SimpleHTTPRequestHandler):
                 continue
             # find_comfy_output_file 只返回 ComfyUI 自己登记为 output 的文件（输出根直拼或 /api/assets 带 output 标签），
             # 项目已存一份，直接删；单文件失败不影响其余。
-            # WinError 32/33＝/view 刚发完图、ComfyUI 句柄未释放的竞态，退避重试等释放；仍失败跳过（宁留双份不误删）。
+            # WinError 32/33＝/view 刚发完图、ComfyUI 句柄未释放的竞态，前台退避重试等释放；
+            # 耗尽仍占用＝转后台线程续删（deferred，不弹错），其它错误才跳过（宁留双份不误删）。
             unlink_err = None
             for attempt in range(4):
                 try:
@@ -833,9 +849,12 @@ class ManshiguangHandler(SimpleHTTPRequestHandler):
                     time.sleep(0.15 * (attempt + 1))
             if unlink_err is None:
                 deleted.append({"name": name, "from": str(source)})
+            elif getattr(unlink_err, "winerror", None) in (32, 33):
+                deferred.append({"name": name, "from": str(source)})
+                threading.Thread(target=comfy_deferred_unlink, args=(source,), daemon=True).start()
             else:
                 skipped.append({"name": name, "reason": str(unlink_err)})
-        self.send_json(HTTPStatus.OK, {"ok": True, "moved": len(deleted), "details": deleted, "skipped": skipped})
+        self.send_json(HTTPStatus.OK, {"ok": True, "moved": len(deleted), "deferred": len(deferred), "details": deleted, "skipped": skipped})
 
     def handle_comfy_proxy(self, request_path: str, method: str):
         """转发 ComfyUI 请求。

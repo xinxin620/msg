@@ -73,7 +73,8 @@
       });
       const data = await resp.json().catch(() => null);
       if (!resp.ok || !data?.ok) throw new Error(data?.error || `HTTP ${resp.status}`);
-      if (!data.moved) toast(`ComfyUI 原文件未删除（${(data.skipped && data.skipped[0] && data.skipped[0].reason) || "未知"}）：${src.name}`, true);
+      // deferred＝句柄占用已转后台续删，不算失败不弹错
+      if (!data.moved && !data.deferred) toast(`ComfyUI 原文件未删除（${(data.skipped && data.skipped[0] && data.skipped[0].reason) || "未知"}）：${src.name}`, true);
     } catch (error) {
       toast(`ComfyUI 原文件清理失败（不影响已落盘结果）：${error?.message || error}`, true);
     }
