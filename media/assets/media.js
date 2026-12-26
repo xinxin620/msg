@@ -9,7 +9,11 @@
     { id: "canvas", label: "画布" },
     { id: "story", label: "剧情导演台" },
     { id: "motion", label: "数字人视频" },
+    { id: "workshop", label: "图片工坊" },
+    { id: "voices", label: "音色库" },
   ];
+  const FSA_SCANNERS = { story: "scanStory", motion: "scanMotion", workshop: "scanWorkshop", voices: "scanVoices" };
+  const ROOT_DOMAINS = { workshop: "图片工坊", voices: "音色库" }; // 单层根（wroot:/vroot:），无项目概念
 
   const state = {
     mediaKind: "全部",
@@ -20,10 +24,12 @@
     mediaActive: null,
     mediaShown: [], // 当前源+类型过滤后的渲染数组（卡片按位置索引取 item）
     mediaSelected: new Set(), // 勾选删除的 item 引用集
-    mediaSource: "canvas", // canvas=服务器根枚举；story/motion=项目授权目录 FSA 只读
+    mediaSource: "canvas", // canvas=服务器根枚举；其余=授权目录 FSA 只读
     mediaFsa: {
       story: { items: [], loaded: false, loading: false, noAuth: [], errors: [] },
       motion: { items: [], loaded: false, loading: false, noAuth: [], errors: [] },
+      workshop: { items: [], loaded: false, loading: false, noAuth: [], errors: [] },
+      voices: { items: [], loaded: false, loading: false, noAuth: [], errors: [] },
     },
   };
 
@@ -117,7 +123,7 @@
     const grid = $("#mediaGrid");
     if (grid) grid.innerHTML = `<div class="media-empty">正在读取项目目录…</div>`;
     try {
-      const result = source === "story" ? await fsa.scanStory() : await fsa.scanMotion();
+      const result = await fsa[FSA_SCANNERS[source]]();
       slot.items = result.items;
       slot.noAuth = result.noAuth;
       slot.errors = result.errors;
@@ -149,7 +155,8 @@
     // 三源都可上传（画布→uploads 根；项目源→选项目落「上传/」），按钮常驻。
   }
 
-  // 上传按钮：画布源直接开文件框；项目源先弹项目选择（写句柄需用户手势，选完点「选择文件」再开框）。
+  // 上传按钮：画布源直接开文件框；项目源先弹项目选择（写句柄需用户手势，选完点「选择文件」再开框）；
+  // 根域源（工坊/音色）无项目概念，直接开框落根「上传/」。
   async function onMediaUploadClick() {
     const input = $("#mediaUploadInput");
     if (state.mediaSource === "canvas") {
@@ -160,6 +167,10 @@
     if (input) input.accept = "image/*,video/*,audio/*"; // 项目源只收媒体（与列表口径一致）
     const fsa = MEDIA_FSA();
     if (!fsa) { showToast("目录授权模块未加载，请刷新页面"); return; }
+    if (ROOT_DOMAINS[state.mediaSource]) {
+      input?.click(); // 无项目概念：直接开框，落根「上传/」（未授权时 writeBinary 抛中文错并 toast）
+      return;
+    }
     const box = $("#mediaUploadPick");
     const select = $("#mediaUploadProject");
     const empty = $("#mediaPickEmpty");
@@ -188,23 +199,25 @@
   }
 
   // 项目源上传：逐个 writeBinary 落「上传/」，成功就地并入当前源 items（不整源重扫）。
+  // 根域源（工坊/音色）＝落根「上传/」，无项目选择。
   async function uploadMediaToFsa(files) {
     const fsa = MEDIA_FSA();
+    const rootDomain = ROOT_DOMAINS[state.mediaSource];
     const sel = $("#mediaUploadProject");
-    const token = sel?.value;
-    if (!fsa || !token) return;
+    const token = rootDomain ? null : sel?.value;
+    if (!fsa || (!rootDomain && !token)) return;
     const slot = state.mediaFsa[state.mediaSource];
     // 项目名直接取下拉选中项（同步，不再 await listAuthedProjects 走 IDB）
-    const project = sel.options[sel.selectedIndex]?.textContent || "项目";
+    const project = rootDomain ? ROOT_DOMAINS[state.mediaSource] : sel.options[sel.selectedIndex]?.textContent || "项目";
     let ok = 0;
     const failed = [];
     for (let index = 0; index < files.length; index += 1) {
       const file = files[index];
       setUploadBar(true, `上传中 ${index + 1}/${files.length}：${file.name}`, index / files.length);
       try {
-        const info = await fsa.uploadToProject(token, file);
+        const info = rootDomain ? await fsa.uploadToRoot(rootDomain, file) : await fsa.uploadToProject(token, file);
         slot.items.push({
-          source: "fsa", token, project, group: `${project} · 上传`,
+          source: "fsa", token: info.token, project, group: `${project} · 上传`,
           path: info.path, name: info.name, kind: fsa.kindOf(info.name), size: info.size, mtime: info.mtime,
         });
         ok += 1;
@@ -279,6 +292,10 @@
         empty = state.mediaItems.length
           ? "这个类型暂时没有文件。"
           : "生成目录里还没有可管理的图片、视频或音频。去画布跑一次生成，再回来看看。";
+      } else if (ROOT_DOMAINS[state.mediaSource]) {
+        empty = slot.noAuth.length
+          ? `未授权${ROOT_DOMAINS[state.mediaSource]}根目录（去${ROOT_DOMAINS[state.mediaSource]}页完成一次根目录授权）`
+          : `还没有可显示的文件。去${ROOT_DOMAINS[state.mediaSource]}跑一次生成，或点「上传素材」落根「上传/」。`;
       } else if (slot.noAuth.length) {
         empty = `未授权项目：${slot.noAuth.join("、")}（去剧情导演台/数字人视频打开一次项目即可授权）`;
       }

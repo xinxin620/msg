@@ -39,8 +39,10 @@
 | 画布 | GET `__media_index` 枚举 `ALLOWED_FOLDERS` 根（画布根递归收 images/videos/audio + msg + uploads） | `uploads/` 根（`__media_upload`，accept 含文本类） | server move 进根 `.trash`（可 restore 平铺回根） |
 | 剧情导演台 | `media-fsa.js` 扫授权根 `导演台/<项目>/剧集/EPxxx/{assets,videos,videos/manual}` + `上传/` | 项目根 `上传/` | `trashMove` 复制进项目根 `.trash/` 再删原件 |
 | 数字人视频 | 扫根 `bridge:motion`（`mroot:`）两层 `数字人/<项目>/<作品>/{videos,audio,drive}`（根名＝数字人塌陷去层；根层散作品归未归类；旧 `webdir:` 单层）+ `上传/` | 项目根 `上传/` | 同上 |
+| 图片工坊 | 扫根 `bridge:workshop`（`wroot:`）`<sub>/出图/<主题>/<卡id>/`（`media-fsa.scanRootDomain`；`sub=effectiveSubdir`）+ 根 `上传/` | 根 `上传/`（`uploadToRoot`，无项目选择直接开框） | `trashMove` 进根 `.trash/` |
+| 音色库 | 同上，根 `bridge:voices`（`vroot:`）`<sub>/音色/<分组>/<卡id>/` | 根 `上传/` | 同上 |
 
-- 三源均可上传、均可勾选批量删 + 每卡单删（共用 `removeOneMediaItem(item)`）。
+- 五源均可上传、均可勾选批量删 + 每卡单删（共用 `removeOneMediaItem(item)`）；工坊/音色＝单层根域源，`hasRoot` 只 query 不弹窗，未授权进 noAuth 提示。
 - FSA 源上传：点按钮先弹**项目选择层**（`listAuthedProjects` 只列已授权项目），选完点「选择文件」才在手势链内开框；`uploadToProject` 落项目根 `上传/`（重名加 `-N`，accept 只媒体）。两源扫描都纳入 `上传/`，group 名 `<项目> · 上传`，传完即在列表可见。
 - 预览走 `readBlob` + `createObjectURL` 缓存；另提供下载、复制路径。
 - `trashMove` 保相对路径 + 秒级时间戳前缀，可手动找回；**大视频复制慢**（确认框已提示）。

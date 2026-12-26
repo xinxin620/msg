@@ -1,4 +1,4 @@
-// 素材管理 · FSA 源扫描层（剧情导演台 / 数字人视频）。
+// 素材管理 · FSA 源扫描层（剧情导演台 / 数字人视频 / 图片工坊 / 音色库）。
 // 依赖 story-fs.js（__MS_STORY_FS__，顶层窗口直连 IndexedDB 句柄，与导演台/motion 页同源共享授权）。
 // 扫描只读（listProjects/hasPermission/listDir/listDirDetail/readBlob）；写只限两处：
 // uploadToProject 落项目根「上传/」、trashMove 复制进项目根「.trash/」再删原件（可找回），绝不碰流水线目录。
@@ -141,6 +141,53 @@
     };
   }
 
+  // 根域源（图片工坊 / 音色库）：单层根 <sub>/<产物>/<分组>/<卡id>/，无「项目」概念。
+  // 分组名当 group 前缀，卡 id 收进 path（卡片 group 行已带 title=path）。
+  const DOMAIN_LABELS = { workshop: "图片工坊", voices: "音色库" };
+  async function scanRootDomain(domain, dirName) {
+    const fs = FS();
+    const items = [];
+    const noAuth = [];
+    const errors = [];
+    const label = DOMAIN_LABELS[domain];
+    try {
+      // 只 query 不弹窗（同 scanMotion 的 hasRoot 口径）：重启后 prompt 态＝进 noAuth，
+      // 用户在上传/刷新的手势链里 requestRootPermission 补授权。
+      if (!(await fs.hasRoot(domain))) return { items, noAuth: [label], errors: [] };
+      const rec = await fs.getRootRecord(domain);
+      const token = fs.rootRelToken("", domain);
+      const sub = await fs.effectiveSubdir(domain);
+      const head = sub ? `${sub}/` : "";
+      const groups = (await fs.listDir(token, `${head}${dirName}`)).dirs;
+      for (const g of groups) {
+        const cards = (await fs.listDir(token, `${head}${dirName}/${g.name}`)).dirs;
+        for (const c of cards) {
+          try {
+            items.push(...(await detailItems(fs, { token, name: label }, `${head}${dirName}/${g.name}/${c.name}`, `${g.name} · ${c.name}`)));
+          } catch (_) { /* 卡目录读失败跳过 */ }
+        }
+      }
+      try { items.push(...(await rootUploadItems(fs, token, head, label))); } catch (_) { /* 无上传目录 */ }
+    } catch (e) {
+      if (!(e && e.name === "NotFoundError")) errors.push(`${DOMAIN_LABELS[domain]}根：${(e && e.message) || e}`);
+      else if (dirName) { /* 根里还没跑过该域产物 */ }
+    }
+    return { items, noAuth, errors };
+  }
+
+  // 根域「上传/」：落 <sub>/上传/，与流水线目录隔离。
+  async function rootUploadItems(fs, token, head, label) {
+    return detailItems(fs, { token, name: label }, `${head}${UPLOAD_DIR}`, `${label} · 上传`);
+  }
+
+  const scanWorkshop = () => scanRootDomain("workshop", "出图");
+  const scanVoices = () => scanRootDomain("voices", "音色");
+
+  // 根域是否已授权且可读（上传前置检查，只 query 不弹窗）。
+  const rootReady = (domain) => FS().hasRoot(domain);
+  // 手势链内补根授权（重启后 prompt 态）：成功 true，写文件前调。
+  const requestRoot = (domain) => FS().requestRootPermission(domain);
+
   // 列已授权项目（供上传目标下拉）：hasPermission 只 query 不弹窗。
   async function listAuthedProjects() {
     const fs = FS();
@@ -175,6 +222,26 @@
       size: file.size,
       mtime: Math.floor((info.lastModified || Date.now()) / 1000),
     };
+  }
+
+  // 根域上传：落 <sub>/上传/（重名加 -N，同 uploadToProject 口径）。
+  async function uploadToRoot(domain, file) {
+    const fs = FS();
+    const token = fs.rootRelToken("", domain);
+    const sub = await fs.effectiveSubdir(domain);
+    const head = sub ? `${sub}/` : "";
+    const rel = `${head}${UPLOAD_DIR}`;
+    let existing = [];
+    try { existing = (await fs.listDir(token, rel)).files.map((f) => f.name); } catch (_) { /* 目录还没有 */ }
+    const taken = new Set(existing);
+    const dot = file.name.lastIndexOf(".");
+    const base = dot > 0 ? file.name.slice(0, dot) : file.name;
+    const ext = dot > 0 ? file.name.slice(dot) : "";
+    let name = file.name;
+    for (let n = 1; taken.has(name); n += 1) name = `${base}-${n}${ext}`;
+    const path = `${rel}/${name}`;
+    const info = await fs.writeBinary(token, path, file, file.type);
+    return { token, name, path, size: file.size, mtime: Math.floor((info.lastModified || Date.now()) / 1000) };
   }
 
   // blob URL 集中缓存（key=token|path）：缩略图与放大共用，dispose 统一 revoke。
@@ -219,7 +286,7 @@
   }
 
   window.__MS_MEDIA_FSA__ = {
-    scanStory, scanMotion, srcFor, dropUrl, dispose, trashMove, kindOf,
-    listAuthedProjects, uploadToProject, UPLOAD_DIR,
+    scanStory, scanMotion, scanWorkshop, scanVoices, srcFor, dropUrl, dispose, trashMove, kindOf,
+    listAuthedProjects, uploadToProject, uploadToRoot, rootReady, requestRoot, UPLOAD_DIR,
   };
 })();
