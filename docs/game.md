@@ -46,7 +46,7 @@
 
 ## 与主站 / studio 的接线
 
-- 主站 `index.html` 两处导航各加一行外链（桌面 `<nav>` 与 `.mobile-menu`），`target="_blank"`，**不进 `sectionMap`**——游戏是有状态子应用，不做 SPA section。
+- 主站导航**无**本游戏入口（桌面 `<nav>` 与 `.mobile-menu` 外链已移除）；唯一外层入口＝工作台侧栏 frame 项。
 - studio `WORKSPACES` 加 `id:"game"`、`type:"frame"`、`url: "../game/index.html?v=" + VERSION + "&host=studio"`，并在 `studio/index.html` 补 `icon-trophy` symbol。
 - 页面读 `?host=studio` 隐藏「返回首页」链接，避免 iframe 内套壳回跳。
 - studio 版本串一处改动要跟着 5 处走：`studio.js` 的 `VERSION`、`index.html` 内联 `currentVersion` 守卫、css/js 引用、以及主站两处 `studio/index.html?v=`。
