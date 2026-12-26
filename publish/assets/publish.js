@@ -24,6 +24,7 @@
     history: [],
     localFiles: new Map(), // lid → File（仅内存，刷新即失）
     pick: { open: false, source: "canvas", items: [], loading: false, loaded: false, noAuth: [], errors: [] },
+    media: { loaded: false, loading: false, video: 0, image: 0, noAuth: [], errors: [] }, // 概览素材计数
     cal: { y: new Date().getFullYear(), m: new Date().getMonth() },
     editingAccount: null,
   };
@@ -111,7 +112,8 @@
     const bar = $("#pubTabs");
     if (!bar) return;
     bar.innerHTML = "";
-    const counts = { compose: "", drafts: state.drafts.length, history: state.history.length, calendar: state.drafts.filter((d) => d.scheduleDate).length, accounts: state.accounts.length };
+    const pending = state.drafts.filter((d) => !d.publishedAt).length;
+    const counts = { overview: pending, compose: "", drafts: state.drafts.length, history: state.history.length, calendar: state.drafts.filter((d) => d.scheduleDate).length, accounts: state.accounts.length };
     D().TABS.forEach((t) => {
       const b = el("button", `pub-tab${t.id === state.tab ? " is-active" : ""}`, t.label);
       b.type = "button";
@@ -123,6 +125,114 @@
       const sec = $(`#sec-${t.id}`);
       if (sec) sec.hidden = t.id !== state.tab;
     });
+    // 概览数字全是 state 派生：任何一次 renderTabs（增删改后都会调）顺带刷新可见的概览
+    if (state.tab === "overview") renderOverview();
+  }
+
+  /* ===== 工作概览 ===== */
+  async function loadMediaCounts() {
+    if (state.media.loading) return;
+    state.media.loading = true;
+    let video = 0;
+    let image = 0;
+    const noAuth = [];
+    const errors = [];
+    try {
+      const resp = await fetch("/__media_index/", { cache: "no-store" });
+      const data = await resp.json();
+      if (data.ok) {
+        (data.items || []).forEach((i) => {
+          if (i.kind === "video") video += 1;
+          else if (i.kind === "image") image += 1;
+        });
+      } else errors.push(data.error || "画布源枚举失败");
+    } catch (e) {
+      errors.push(`画布源：${(e && e.message) || e}`);
+    }
+    if (FSA()) {
+      const r = await Promise.allSettled([FSA().scanStory(), FSA().scanMotion(), FSA().scanWorkshop(), FSA().scanVoices()]);
+      r.forEach((x, i) => {
+        if (x.status !== "fulfilled") { errors.push(`${PICK_SOURCES[i + 1].label}：${(x.reason && x.reason.message) || x.reason}`); return; }
+        (x.value.items || []).forEach((it) => {
+          if (it.kind === "video") video += 1;
+          else if (it.kind === "image") image += 1;
+        });
+        (x.value.noAuth || []).forEach((n) => { if (!noAuth.includes(n)) noAuth.push(n); });
+        (x.value.errors || []).forEach((er) => { if (!errors.includes(er)) errors.push(er); });
+      });
+    } else noAuth.push("目录授权模块未加载");
+    state.media = { loaded: true, loading: false, video, image, noAuth, errors };
+    renderOverview();
+  }
+
+  function ovCard(icon, num, label, sub) {
+    const card = el("div", "ov-card");
+    const ic = el("span", "ov-ic");
+    ic.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#${icon}"></use></svg>`;
+    card.appendChild(ic);
+    const box = el("div", "ov-info");
+    box.appendChild(el("div", "ov-num", String(num)));
+    box.appendChild(el("div", "ov-label", label));
+    if (sub) box.appendChild(el("div", "ov-sub", sub));
+    card.appendChild(box);
+    return card;
+  }
+
+  function renderOverview() {
+    const cards = $("#ovCards");
+    if (!cards) return;
+    const pending = state.drafts.filter((d) => !d.publishedAt);
+    const scheduled = pending.filter((d) => d.scheduleDate).length;
+    const platforms = new Set(state.accounts.map((a) => a.platform)).size;
+    const m = state.media;
+    cards.innerHTML = "";
+    cards.appendChild(ovCard("s-icon-send", pending.length, "待发内容", `已排期 ${scheduled} · 草稿 ${pending.length - scheduled}`));
+    cards.appendChild(ovCard("s-icon-play", state.history.length, "去发布流水", "每次点「去发布」记一行"));
+    cards.appendChild(ovCard("s-icon-acct", state.accounts.length, "平台账号", `覆盖 ${platforms} 个平台（不接授权）`));
+    cards.appendChild(ovCard("s-icon-refresh", m.loaded ? m.video + m.image : "…", "素材总数", m.loaded ? `视频 ${m.video} · 图片 ${m.image}${m.noAuth.length ? ` · 未授权 ${m.noAuth.length}` : ""}` : "正在扫描…"));
+    if (m.loaded && (m.noAuth.length || m.errors.length)) {
+      const note = el("p", "ws-hint ov-media-note", [m.noAuth.length ? `未授权源：${m.noAuth.join("、")}` : "", m.errors.length ? `读取失败：${m.errors.join("；")}` : ""].filter(Boolean).join("　"));
+      cards.appendChild(note);
+    }
+    if (!m.loaded && !m.loading) loadMediaCounts();
+
+    const todayBox = $("#ovToday");
+    todayBox.innerHTML = "";
+    const today = D().today();
+    const due = pending.filter((d) => d.scheduleDate === today);
+    if (!due.length) {
+      todayBox.innerHTML = `<div class="ws-empty">今天（${today}）没有排期到点的草稿。${pending.length ? "去「发布日历」给待发的排个日期。" : "先去「视频发布」备一条稿。"}</div>`;
+    } else {
+      due.forEach((d) => {
+        const row = el("button", "ov-due");
+        row.type = "button";
+        row.appendChild(el("span", "ov-due-title", d.title || d.video?.name || "未命名"));
+        row.appendChild(el("span", "ov-due-file", d.video ? d.video.name : "没挂视频"));
+        row.appendChild(el("span", "badge", d.accounts.length ? `目标 ${d.accounts.length} 平台` : "未选平台"));
+        row.addEventListener("click", () => editDraft(d));
+        todayBox.appendChild(row);
+      });
+    }
+
+    const recent = $("#ovRecent");
+    recent.innerHTML = "";
+    if (!state.history.length) {
+      recent.innerHTML = '<div class="ws-empty">还没有发布记录。每次点「去发布」会在这里留一行。</div>';
+    } else {
+      state.history.slice(0, 6).forEach((h) => {
+        const row = el("div", "hst-row");
+        row.appendChild(el("span", "hst-plat", D().platformLabel(h.platform)));
+        row.appendChild(el("span", "hst-title", h.title || "（无标题）"));
+        row.appendChild(el("span", "hst-ago", fmtAgo(h.at)));
+        recent.appendChild(row);
+      });
+      if (state.history.length > 6) {
+        const more = el("button", "mini-btn", `查看全部 ${state.history.length} 条 →`);
+        more.type = "button";
+        more.addEventListener("click", () => switchTab("history"));
+        recent.appendChild(more);
+      }
+    }
   }
 
   /* ===== 备稿台 ===== */
@@ -471,6 +581,10 @@
     }
     list.forEach((d) => grid.appendChild(draftCard(d)));
   }
+  function editDraft(d) {
+    state.draft = { ...D().newDraft(), ...d };
+    switchTab("compose");
+  }
   function draftCard(d) {
     const card = el("article", "ws-card");
     card.dataset.draft = d.id;
@@ -514,7 +628,7 @@
     const acts = el("div", "dc-actions");
     const edit = el("button", "mini-btn", "编辑");
     edit.type = "button";
-    edit.addEventListener("click", () => { state.draft = { ...D().newDraft(), ...d }; switchTab("compose"); });
+    edit.addEventListener("click", () => editDraft(d));
     acts.appendChild(edit);
     const go = el("button", "mini-btn is-go", "去发布");
     go.type = "button";
@@ -740,6 +854,7 @@
     state.tab = id;
     D().writeTab(id);
     renderTabs();
+    if (id === "overview") renderOverview();
     if (id === "calendar") renderCalendar();
     if (id === "compose") renderCompose();
   }
@@ -798,7 +913,10 @@
 
     $("#confirmYes").addEventListener("click", () => settleConfirm(true));
     $("#confirmNo").addEventListener("click", () => settleConfirm(false));
-    $("#refreshBtn").addEventListener("click", () => { FSA()?.dispose(); state.pick.loaded = false; boot(true); });
+    $("#refreshBtn").addEventListener("click", () => { FSA()?.dispose(); state.pick.loaded = false; state.media.loaded = false; boot(true); });
+
+    document.querySelectorAll("#sec-overview [data-go]").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.go)));
+    $("#ovRescan").addEventListener("click", () => { FSA()?.dispose(); state.media.loaded = false; renderOverview(); });
 
     [$("#pickModal"), $("#textModal"), $("#acctModal")].forEach((m) => m.addEventListener("click", (e) => { if (e.target === m) m.hidden = true; }));
     $("#confirmModal").addEventListener("click", (e) => { if (e.target === $("#confirmModal")) settleConfirm(false); });

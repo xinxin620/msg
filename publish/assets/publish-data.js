@@ -14,6 +14,7 @@
   };
   const LIMITS = { drafts: 60, accounts: 30, history: 200 };
   const TABS = [
+    { id: "overview", label: "工作概览" },
     { id: "compose", label: "视频发布" },
     { id: "drafts", label: "草稿箱" },
     { id: "history", label: "发布历史" },
@@ -163,10 +164,10 @@
   const writeSize = (v) => { try { window.localStorage.setItem(K.size, v); } catch (_) {} };
   const readTab = () => {
     try {
-      const t = window.localStorage.getItem(K.tab) || "compose";
-      return TABS.some((x) => x.id === t) ? t : "compose";
+      const t = window.localStorage.getItem(K.tab) || "overview";
+      return TABS.some((x) => x.id === t) ? t : "overview";
     } catch (_) {
-      return "compose";
+      return "overview";
     }
   };
   const writeTab = (v) => { try { window.localStorage.setItem(K.tab, v); } catch (_) {} };

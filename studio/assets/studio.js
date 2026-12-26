@@ -94,7 +94,7 @@
       type: "frame",
       allow: "clipboard-write; popups",
       // 半自动：不发平台请求，只复制文案 + 新标签打开上传页（故 iframe 需 allow popups）
-      url: "../publish/index.html?v=20261226-2&host=studio",
+      url: "../publish/index.html?v=20261226-3&host=studio",
       state: "在线",
     },
     {

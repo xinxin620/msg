@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>视频发布 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
-    <link rel="stylesheet" href="assets/publish.css?v=20261226-2" />
+    <link rel="stylesheet" href="assets/publish.css?v=20261226-3" />
     <script>
       (() => {
-        const currentVersion = "20261226-2";
+        const currentVersion = "20261226-3";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -46,8 +46,37 @@
       <div class="pub-tabs" id="pubTabs" role="tablist" aria-label="分区"></div>
 
       <main class="ws-body">
+        <!-- 工作概览 -->
+        <section class="ws-section" id="sec-overview" hidden>
+          <div class="ov-cards" id="ovCards"></div>
+          <div class="ov-quick">
+            <button type="button" class="btn btn-primary" data-go="compose">
+              <svg class="icon" aria-hidden="true"><use href="#s-icon-send"></use></svg> 去备稿
+            </button>
+            <button type="button" class="btn" data-go="calendar">
+              <svg class="icon" aria-hidden="true"><use href="#s-icon-cal"></use></svg> 看排期日历
+            </button>
+            <button type="button" class="btn" data-go="accounts">
+              <svg class="icon" aria-hidden="true"><use href="#s-icon-acct"></use></svg> 管理账号
+            </button>
+            <button type="button" class="btn" id="ovRescan">
+              <svg class="icon" aria-hidden="true"><use href="#s-icon-refresh"></use></svg> 重扫素材
+            </button>
+          </div>
+          <div class="pub-panel ov-block">
+            <h3>今日待发</h3>
+            <p class="panel-note">排期落在今天、还没点「去发布」的草稿。点一行进备稿台。</p>
+            <div id="ovToday"></div>
+          </div>
+          <div class="pub-panel ov-block">
+            <h3>最近动态</h3>
+            <p class="panel-note">取最近 6 次「去发布」流水，完整记录在「发布历史」。</p>
+            <div class="hst" id="ovRecent"></div>
+          </div>
+        </section>
+
         <!-- 备稿台 -->
-        <section class="ws-section" id="sec-compose">
+        <section class="ws-section" id="sec-compose" hidden>
           <div class="pub-compose">
             <div class="pub-panel">
               <h3>发布内容</h3>
@@ -197,6 +226,8 @@
       <symbol id="s-icon-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8Z" /></symbol>
       <symbol id="s-icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
       <symbol id="s-icon-send" viewBox="0 0 24 24"><path d="M22 2 11 13" /><path d="M22 2 15 22l-4-9-9-4Z" /></symbol>
+      <symbol id="s-icon-cal" viewBox="0 0 24 24"><path d="M4 6h16v15H4zM4 10h16M8 3v4M16 3v4" /></symbol>
+      <symbol id="s-icon-acct" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" /><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6" /></symbol>
     </svg>
 
     <!-- 选片链路：story-fs（授权句柄）+ motion-data（数字人两层判别）+ media-fsa（五源扫描/预览）；
@@ -205,7 +236,7 @@
     <script src="../motion/assets/motion-data.js?v=20261225-3"></script>
     <script src="../assets/media-fsa.js?v=20261226-1"></script>
     <script src="../story/assets/story-gen.js?v=20261221-1"></script>
-    <script src="assets/publish-data.js?v=20261226-2"></script>
-    <script src="assets/publish.js?v=20261226-2" defer></script>
+    <script src="assets/publish-data.js?v=20261226-3"></script>
+    <script src="assets/publish.js?v=20261226-3" defer></script>
   </body>
 </html>

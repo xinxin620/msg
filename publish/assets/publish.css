@@ -1,5 +1,5 @@
 /* 视频发布（publish）：与图片工坊/音色库同一套浅色 token（抄 story.css :root，禁紫）。
-   五分区＝备稿台 / 草稿箱 / 发布历史 / 发布日历 / 账号管理。工具页＝平色 + 描边 + hover 微动，无特效。 */
+   六分区＝工作概览 / 备稿台 / 草稿箱 / 发布历史 / 发布日历 / 账号管理。工具页＝平色 + 描边 + hover 微动，无特效。 */
 :root {
   --pad: 32px;
   --bg: #eeecea;
@@ -219,6 +219,36 @@ button { color: inherit; }
 .hst-file { flex: 0 1 200px; min-width: 0; color: var(--muted); font-size: 11.5px; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hst-ago { flex: 0 0 auto; min-width: 46px; text-align: right; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .hst-acts { display: flex; gap: 6px; margin-left: auto; }
+
+/* ===== 工作概览 ===== */
+.ov-cards { display: grid; gap: 14px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 16px; }
+@media (max-width: 900px) { .ov-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ov-card {
+  display: flex; gap: 14px; align-items: center;
+  padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--surface); transition: border-color 0.15s ease;
+}
+.ov-card:hover { border-color: var(--border-strong); }
+.ov-ic {
+  flex: 0 0 auto; width: 42px; height: 42px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 20px;
+  background: rgba(33, 113, 204, 0.1); color: var(--secondary);
+}
+.ov-info { min-width: 0; }
+.ov-num { font-size: 26px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ov-label { color: var(--text-soft); font-size: 12.5px; margin-top: 2px; }
+.ov-sub { color: var(--muted); font-size: 11.5px; margin-top: 3px; }
+.ov-media-note { grid-column: 1 / -1; margin: 0; }
+.ov-quick { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.ov-block { margin-bottom: 16px; }
+.ov-due {
+  display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; cursor: pointer;
+  padding: 11px 14px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: inherit; font: inherit; transition: border-color 0.15s ease;
+}
+.ov-due:hover { border-color: var(--secondary); }
+.ov-due-title { flex: 1 1 200px; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-due-file { flex: 0 1 200px; min-width: 0; color: var(--muted); font-size: 11.5px; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ===== 发布日历 ===== */
 .cal-head { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
