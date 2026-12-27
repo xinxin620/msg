@@ -297,6 +297,7 @@
       x.appendChild(svgIcon("s-icon-close"));
       x.addEventListener("click", stop(() => { const [gone] = card.refs.splice(i, 1); if (gone) refBlobDelete(gone.rid); touch(card); patchCard(card); }));
       thumb.appendChild(x);
+      thumb.addEventListener("click", stop(() => openView(ref, "参考图")));
       refs.appendChild(thumb);
     });
     const addBtn = el("button", "ref-add");
@@ -456,9 +457,10 @@
     root.appendChild(acts);
     if (card.error && !isLive) root.appendChild(el("p", "pc-err", card.error));
 
-    // 结果缩略（默认只露 2 行，超出走「展开全部」胶囊，见 updateMoreChips）；末尾＝手动挂的本地素材格＋「＋」添加格
+    // 结果缩略（默认只露 2 行，超出走「展开全部」胶囊，见 updateMoreChips）；末尾＝手动挂的本地素材格＋「＋」添加格。
+    // 无结果也要建这一排，draft 卡才有「＋」入口（原来 gate 掉整排＝手动素材无处可加、也就无从预览）。
     const extras = card.extras || [];
-    if (total || extras.length) {
+    {
       const res = el("div", "pc-results");
       res.dataset.card = card.id;
       card.images.forEach((im, i) => {
@@ -490,6 +492,7 @@
         rx.appendChild(svgIcon("s-icon-close"));
         rx.addEventListener("click", stop(() => { const [gone] = card.extras.splice(i, 1); if (gone) refBlobDelete(gone.rid); touch(card); patchCard(card); }));
         cell.appendChild(rx);
+        cell.addEventListener("click", stop(() => openView(ex, "本地素材")));
         res.appendChild(cell);
       });
       const addEx = el("button", "res-add");
@@ -1189,6 +1192,21 @@
     detailModal.hidden = false;
   }
   $("#detailClose").addEventListener("click", () => { detailModal.hidden = true; detailCard = null; });
+  /* ===== 单图大图预览（手动素材/参考图缩略点开；结果图仍走详情弹层对比） ===== */
+  const viewModal = $("#viewModal");
+  function openView(item, note) {
+    const stage = $("#viewStage");
+    stage.replaceChildren();
+    if (item.url) { const x = el("img"); x.src = item.url; x.alt = item.name || ""; stage.appendChild(x); }
+    else stage.appendChild(el("span", "view-empty", "这张图不在本机（未落盘且页面已重开），请重新添加"));
+    $("#viewTitle").textContent = item.name || "图片";
+    if (note) $("#viewTitle").textContent += " · " + note;
+    const dl = $("#viewDownload");
+    dl.hidden = !(item.blob || item.url);
+    dl.onclick = () => downloadImage({ blob: item.blob, url: item.url, file: item.name });
+    viewModal.hidden = false;
+  }
+  $("#viewClose").addEventListener("click", () => { viewModal.hidden = true; });
   $("#detailSaveAll").addEventListener("click", async () => {
     const card = detailCard;
     if (!card) return;
@@ -1204,17 +1222,18 @@
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (!confirmModal.hidden) settleConfirm(false);
+    else if (!viewModal.hidden) viewModal.hidden = true;
     else if (!promptModal.hidden) { promptModal.hidden = true; const c = promptCard; promptCard = null; if (c) { touch(c); patchCard(c); } }
     else if (!detailModal.hidden) { detailModal.hidden = true; detailCard = null; }
     else if (!paramsModal.hidden) { paramsModal.hidden = true; paramsCard = null; }
     else if (!refModal.hidden) { refModal.hidden = true; refTargetCard = null; }
   });
-  [refModal, detailModal, paramsModal].forEach((m) => m.addEventListener("click", (e) => {
+  [refModal, detailModal, paramsModal, viewModal].forEach((m) => m.addEventListener("click", (e) => {
     if (e.target !== m) return;
     m.hidden = true;
     if (m === refModal) refTargetCard = null;
     else if (m === detailModal) detailCard = null;
-    else paramsCard = null;
+    else if (m === paramsModal) paramsCard = null;
   }));
 
   /* ===== 页内确认弹层（别用 window.confirm：被「禁止再创建对话框」或宿主 iframe 静默吞掉＝点了没反应） ===== */

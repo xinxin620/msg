@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>图片工坊 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
-    <link rel="stylesheet" href="assets/workshop.css?v=20261225-2" />
+    <link rel="stylesheet" href="assets/workshop.css?v=20261227-4" />
     <script>
       (() => {
-        const currentVersion = "20261226-1";
+        const currentVersion = "20261227-4";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -105,6 +105,20 @@
       </div>
     </div>
 
+    <!-- 单图大图预览：卡片上的手动素材/参考图缩略点开（结果图仍走详情弹层对比） -->
+    <div class="ws-modal view-modal" id="viewModal" hidden>
+      <div class="modal-panel view-panel">
+        <div class="modal-head">
+          <strong id="viewTitle">图片</strong>
+          <div class="modal-actions">
+            <button type="button" class="ghost-btn" id="viewDownload" hidden>下载</button>
+            <button type="button" class="ghost-btn" id="viewClose">关闭</button>
+          </div>
+        </div>
+        <div class="view-stage" id="viewStage"></div>
+      </div>
+    </div>
+
     <!-- 提示词弹层：大编辑区 + 参考图/结果图（点缩略图把文件名插到光标处） -->
     <div class="ws-modal" id="promptModal" hidden>
       <div class="modal-panel prompt-panel">
@@ -175,6 +189,6 @@
     <script src="../story/assets/story-img.js?v=20261224-4"></script>
     <script src="../tasks/assets/task-jobs.js?v=20261225-2"></script>
     <script src="assets/workshop-data.js?v=20261224-1"></script>
-    <script src="assets/workshop.js?v=20261226-1" defer></script>
+    <script src="assets/workshop.js?v=20261227-4" defer></script>
   </body>
 </html>

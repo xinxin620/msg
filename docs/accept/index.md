@@ -17,7 +17,7 @@
 | 工作台外壳 / 目录授权 / 任务队列 | studio.md | 19、20、23、19m、19g、19l |
 | 股票分析（自选 / K线 / AI 解读） | stocks.md | S1-S8 |
 | 数字人动作迁移分组 | motion.md | M1-M5 |
-| 图片工坊（卡片出图 / 参考图 / 落盘） | workshop.md | W1-W8 |
+| 图片工坊（卡片出图 / 参考图 / 落盘 / 素材预览） | workshop.md | W1-W10 |
 | 音色库（音色卡 / 试听 / 落盘） | voices.md | V1-V10 |
 | 导演台入口 / 项目卡 / 剧集树 | story-desk.md | 19、19a |
 | 导演台存储根模型 | story-root.md | 19a0、19a0b、19a0c |

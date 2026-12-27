@@ -27,7 +27,7 @@
 - 出图：`IMG.generateImageComfy({refs})`（refs 逐张 upload 本机→`applyRefImages`，无槽报错引导换流）/ `IMG.generateImage({refs})`；卡内逐张串行，ComfyUI 每张走池。模板卡 `workflowPath` 现解（boot/参数/生成前对账重播种，模板改指向老卡跟新文件）。
 - 落盘：`<wroot:sub>/出图/<主题>/<卡id>/img-N.png + 记录.md`；`sub=effectiveSubdir("workshop")` 必读勿硬编码；同卡重跑 `nextImageName` 取下一空名不覆盖。未授根＝照常出图、仅页内预览+下载。
 - takeover：comfy 选项行全局勾选默认开，落盘成功后删 ComfyUI 输出目录原件（契约见 `docs/story-image.md`）；`comfySource` 只存内存槽，未授根/落盘失败不触发。
-- 卡片索引＝localStorage（≤80 卡）；**参考图/手动素材 blob 落 IndexedDB**（库 `manshiguang-workshop-refs`/store `blobs`，LS 只存 `{name,rid}`，boot 按 rid 回填免重传；删槽/卡即删＋孤儿清扫）；结果排末「＋」(`res-add`) 挂本地素材 `card.extras`（≤12，仅展示不参与生成，逐格可删，随 2 行折叠）；结果回显优先内存 blob，缺则 `readBlob` 现取。
+- 卡片索引＝localStorage（≤80 卡）；**参考图/手动素材 blob 落 IndexedDB**（库键见 `docs/keys.md`，boot 按 rid 回填免重传）；结果排末「＋」(`res-add`，draft 也显) 挂本地素材 `card.extras`（≤12，仅展示不生成，逐格可删，随 2 行折叠）；素材/参考图缩略点开＝`#viewModal` 大图（可下载），结果图走 `#detailModal`。
 - 重试双轨：卡上「重试未成张」直接跑；队列页 `requestRetry` → 本页逐卡 `takeRetries(card.id)` 消费（boot+visibility）。停止＝owner 页 ctrl.abort + 台账 `requestStop` 位（跨 frame）。
 - 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 隐发送钮→workshop 下 ➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
 

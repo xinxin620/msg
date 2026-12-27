@@ -67,6 +67,7 @@
 | 文件 `data/wf-templates.json` | `canvas/wf-templates.js`＝`__MS_WF_TPL__`（数据·五页共读）· `wf-select.js`＝`__MS_WF_SELECT__`（选择器逻辑·四页只留渲染）· `templates.js`（写） | 模板表 `[{id,name,kind(video·image·text·audio),modes:[{label,path,fields,groups,auth}]}]`；白名单「配了才显示」语义见 wf-templates.js 头注 |
 | `manshiguang:voice:cards` / `:size` / `:group` / `:default-text` / `:projects` / `:comfy-takeover` | `voice-card-data.js`（takeover 在 `voices.js`） | 音色卡索引（≤80，字段见 voices.md；comfy 后端键位 `backend/workflowPath/edits/offGroups/offSeeded/auth`）/ 档位 / 上次分组 / 试听文本默认 / 项目登记 ≤40 / 存后删 ComfyUI 原件开关 |
 | IDB 库 `manshiguang-voice-refs` / store `blobs` | `voices.js` | 音色参考音频 blob（LS 只存 `{name,rid}`，boot 按 rid 回填；孤儿清扫） |
+| IDB 库 `manshiguang-workshop-refs` / store `blobs` | `workshop.js` | 图片工坊参考图/手动素材 blob（LS 只存 `{name,rid}`，boot 按 rid 回填；删槽/卡即删＋孤儿清扫） |
 | `manshiguang:game-backview-leaderboard` / `-best` / `-self` | `game.js` | 战绩榜 / 最佳 / 本人 |
 | `manshiguang:publish:drafts` / `:accounts` / `:history` / `:size` / `:tab` / `:last-video` | `publish-data.js` | 发布草稿 ≤60（`{title,desc,tags,video,accounts,scheduleDate,publishedAt}`，状态由字段推导）/ 平台账号 ≤30（昵称+上传页，无凭据）/ 去发布流水 ≤200 / 卡片档位 / 上次分区 / 上次选的视频 |
 | `manshiguang:stocks:watch` / `:period` / `:sub` / `:view` / `:picks` | `stocks.js` | 自选列表 ≤40（`{sym,name}`，首用预置四指数；行情本身不落地）/ 上次 K 线周期 / 上次副图指标 / 上次子分区（quote/rankIndex/rankHot/rankEtf/picks/news）/ 次日潜力当日缓存 `{date,at,rows,stats}`（隔日失效） |
