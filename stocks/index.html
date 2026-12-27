@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <meta name="description" content="漫时光股票分析：A股为主的自选行情、K线与分时（腾讯公开接口）、均线与 MACD/RSI 副图，并可调用已配置的文本模型做走势解读。纯本地页面，不存行情、不构成投资建议。" />
+    <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
+    <title>股票分析 · 漫时光</title>
+    <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
+    <link rel="stylesheet" href="assets/stocks.css?v=20261227-1" />
+    <script>
+      (() => {
+        const currentVersion = "20261227-1";
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("v") === currentVersion) return;
+        url.searchParams.set("v", currentVersion);
+        window.location.replace(url.href);
+      })();
+    </script>
+  </head>
+  <body>
+    <!-- 股票分析（只读公开行情 + 本地自选 + 已配模型解读）。不发交易请求、不存密钥、不算投资建议。
+         接口与坑见 docs/stocks.md；键位见 docs/keys.md。 -->
+    <div class="stocks" id="stocks">
+      <header class="ws-top">
+        <div class="top-copy">
+          <p class="top-kicker">STOCK DESK</p>
+          <h1 class="top-title">股票分析</h1>
+        </div>
+        <div class="top-tools">
+          <span class="stk-at" id="quoteAt">—</span>
+          <button type="button" class="top-btn" id="refreshBtn" title="重取报价与当前 K 线">
+            <svg class="icon" aria-hidden="true"><use href="#s-icon-refresh"></use></svg>
+          </button>
+          <a class="top-btn" href="../index.html?v=20261212-2" title="返回首页">
+            <svg class="icon" aria-hidden="true"><use href="#s-icon-home"></use></svg>
+          </a>
+        </div>
+      </header>
+
+      <main class="stk-body">
+        <aside class="stk-side">
+          <div class="search-wrap" id="searchWrap">
+            <input type="text" id="searchInput" maxlength="30" placeholder="搜代码 / 名称，如 600519 或 茅台" autocomplete="off" />
+            <div class="search-pop" id="searchPop" hidden></div>
+          </div>
+          <h2 class="stk-h2">自选<span class="stk-h2-n" id="watchCount"></span></h2>
+          <div class="watch-list" id="watchList"></div>
+          <p class="stk-note">行情来自腾讯公开接口，可能有延迟；自选只存在这台浏览器里。</p>
+        </aside>
+
+        <section class="stk-main">
+          <div class="stk-head" id="stkHead"></div>
+
+          <div class="stk-tabs">
+            <div class="pub-tab-row" id="periodTabs" role="group" aria-label="周期"></div>
+            <div class="pub-tab-row" id="subTabs" role="group" aria-label="副图"></div>
+            <span class="hover-read" id="hoverRead"></span>
+          </div>
+
+          <div class="chart-wrap">
+            <canvas id="stkCanvas"></canvas>
+            <p class="chart-tip" id="chartTip"></p>
+          </div>
+
+          <div class="pub-panel ai-block">
+            <div class="ai-head">
+              <h3>AI 走势解读</h3>
+              <div class="ai-acts">
+                <button type="button" class="btn btn-primary" id="aiBtn">AI 解读</button>
+                <button type="button" class="btn" id="aiStop">停止</button>
+              </div>
+            </div>
+            <p class="panel-note" id="aiNote"></p>
+            <div class="ai-out" id="aiOut"></div>
+          </div>
+
+          <p class="stk-legal">本页只做行情展示与数据整理，所有解读由你自己配置的模型基于本页数字生成，不构成投资建议。</p>
+        </section>
+      </main>
+    </div>
+
+    <div class="ws-toast" id="wsToast" hidden></div>
+
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="s-icon-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" /></symbol>
+      <symbol id="s-icon-home" viewBox="0 0 24 24"><path d="M3 12l9-8 9 8" /><path d="M5 12v7h14v-7" /></symbol>
+    </svg>
+
+    <!-- AI 解读复用 story-gen（只读同源 LS 的画布文本 API 配置，直连被 CORS 拦时自动走 /__textapi/） -->
+    <script src="../story/assets/story-gen.js?v=20261221-1"></script>
+    <script src="assets/stocks-data.js?v=20261227-1"></script>
+    <script src="assets/stocks-chart.js?v=20261227-1"></script>
+    <script src="assets/stocks.js?v=20261227-1" defer></script>
+  </body>
+</html>

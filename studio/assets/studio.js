@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261224-1";
+  const VERSION = "20261227-1";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -95,6 +95,16 @@
       allow: "clipboard-write; popups",
       // 半自动：不发平台请求，只复制文案 + 新标签打开上传页（故 iframe 需 allow popups）
       url: "../publish/index.html?v=20261226-4&host=studio",
+      state: "在线",
+    },
+    {
+      id: "stocks",
+      label: "股票分析",
+      tagline: "自选行情、K线分时与 AI 走势解读",
+      kicker: "STOCK DESK",
+      icon: "icon-stock",
+      type: "frame",
+      url: "../stocks/index.html?v=20261227-1&host=studio",
       state: "在线",
     },
     {
@@ -220,7 +230,7 @@
     // 画布/设置/剧情导演台/工坊/音色库自带整页标题栏，外壳这一行是重复信息：整行收起，
     // 舞台区用 flex:1 自动占满，其它 tab（姿势库）保持原样。
     // story/数字人 顶栏自带「返回 + 首页」，重载走 Ctrl+R，与 settings 同口径。
-    if (studioBar) studioBar.hidden = ["canvas", "settings", "story", "media", "queue", "human", "workshop", "voices", "publish"].includes(workspace.id);
+    if (studioBar) studioBar.hidden = ["canvas", "settings", "story", "media", "queue", "human", "workshop", "voices", "publish", "stocks"].includes(workspace.id);
     barKicker.textContent = workspace.kicker;
     barTitle.textContent = workspace.label;
     barDesc.textContent = workspace.tagline;
