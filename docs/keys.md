@@ -69,7 +69,7 @@
 | IDB 库 `manshiguang-voice-refs` / store `blobs` | `voices.js` | 音色参考音频 blob（LS 只存 `{name,rid}`，boot 按 rid 回填；孤儿清扫） |
 | `manshiguang:game-backview-leaderboard` / `-best` / `-self` | `game.js` | 战绩榜 / 最佳 / 本人 |
 | `manshiguang:publish:drafts` / `:accounts` / `:history` / `:size` / `:tab` / `:last-video` | `publish-data.js` | 发布草稿 ≤60（`{title,desc,tags,video,accounts,scheduleDate,publishedAt}`，状态由字段推导）/ 平台账号 ≤30（昵称+上传页，无凭据）/ 去发布流水 ≤200 / 卡片档位 / 上次分区 / 上次选的视频 |
-| `manshiguang:stocks:watch` / `:period` / `:sub` | `stocks.js` | 自选列表 ≤40（`{sym,name}`，首用预置四指数；行情本身不落地）/ 上次 K 线周期 / 上次副图指标 |
+| `manshiguang:stocks:watch` / `:period` / `:sub` / `:view` | `stocks.js` | 自选列表 ≤40（`{sym,name}`，首用预置四指数；行情本身不落地）/ 上次 K 线周期 / 上次副图指标 / 上次子分区（quote/rankIndex/rankHot/rankEtf/news） |
 | IDB 同 store → `backview:dir` | `game.js` | 背影外部素材目录 handle |
 
 ## FSA 根授权（唯一入口＝设置→常用五张卡）

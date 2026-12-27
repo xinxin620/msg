@@ -16,6 +16,7 @@
   const K_WATCH = "manshiguang:stocks:watch";
   const K_PERIOD = "manshiguang:stocks:period";
   const K_SUB = "manshiguang:stocks:sub";
+  const K_VIEW = "manshiguang:stocks:view";
   const LIMIT = 40;
   const DEFAULTS = [
     { sym: "sh000001", name: "上证指数" },
@@ -39,6 +40,32 @@
     { id: "rsi", label: "RSI" },
     { id: "none", label: "隐藏" },
   ];
+  // 子 tab：quote＝看盘主区（左自选+图），其余为发现型榜单/快讯，点行跳回 quote
+  const VIEWS = [
+    { id: "quote", label: "行情分析" },
+    { id: "rankIndex", label: "指数分析" },
+    { id: "rankHot", label: "热门股票" },
+    { id: "rankEtf", label: "热门ETF" },
+    { id: "news", label: "热门信息" },
+  ];
+  // 固定池（代码已批量实测有效）；排序在前端做（源无 CORS 友好的全市场 ETF 榜）
+  const INDEX_POOL = [
+    "sh000001", "sz399001", "sz399006", "sh000300", "sh000905", "sh000852",
+    "sh000688", "sh000016", "bj899050", "r_hkHSI",
+  ];
+  const ETF_POOL = [
+    "sh510300", "sh510500", "sh512100", "sh588000", "sh510050", "sh510310", "sh512880",
+    "sh512690", "sh512480", "sh512010", "sh512800", "sh515790", "sh513100", "sh513180",
+    "sh518880", "sh513050", "sh510150", "sz159915", "sz159919", "sz159949", "sz159901",
+    "sz159928", "sz159995", "sz159755", "sz159611", "sz159865",
+  ];
+  // 各榜单分区的排序页签；pool 型 key＝前端排序字段，sina 型 key＝接口 sort 参数
+  const RANK_KINDS = {
+    rankIndex: { src: "pool", note: "指数无换手/PE，报价口径同自选列表", sorts: [["pct", "涨跌幅"], ["turnover", "成交额"]] },
+    rankEtf: { src: "pool", note: "人工整理的宽基+行业活跃 ETF 池，按当日行情排序", sorts: [["pct", "涨跌幅"], ["turnover", "成交额"], ["mcap", "规模"]] },
+    rankHot: { src: "sina", note: "沪深京 A 股全市场榜（新浪），成交额＝亿 / 换手＝%", sorts: [["changepercent", "涨幅榜"], ["amount", "成交额榜"], ["turnoverratio", "换手榜"]] },
+    news: { src: "news", note: "东财要闻列表，仅标题与摘要，点击开原文" },
+  };
 
   const state = {
     watch: [],
@@ -51,6 +78,10 @@
     searchTimer: 0,
     kline: null,
     genBusy: false,
+    view: localStorage.getItem(K_VIEW) || "quote",
+    rankSort: "pct",
+    rankBusy: false,
+    newsPage: 1,
   };
   let chart = null;
 
@@ -243,6 +274,128 @@
     });
   }
 
+  /* ===== 子 tab 分区 ===== */
+  function renderViewTabs() {
+    const box = $("#viewTabs");
+    box.innerHTML = "";
+    VIEWS.forEach((v) => {
+      const b = el("button", `pub-tab${state.view === v.id ? " is-active" : ""}`, v.label);
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.addEventListener("click", () => switchView(v.id));
+      box.appendChild(b);
+    });
+  }
+  function switchView(id) {
+    if (!VIEWS.some((v) => v.id === id)) id = "quote";
+    state.view = id;
+    try { localStorage.setItem(K_VIEW, id); } catch (_) {}
+    $("#stkBody").hidden = id !== "quote";
+    $("#rankView").hidden = id === "quote";
+    renderViewTabs();
+    if (id === "quote") {
+      refreshQuotes();
+      if (state.current) chart.redraw();
+      else if (state.watch.length) openStock(state.watch[0]);
+      return;
+    }
+    const k = RANK_KINDS[id];
+    state.rankSort = (k.sorts && state.rankSort && k.sorts.some((s) => s[0] === state.rankSort)) ? state.rankSort : (k.sorts ? k.sorts[0][0] : "");
+    $("#rankMore").hidden = k.src !== "news";
+    loadRankView();
+  }
+  async function loadRankView() {
+    const k = RANK_KINDS[state.view];
+    if (!k || state.rankBusy) return;
+    state.rankBusy = true;
+    const box = $("#rankList");
+    renderRankSorts(k);
+    $("#rankNote").textContent = k.note || "";
+    box.innerHTML = "";
+    box.appendChild(el("div", "ws-empty", "加载中…"));
+    try {
+      if (k.src === "pool") {
+        const pool = state.view === "rankIndex" ? INDEX_POOL : ETF_POOL;
+        const list = await D().fetchQuotes(pool);
+        list.sort((a, b) => (b[state.rankSort] || 0) - (a[state.rankSort] || 0));
+        renderRankTable(list.map((q) => ({
+          sym: q.sym.replace(/^r_/, ""), name: q.name, price: q.price, pct: q.pct,
+          sub: sortLabelOf(k, state.rankSort), subVal: subValOf(state.rankSort, q), isNew: false,
+        })));
+        $("#quoteAt").textContent = "指数/ETF " + new Date().toLocaleTimeString("zh-CN", { hour12: false });
+      } else if (k.src === "sina") {
+        const list = await D().fetchRank(state.rankSort, 1, 30);
+        renderRankTable(list.map((r, i) => ({
+          sym: r.sym, name: r.name, price: r.price, pct: r.pct,
+          sub: state.rankSort === "turnoverratio" ? "换手 %" : "成交额",
+          subVal: state.rankSort === "turnoverratio" ? (r.turnRate || 0).toFixed(2) + "%" : (r.amount / 1e8).toFixed(2) + " 亿",
+          isNew: /^N/.test(r.name), no: i + 1,
+        })));
+      } else {
+        const list = await D().fetchNews(state.newsPage);
+        box.innerHTML = "";
+        list.forEach((x) => {
+          const a = el("a", "nw-item");
+          a.href = x.url || "#";
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          const top = el("div", "nw-top");
+          top.appendChild(el("span", "nw-media", x.media || "东财"));
+          top.appendChild(el("span", "", x.time.slice(5, 16)));
+          a.appendChild(top);
+          a.appendChild(el("h3", "nw-title", x.title));
+          if (x.summary && x.summary !== x.title) a.appendChild(el("p", "nw-sum", x.summary));
+          box.appendChild(a);
+        });
+      }
+    } catch (e) {
+      box.innerHTML = "";
+      box.appendChild(el("div", "ws-empty", e.message || "加载失败"));
+    } finally {
+      state.rankBusy = false;
+    }
+  }
+  const sortLabelOf = (k, key) => ((k.sorts.find((s) => s[0] === key) || [])[1] || key);
+  const subValOf = (key, q) => (key === "pct" ? fmtYi(q.turnover) : key === "turnover" ? fmtYi(q.turnover) : key === "mcap" ? (q.mcap ? q.mcap.toFixed(1) + " 亿" : "—") : "—");
+  function renderRankSorts(k) {
+    const box = $("#rankSortTabs");
+    box.innerHTML = "";
+    if (!k.sorts) return;
+    k.sorts.forEach(([id, label]) => {
+      const b = el("button", `pub-tab${state.rankSort === id ? " is-active" : ""}`, label);
+      b.type = "button";
+      b.addEventListener("click", () => { state.rankSort = id; loadRankView(); });
+      box.appendChild(b);
+    });
+  }
+  function renderRankTable(rows) {
+    const box = $("#rankList");
+    box.innerHTML = "";
+    if (!rows.length) { box.appendChild(el("div", "ws-empty", "没有取到榜单数据")); return; }
+    const head = el("div", "rk-row rk-head");
+    head.appendChild(el("span"));
+    head.appendChild(el("span", "", "名称 / 代码"));
+    head.appendChild(el("span", "", "现价"));
+    head.appendChild(el("span", "", "涨跌幅"));
+    head.appendChild(el("span", "", rows[0].sub || ""));
+    box.appendChild(head);
+    rows.forEach((r, i) => {
+      const row = el("button", `rk-row${r.isNew ? " rk-new" : ""}`);
+      row.type = "button";
+      row.appendChild(el("span", "rk-no", String(r.no || i + 1)));
+      const nm = el("div", "rk-name");
+      nm.appendChild(el("b", "", r.name));
+      nm.appendChild(el("span", "", r.sym));
+      row.appendChild(nm);
+      const dir = r.pct > 0 ? "is-up" : r.pct < 0 ? "is-down" : "";
+      row.appendChild(el("span", `rk-v ${dir}`, fmtNum(r.price)));
+      row.appendChild(el("span", `rk-v ${dir}`, `${r.pct > 0 ? "+" : ""}${(+r.pct || 0).toFixed(2)}%`));
+      row.appendChild(el("span", "rk-v", r.subVal || "—"));
+      row.addEventListener("click", () => { switchView("quote"); openStock({ sym: r.sym, name: r.name }); });
+      box.appendChild(row);
+    });
+  }
+
   /* ===== 搜索 ===== */
   async function doSearch() {
     const q = $("#searchInput").value.trim();
@@ -347,14 +500,19 @@
   function startPoll() {
     stopPoll();
     state.poll = window.setInterval(() => {
-      if (!document.hidden && state.watch.length) refreshQuotes();
+      if (!document.hidden && state.view === "quote" && state.watch.length) refreshQuotes();
     }, 15000);
   }
   function stopPoll() { if (state.poll) window.clearInterval(state.poll); state.poll = 0; }
 
   /* ===== boot ===== */
   function setupEvents() {
-    $("#refreshBtn").addEventListener("click", () => { refreshQuotes(); if (state.current) loadChart(); });
+    $("#refreshBtn").addEventListener("click", () => {
+      if (state.view === "quote") { refreshQuotes(); if (state.current) loadChart(); return; }
+      if (state.view === "news") state.newsPage = 1;
+      loadRankView();
+    });
+    $("#rankMore").addEventListener("click", () => { state.newsPage += 1; loadRankView(); });
     const input = $("#searchInput");
     input.addEventListener("input", () => {
       window.clearTimeout(state.searchTimer);
@@ -380,10 +538,12 @@
       t.innerHTML = `${r[0]}　开 ${r[1]}　收 <b class="${dir}">${r[2]}</b>　高 ${r[3]}　低 ${r[4]}　量 ${r[5]}`;
     });
     setupEvents();
+    renderViewTabs();
     renderWatch();
     renderPeriods();
     renderHead(null);
     genHint();
+    if (state.view !== "quote") { switchView(state.view); startPoll(); return; }
     refreshQuotes().then(() => {
       if (state.watch.length) openStock(state.watch[0]);
     });

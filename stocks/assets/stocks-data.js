@@ -1,12 +1,14 @@
 /* stocks-data.js：股票行情数据层（无 DOM，视图见 stocks.js，机制与坑见 docs/stocks.md）。
-   只读腾讯公开接口（qt.gtimg.cn / web.ifzq.gtimg.cn / ifzq.gtimg.cn / smartbox），
-   报价 GBK → TextDecoder("gbk")；smartbox 无 CORS → script 标签 JSONP。拒绝一律 throw 中文。 */
+   只读公开接口：腾讯 qt/ifzq（报价、K线、联想，GBK 或 JSONP）+ 新浪 Market_Center（A股榜单，已转义 JSON）
+   + 东财 np-listapi（要闻，须带 req_trace）。拒绝一律 throw 中文。 */
 (() => {
   "use strict";
 
   const QT_HOST = "https://qt.gtimg.cn/q=";
   const IFZQ = "https://web.ifzq.gtimg.cn/appstock/app";
   const IFZQ_PLAIN = "https://ifzq.gtimg.cn/appstock/app";
+  const SINA_RANK = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData";
+  const EM_NEWS = "https://np-listapi.eastmoney.com/comm/web/getNewsByColumns";
   const TIMEOUT = 12000;
 
   // 纯数字按首位猜市场（A股习惯）；已带前缀（sh/sz/bj/hk/us）原样返回
@@ -28,11 +30,11 @@
     return e instanceof Error ? e : new Error("行情请求失败");
   };
 
-  async function getJson(url) {
+  async function getJson(url, init) {
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => ctrl.abort(), TIMEOUT);
     try {
-      const r = await fetch(url, { signal: ctrl.signal });
+      const r = await fetch(url, { ...init, signal: ctrl.signal });
       if (!r.ok) throw new Error(`行情服务返回 ${r.status}`);
       return await r.json();
     } catch (e) {
@@ -169,6 +171,44 @@
     });
   }
 
+  /* ===== A股榜单（新浪 Market_Center：已转义 JSON 数组，CORS * 实测） =====
+     sort：changepercent 涨幅 / amount 成交额 / turnoverratio 换手 / volume 量。字段已实测。 */
+  async function fetchRank(sort, page = 1, num = 30) {
+    const u = `${SINA_RANK}?page=${page}&num=${num}&sort=${sort}&asc=0&node=hs_a`;
+    const txt = await fetchText(u);
+    let arr;
+    try { arr = JSON.parse(txt); } catch (_) { throw new Error("榜单解析失败（新浪返回异常）"); }
+    if (!Array.isArray(arr)) throw new Error("榜单返回为空（可能限流，稍后重试）");
+    return arr.map((r) => ({
+      sym: r.symbol, code: r.code, name: r.name,
+      price: +r.trade, pct: +r.changepercent, chg: +r.pricechange,
+      amount: +r.amount, vol: +r.volume, turnRate: +r.turnoverratio,
+      high: +r.high, low: +r.low, open: +r.open, time: r.ticktime || "",
+    }));
+  }
+  async function fetchText(url) {
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), TIMEOUT);
+    try {
+      const r = await fetch(url, { signal: ctrl.signal });
+      if (!r.ok) throw new Error(`榜单服务返回 ${r.status}`);
+      return await r.text();
+    } catch (e) { throw zhErr(e); } finally { window.clearTimeout(timer); }
+  }
+
+  /* ===== 要闻（东财 np-listapi：column=350 要闻，req_trace 必填；单条含 title/summary/showTime/uniqueUrl） ===== */
+  async function fetchNews(page = 1, size = 14) {
+    const u = `${EM_NEWS}?client=web&biz=web_news_col&column=350&order=1&page_index=${page}&page_size=${size}&req_trace=${Date.now()}`;
+    // 东财 EdgeOne 对带 Referer 的跨站请求回 567（本机 curl 实证），故抹掉 Referer
+    const d = await getJson(u, { referrerPolicy: "no-referrer" });
+    const list = (d && d.data && d.data.list) || [];
+    if (!list.length) throw new Error("新闻返回为空（接口可能限流）");
+    return list.map((x) => ({
+      title: x.title || "", summary: String(x.summary || "").slice(0, 160),
+      time: x.showTime || "", media: x.mediaName || "", url: x.uniqueUrl || x.url || "",
+    }));
+  }
+
   /* ===== 指标（纯函数，输入 close 数组） ===== */
   function sma(vals, n) {
     const out = new Array(vals.length).fill(null);
@@ -212,5 +252,5 @@
     return out;
   }
 
-  window.__MS_STOCKS__ = { normCode, fetchQuotes, fetchKline, fetchMinute, suggest, sma, ema, macd, rsi };
+  window.__MS_STOCKS__ = { normCode, fetchQuotes, fetchKline, fetchMinute, suggest, fetchRank, fetchNews, sma, ema, macd, rsi };
 })();

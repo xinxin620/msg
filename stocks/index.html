@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>股票分析 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261212-2" sizes="any" />
-    <link rel="stylesheet" href="assets/stocks.css?v=20261227-1" />
+    <link rel="stylesheet" href="assets/stocks.css?v=20261227-2" />
     <script>
       (() => {
-        const currentVersion = "20261227-1";
+        const currentVersion = "20261227-2";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -30,7 +30,7 @@
         </div>
         <div class="top-tools">
           <span class="stk-at" id="quoteAt">—</span>
-          <button type="button" class="top-btn" id="refreshBtn" title="重取报价与当前 K 线">
+          <button type="button" class="top-btn" id="refreshBtn" title="重取当前分区数据">
             <svg class="icon" aria-hidden="true"><use href="#s-icon-refresh"></use></svg>
           </button>
           <a class="top-btn" href="../index.html?v=20261212-2" title="返回首页">
@@ -39,7 +39,12 @@
         </div>
       </header>
 
-      <main class="stk-body">
+      <!-- 子 tab：行情分析为默认；榜单/新闻为独立分区，点榜单行跳回行情分析看盘 -->
+      <nav class="stk-nav">
+        <div class="pub-tab-row" id="viewTabs" role="tablist" aria-label="分区"></div>
+      </nav>
+
+      <main class="stk-body" id="stkBody">
         <aside class="stk-side">
           <div class="search-wrap" id="searchWrap">
             <input type="text" id="searchInput" maxlength="30" placeholder="搜代码 / 名称，如 600519 或 茅台" autocomplete="off" />
@@ -79,6 +84,16 @@
           <p class="stk-legal">本页只做行情展示与数据整理，所有解读由你自己配置的模型基于本页数字生成，不构成投资建议。</p>
         </section>
       </main>
+
+      <!-- 榜单 / 新闻分区：与 #stkBody 互斥显示，点榜单行跳回行情分析 -->
+      <main class="stk-rank" id="rankView" hidden>
+        <div class="rk-toolbar">
+          <div class="pub-tab-row" id="rankSortTabs" role="group" aria-label="排序"></div>
+          <button type="button" class="btn" id="rankMore" hidden>换一批</button>
+        </div>
+        <div class="rk-list" id="rankList"></div>
+        <p class="stk-note" id="rankNote"></p>
+      </main>
     </div>
 
     <div class="ws-toast" id="wsToast" hidden></div>
@@ -90,8 +105,8 @@
 
     <!-- AI 解读复用 story-gen（只读同源 LS 的画布文本 API 配置，直连被 CORS 拦时自动走 /__textapi/） -->
     <script src="../story/assets/story-gen.js?v=20261221-1"></script>
-    <script src="assets/stocks-data.js?v=20261227-1"></script>
-    <script src="assets/stocks-chart.js?v=20261227-1"></script>
-    <script src="assets/stocks.js?v=20261227-1" defer></script>
+    <script src="assets/stocks-data.js?v=20261227-2"></script>
+    <script src="assets/stocks-chart.js?v=20261227-2"></script>
+    <script src="assets/stocks.js?v=20261227-2" defer></script>
   </body>
 </html>
