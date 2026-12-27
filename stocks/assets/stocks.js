@@ -17,6 +17,7 @@
   const K_PERIOD = "manshiguang:stocks:period";
   const K_SUB = "manshiguang:stocks:sub";
   const K_VIEW = "manshiguang:stocks:view";
+  const K_PICKS = "manshiguang:stocks:picks";
   const LIMIT = 40;
   const DEFAULTS = [
     { sym: "sh000001", name: "上证指数" },
@@ -46,6 +47,7 @@
     { id: "rankIndex", label: "指数分析" },
     { id: "rankHot", label: "热门股票" },
     { id: "rankEtf", label: "热门ETF" },
+    { id: "picks", label: "次日潜力" },
     { id: "news", label: "热门信息" },
   ];
   // 固定池（代码已批量实测有效）；排序在前端做（源无 CORS 友好的全市场 ETF 榜）
@@ -65,6 +67,7 @@
     rankEtf: { src: "pool", note: "人工整理的宽基+行业活跃 ETF 池，按当日行情排序", sorts: [["pct", "涨跌幅"], ["turnover", "成交额"], ["mcap", "规模"]] },
     rankHot: { src: "sina", note: "沪深京 A 股全市场榜（新浪），成交额＝亿 / 换手＝%", sorts: [["changepercent", "涨幅榜"], ["amount", "成交额榜"], ["turnoverratio", "换手榜"]] },
     news: { src: "news", note: "东财要闻列表，仅标题与摘要，点击开原文" },
+    picks: { src: "picks", note: "全市场技术面打分挑 50 只次日参考（首板入选、连板剔除）；结果当日缓存" },
   };
 
   const state = {
@@ -82,6 +85,8 @@
     rankSort: "pct",
     rankBusy: false,
     newsPage: 1,
+    pickBusy: false,
+    pickGen: 0,
   };
   let chart = null;
 
@@ -301,7 +306,10 @@
     }
     const k = RANK_KINDS[id];
     state.rankSort = (k.sorts && state.rankSort && k.sorts.some((s) => s[0] === state.rankSort)) ? state.rankSort : (k.sorts ? k.sorts[0][0] : "");
-    $("#rankMore").hidden = k.src !== "news";
+    const more = $("#rankMore");
+    more.hidden = k.src !== "news" && k.src !== "picks";
+    more.textContent = k.src === "picks" ? "开始选股" : "换一批";
+    state.pickGen++; // 作废进行中的扫描，防切页后写脏
     loadRankView();
   }
   async function loadRankView() {
@@ -323,6 +331,8 @@
           sub: sortLabelOf(k, state.rankSort), subVal: subValOf(state.rankSort, q), isNew: false,
         })));
         $("#quoteAt").textContent = "指数/ETF " + new Date().toLocaleTimeString("zh-CN", { hour12: false });
+      } else if (k.src === "picks") {
+        renderPicksView();
       } else if (k.src === "sina") {
         const list = await D().fetchRank(state.rankSort, 1, 30);
         renderRankTable(list.map((r, i) => ({
@@ -394,6 +404,289 @@
       row.addEventListener("click", () => { switchView("quote"); openStock({ sym: r.sym, name: r.name }); });
       box.appendChild(row);
     });
+  }
+
+  /* ===== 次日潜力（全市场技术面打分）=====
+     流程：新浪成交额榜 8 页初筛 → 快照预评分取 180 → 腾讯日K复核打分 → top50，当日 LS 缓存。
+     口径：剔除 ST/退/次新/停牌/低流动性；首板加分、连板剔除。只是打分，不是荐股。 */
+  const PK_PAGES = 16, PK_NUM = 50, PK_REVIEW = 120, PK_TOP = 50; // 新浪 num=100 时间歇性缺 CORS 头，num=50 稳定（curl 实证）
+  const pkLimitPct = (sym) => (/^bj/.test(sym) ? 29.5 : /^sz30|^sh68/.test(sym) ? 19.6 : 9.8);
+  const pkBadName = (n) => /ST|退|\*/i.test(n) || /^N/.test(n) || /^C/.test(n);
+  const pkToday = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  function pkLoadCache() {
+    try {
+      const c = JSON.parse(localStorage.getItem(K_PICKS) || "null");
+      if (c && c.date === pkToday() && Array.isArray(c.rows) && c.rows.length) return c;
+    } catch (_) {}
+    return null;
+  }
+  function pkSaveCache(c) { try { localStorage.setItem(K_PICKS, JSON.stringify(c)); } catch (_) {} }
+
+  async function pkFetchPool(onProg) {
+    const map = new Map();
+    let done = 0, next = 1;
+    async function w() {
+      while (next <= PK_PAGES) {
+        const p = next++;
+        let arr = null;
+        for (let t = 0; t < 3 && !arr; t++) {
+          try { arr = await D().fetchRank("amount", p, PK_NUM); }
+          catch (_) { await new Promise((r) => setTimeout(r, 400 * (t + 1))); } // 新浪偶发缺 CORS 头/限流，退避重试
+        }
+        (arr || []).forEach((r) => map.set(r.sym, r));
+        done++;
+        if (onProg) onProg(done, PK_PAGES);
+      }
+    }
+    await Promise.all([w(), w()]);
+    return [...map.values()];
+  }
+  function pkPrescreen(pool) {
+    let up = 0, limit = 0;
+    const ok = [];
+    for (const s of pool) {
+      if (pkBadName(s.name) || !s.vol || s.amount < 2e8 || s.price < 2) continue;
+      if (s.pct > 0) up++;
+      const lim = pkLimitPct(s.sym);
+      if (s.pct >= lim - 0.2) limit++;
+      if (!(s.pct > 1 && s.pct <= lim + 0.2)) continue;
+      const pos = s.high > s.low ? (s.price - s.low) / (s.high - s.low) : 0.5;
+      const turn = s.turnRate >= 3 && s.turnRate <= 18 ? 20 : s.turnRate >= 1.5 ? 8 : 0;
+      ok.push({ s, pos, pre: Math.min(s.pct, 12) * 3 + pos * 20 + turn + Math.min(20, s.amount / 5e8 * 5) });
+    }
+    ok.sort((a, b) => b.pre - a.pre);
+    return { cand: ok.slice(0, PK_REVIEW).map((x) => ({ ...x.s, _pos: x.pos })), upRatio: pool.length ? up / pool.length : 0, limitCount: limit, passN: ok.length };
+  }
+  // 单只打分：{keep, score, tags[], info}；k=fetchKline 结果
+  function pkScore(s, k) {
+    if (!k) return { keep: false };
+    const rows = k.rows;
+    if (rows.length < 60) return { keep: false };
+    const n = rows.length, last = rows[n - 1];
+    const closes = rows.map((r) => r[2]);
+    const vols = rows.map((r) => r[5]);
+    const C = closes[n - 1];
+    const lim = pkLimitPct(s.sym);
+    const pctY = ((closes[n - 2] - closes[n - 3]) / closes[n - 3]) * 100;
+    const limToday = s.pct >= lim - 0.2;
+    if (limToday && pctY >= lim - 0.2) return { keep: false, dropped: "lianban" }; // 连板剔除
+    const chg3 = ((C - closes[n - 4]) / closes[n - 4]) * 100;
+    if (chg3 >= 25) return { keep: false };
+    const ma5 = D().sma(closes, 5), ma10 = D().sma(closes, 10), ma20 = D().sma(closes, 20);
+    const mc = D().macd(closes), rs = D().rsi(closes);
+    const rsiV = rs[n - 1];
+    if (rsiV != null && rsiV > 85) return { keep: false };
+    const volAvg5 = vols.slice(-6, -1).reduce((a, v) => a + v, 0) / 5;
+    const volX = volAvg5 > 0 ? vols[n - 1] / volAvg5 : 0;
+    const hi60 = Math.max(...rows.slice(-60).map((r) => r[3]));
+    const gapHi = (hi60 - C) / C * 100;
+    const pos = last[3] > last[4] ? (last[2] - last[4]) / (last[3] - last[4]) : 0.5;
+    let sc = 0;
+    const tags = [];
+    if (C > ma5[n - 1] && ma5[n - 1] > ma10[n - 1] && ma20[n - 1] > ma20[n - 2]) { sc += 20; tags.push("多头排列"); }
+    else if (C > ma5[n - 1] && ma20[n - 1] > ma20[n - 2]) sc += 12;
+    else if (C > ma20[n - 1]) sc += 6;
+    if (volX >= 1.5 && !limToday) { sc += 15; tags.push("放量"); }
+    else if (volX >= 1.2) sc += 8;
+    if (gapHi <= 3 && volX >= 1.2) { sc += 15; tags.push("逼近60日高"); }
+    else if (gapHi <= 3) sc += 9;
+    else if (gapHi <= 6) sc += 4;
+    if (mc.dif[n - 1] > mc.dea[n - 1] && mc.hist[n - 1] > mc.hist[n - 2]) { sc += 15; tags.push("MACD走强"); }
+    else if (mc.dif[n - 1] > mc.dea[n - 1]) sc += 8;
+    if (rsiV != null) sc += rsiV >= 50 && rsiV <= 75 ? 10 : rsiV >= 45 ? 5 : 0;
+    sc += chg3 < 8 ? 10 : chg3 < 15 ? 5 : 0;
+    if (s.turnRate >= 3 && s.turnRate <= 18) sc += 5;
+    if (limToday) { sc += 10; tags.push("首板"); }
+    if (pos < 0.5) sc -= 8;
+    return { keep: true, score: Math.max(0, Math.min(100, Math.round(sc))), tags, info: { volX, gapHi, rsi: rsiV, chg3, pos } };
+  }
+  function pkReason(r) {
+    if (r.tags.length) return r.tags.join(" + ");
+    const i = r.info || {};
+    if (i.gapHi <= 6) return `距60日高 ${i.gapHi.toFixed(1)}%，量比 ${i.volX.toFixed(1)}`;
+    return `均线走强，量比 ${i.volX.toFixed(1)}`;
+  }
+  async function runPicks() {
+    if (state.pickBusy) return;
+    state.pickBusy = true;
+    const gen = ++state.pickGen;
+    const box = $("#rankList"), note = $("#rankNote"), btn = $("#rankMore");
+    btn.disabled = true;
+    box.innerHTML = "";
+    const barWrap = el("div", "pk-prog");
+    const bar = el("i", "");
+    barWrap.appendChild(bar);
+    box.appendChild(barWrap);
+    const setProg = (txt, frac) => {
+      if (gen !== state.pickGen) return;
+      note.textContent = txt;
+      bar.style.width = Math.round(frac * 100) + "%";
+    };
+    let droppedLianban = 0;
+    try {
+      setProg(`① 拉取全市场成交额榜 0/${PK_PAGES} 页…`, 0.03);
+      const pool = await pkFetchPool((d, t) => setProg(`① 拉取榜单 ${d}/${t} 页…`, 0.03 + (d / t) * 0.2));
+      if (gen !== state.pickGen) return;
+      const pre = pkPrescreen(pool);
+      setProg(`② 复核 K线 0/${pre.cand.length}（候选 ${pre.cand.length}）…`, 0.25);
+      const kmap = await D().fetchKlineBatch(pre.cand.map((x) => x.sym), 70, 4,
+        (d, t, f) => setProg(`② 复核 K线 ${d}/${t}${f ? `（失败 ${f}，源限流自动退避）` : ""}…`, 0.25 + (d / t) * 0.7),
+        { head: 24 });
+      if (gen !== state.pickGen) return;
+      const out = [];
+      let okK = 0;
+      for (const s of pre.cand) {
+        const k = kmap.get(s.sym);
+        if (k) okK++;
+        const r = pkScore(s, k);
+        if (!r.keep) { if (r.dropped === "lianban") droppedLianban++; continue; }
+        out.push({ sym: s.sym, name: s.name, price: s.price, pct: s.pct, score: r.score, tags: r.tags, info: r.info, turnRate: s.turnRate, amount: s.amount });
+      }
+      out.sort((a, b) => b.score - a.score || b.amount - a.amount);
+      const rows = out.slice(0, PK_TOP);
+      if (!rows.length) throw new Error(`行情源暂时限流（K线仅取到 ${okK} 只），等一两分钟再点「开始选股」`);
+      const cnt = (t) => rows.filter((r) => r.tags.includes(t)).length;
+      const stats = {
+        funnel: [pool.length, pre.passN, pre.cand.length, rows.length],
+        upRatio: pre.upRatio, limitCount: pre.limitCount, lianban: droppedLianban,
+        tagCnt: { trend: cnt("多头排列"), volX: cnt("放量"), brk: cnt("逼近60日高"), fb: cnt("首板"), macd: cnt("MACD走强") },
+      };
+      const cache = { date: pkToday(), at: new Date().toLocaleTimeString("zh-CN", { hour12: false }), rows, stats };
+      pkSaveCache(cache);
+      renderPicks(cache);
+      toast(`选股完成：${rows.length} 只入选`);
+    } catch (e) {
+      if (gen !== state.pickGen) return;
+      box.innerHTML = "";
+      box.appendChild(el("div", "ws-empty", e.message || "选股失败"));
+      note.textContent = "选股中断，点「开始选股」重试";
+    } finally {
+      state.pickBusy = false;
+      btn.disabled = false;
+    }
+  }
+  function renderPicksView() {
+    const box = $("#rankList");
+    $("#rankMore").textContent = "开始选股";
+    const cache = pkLoadCache();
+    if (cache) { renderPicks(cache); return; }
+    box.innerHTML = "";
+    box.appendChild(el("div", "ws-empty", "还没有今日结果。点右上角「开始选股」，全市场扫描约 10 秒。"));
+  }
+  function renderPicks(cache) {
+    const box = $("#rankList");
+    box.innerHTML = "";
+    $("#rankMore").textContent = "重新选股";
+    $("#rankNote").textContent = `结果生成于 ${cache.at}，当日有效；打分仅覆盖成交额前 ${cache.stats.funnel[0]} 只活跃股`;
+    // 总结卡片
+    const card = el("div", "pk-card");
+    const top = el("div", "pk-card-h");
+    top.appendChild(el("b", "", "次日潜力 · 总结"));
+    top.appendChild(el("span", "pk-at", `${cache.date} ${cache.at}`));
+    card.appendChild(top);
+    const st = cache.stats;
+    const funnel = el("div", "pk-funnel");
+    [["扫池", st.funnel[0]], ["过初筛", st.funnel[1]], ["K线复核", st.funnel[2]], ["入选", st.funnel[3]]].forEach(([k, v], i) => {
+      if (i) funnel.appendChild(el("span", "pk-arrow", "→"));
+      const it = el("span", "pk-fn");
+      it.appendChild(el("i", "", String(v)));
+      it.appendChild(el("u", "", k));
+      funnel.appendChild(it);
+    });
+    card.appendChild(funnel);
+    const mood = el("div", "pk-mood");
+    const pctT = (v) => `${Math.round(v * 100)}%`;
+    const heat = st.upRatio >= 0.65 ? "偏暖（普涨氛围）" : st.upRatio >= 0.5 ? "中性偏强" : "偏弱（个股行情为主）";
+    mood.appendChild(el("span", "", `上涨占比 ${pctT(st.upRatio)} · ${heat}`));
+    mood.appendChild(el("span", "", `涨停 ${st.limitCount} 家 · 连板剔除 ${st.lianban} 只`));
+    card.appendChild(mood);
+    const tg = el("div", "pk-tags");
+    [["多头排列", st.tagCnt.trend], ["放量", st.tagCnt.volX], ["逼近60日高", st.tagCnt.brk], ["首板", st.tagCnt.fb], ["MACD走强", st.tagCnt.macd]].forEach(([k, v]) => {
+      if (v) tg.appendChild(el("span", "pk-tag", `${k} ${v}`));
+    });
+    card.appendChild(tg);
+    const top3 = cache.rows.slice(0, 3);
+    const list = el("div", "pk-top3");
+    top3.forEach((r, i) => list.appendChild(el("div", "", `${i + 1}. ${r.name}（${r.score} 分）：${pkReason(r)}`)));
+    card.appendChild(list);
+    const act = el("div", "pk-act");
+    const aiBtn = el("button", "btn", "AI 深度总结");
+    aiBtn.type = "button";
+    aiBtn.addEventListener("click", () => aiPickSummary(card, cache, aiBtn));
+    act.appendChild(aiBtn);
+    act.appendChild(el("span", "pk-warn", "技术面概率打分，不构成投资建议"));
+    card.appendChild(act);
+    const out = el("div", "pk-aiout");
+    card.appendChild(out);
+    box.appendChild(card);
+    // 列表
+    const head = el("div", "rk-row pk-row pk-head");
+    ["#", "名称 / 代码", "现价", "今日涨跌", "得分 / 信号"].forEach((t, i) => head.appendChild(el("span", i === 4 ? "pk-sig-h" : "", t)));
+    box.appendChild(head);
+    cache.rows.forEach((r, i) => {
+      const row = el("button", "rk-row pk-row");
+      row.type = "button";
+      row.appendChild(el("span", "rk-no", String(i + 1)));
+      const nm = el("div", "rk-name");
+      nm.appendChild(el("b", "", r.name));
+      nm.appendChild(el("span", "", r.sym));
+      row.appendChild(nm);
+      const dir = r.pct > 0 ? "is-up" : r.pct < 0 ? "is-down" : "";
+      row.appendChild(el("span", `rk-v ${dir}`, fmtNum(r.price)));
+      row.appendChild(el("span", `rk-v ${dir}`, `${r.pct > 0 ? "+" : ""}${(+r.pct || 0).toFixed(2)}%`));
+      const sig = el("div", "pk-sig");
+      sig.appendChild(el("i", `pk-score${r.score >= 70 ? " pk-hi" : ""}`, String(r.score)));
+      r.tags.forEach((t) => sig.appendChild(el("span", "pk-tag", t)));
+      if (!r.tags.length) sig.appendChild(el("span", "pk-tag pk-tag-dim", "综合走强"));
+      row.appendChild(sig);
+      row.addEventListener("click", () => { switchView("quote"); openStock({ sym: r.sym, name: r.name }); });
+      box.appendChild(row);
+    });
+  }
+  async function aiPickSummary(card, cache, btn) {
+    const gen = GEN();
+    if (!gen) { toast("文本生成模块未加载", true); return; }
+    let ready = false;
+    try { ready = gen.previewConfig().ready; } catch (_) {}
+    if (!ready) { toast("未配置文本 API：到「设置 · API设置」添加", true); return; }
+    const out = card.querySelector(".pk-aiout");
+    btn.disabled = true;
+    btn.textContent = "总结中…";
+    out.innerHTML = "";
+    out.appendChild(el("p", "ai-think", "正在汇总候选数据…"));
+    const st = cache.stats;
+    const top = cache.rows.slice(0, 15);
+    const facts = [
+      `次日潜力打分结果（${cache.date} ${cache.at}，A股全市场，成交额前${st.funnel[0]}活跃池）`,
+      `漏斗：扫池${st.funnel[0]} → 初筛${st.funnel[1]} → K线复核${st.funnel[2]} → 入选${st.funnel[3]}`,
+      `市场：池内上涨占比 ${Math.round(st.upRatio * 100)}%，涨停 ${st.limitCount} 家，连板剔除 ${st.lianban} 只`,
+      `入选信号分布：多头排列${st.tagCnt.trend} / 放量${st.tagCnt.volX} / 逼近60日高${st.tagCnt.brk} / 首板${st.tagCnt.fb} / MACD走强${st.tagCnt.macd}`,
+      "前15只：",
+      ...top.map((r, i) => `${i + 1}. ${r.name}(${r.sym}) 现价${r.price} 今${r.pct}% 分${r.score} 换手${r.turnRate}% 额${(r.amount / 1e8).toFixed(1)}亿 信号[${r.tags.join(",") || "综合"}]`),
+    ].join("\n");
+    const ctrl = new AbortController();
+    try {
+      const res = await gen.generate({
+        system: "你是严谨的证券量化分析师。用户给一批 A 股技术面打分结果（次日参考候选）。用简体中文输出三段，小标题分别为『盘面与情绪』『这批候选的共同特征』『操作风险与数据局限』。总结统计特征即可；不得给出买入/卖出/持有建议、不得预测涨跌幅数字；口语、不堆形容词、不写『值得注意的是』这类套话。结尾无需免责声明（页面已有）。",
+        user: facts,
+        signal: ctrl.signal,
+        maxTokens: 900,
+        temperature: 0.4,
+      });
+      out.innerHTML = "";
+      const text = String(res.content || "").trim();
+      if (!text) { out.appendChild(el("p", "ai-raw", "模型没有返回内容")); return; }
+      text.split(/\n+/).forEach((p) => { if (p.trim()) out.appendChild(el("p", "ai-raw", p.trim())); });
+    } catch (e) {
+      out.innerHTML = "";
+      out.appendChild(el("p", "ai-err", (e && e.message) || "生成失败"));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "AI 深度总结";
+    }
   }
 
   /* ===== 搜索 ===== */
@@ -512,7 +805,11 @@
       if (state.view === "news") state.newsPage = 1;
       loadRankView();
     });
-    $("#rankMore").addEventListener("click", () => { state.newsPage += 1; loadRankView(); });
+    $("#rankMore").addEventListener("click", () => {
+      if (state.view === "picks") { runPicks(); return; }
+      state.newsPage += 1;
+      loadRankView();
+    });
     const input = $("#searchInput");
     input.addEventListener("input", () => {
       window.clearTimeout(state.searchTimer);

@@ -224,6 +224,42 @@ button { color: inherit; }
 .nw-title { margin: 2px 0 0; font-size: 13.5px; font-weight: 600; line-height: 1.55; }
 .nw-sum { margin: 3px 0 0; color: var(--text-soft); font-size: 12.5px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
+/* ===== 次日潜力分区 ===== */
+.pk-card { padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: var(--shadow-pop); margin-bottom: 12px; }
+.pk-card-h { display: flex; align-items: baseline; gap: 10px; }
+.pk-card-h b { font-size: 14px; }
+.pk-at { color: var(--muted-deep); font: 11px var(--font-mono); }
+.pk-funnel { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 8px 0 6px; }
+.pk-fn { display: inline-flex; align-items: baseline; gap: 4px; }
+.pk-fn i { font: 600 15px var(--font-mono); font-style: normal; }
+.pk-fn u { color: var(--muted); font-size: 11.5px; text-decoration: none; }
+.pk-arrow { color: var(--muted-deep); font-size: 12px; }
+.pk-mood { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--text-soft); font-size: 12.5px; }
+.pk-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.pk-tag { padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-soft); color: var(--text-soft); font-size: 11px; white-space: nowrap; }
+.pk-tag-dim { color: var(--muted-deep); }
+.pk-top3 { display: flex; flex-direction: column; gap: 3px; margin: 6px 0 10px; color: var(--text-soft); font-size: 12.5px; line-height: 1.6; }
+.pk-act { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.pk-act .btn { padding: 5px 12px; font-size: 12.5px; }
+.pk-warn { color: var(--muted-deep); font-size: 11.5px; }
+.pk-aiout:empty { display: none; }
+.pk-aiout { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.pk-aiout .ai-raw { margin: 0 0 6px; font-size: 12.5px; line-height: 1.7; color: var(--text-soft); }
+.pk-aiout .ai-think, .pk-aiout .ai-err { margin: 0; font-size: 12.5px; color: var(--muted); }
+.pk-aiout .ai-err { color: var(--danger); }
+.pk-row { grid-template-columns: 34px minmax(0, 1.5fr) minmax(64px, 0.8fr) minmax(72px, 0.8fr) minmax(150px, 1.6fr); }
+.pk-sig { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; }
+.pk-score { font: 700 13px var(--font-mono); font-style: normal; color: var(--primary); min-width: 26px; text-align: right; }
+.pk-score.pk-hi { color: var(--danger); }
+.pk-head .pk-sig-h { text-align: right; }
+.pk-prog { height: 3px; border-radius: 2px; background: var(--border); overflow: hidden; margin: 10px 0; }
+.pk-prog i { display: block; height: 100%; width: 0; background: var(--primary); transition: width 0.3s; }
+@media (max-width: 620px) {
+  .pk-row { grid-template-columns: 26px minmax(0, 1fr) 52px 56px 32px; gap: 6px; padding: 9px 10px; }
+  .pk-sig .pk-tag { display: none; }
+  .pk-head .pk-sig-h { display: none; }
+}
+
 /* ===== 按钮 ===== */
 .btn {
   padding: 8px 16px; border: 1px solid var(--border); border-radius: 9px;

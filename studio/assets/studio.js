@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "20261227-2";
+  const VERSION = "20261227-3";
   const BRIDGE_DB = "manshiguang-canvas-bridge";
   const DB_VERSION = 1;
   const STORE = "directoryHandles";
@@ -104,7 +104,7 @@
       kicker: "STOCK DESK",
       icon: "icon-stock",
       type: "frame",
-      url: "../stocks/index.html?v=20261227-2&host=studio",
+      url: "../stocks/index.html?v=20261227-3&host=studio",
       state: "在线",
     },
     {

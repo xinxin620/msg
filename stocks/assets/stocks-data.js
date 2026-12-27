@@ -43,6 +43,15 @@
       window.clearTimeout(timer);
     }
   }
+  // web.ifzq 有时对浏览器直连掐连接（本机代理拦截，curl 正常）→ 同路径裸域 ifzq 重试，数据一致
+  async function getJsonK(url) {
+    try { return await getJson(url); }
+    catch (e) {
+      const alt = url.replace("://web.ifzq.", "://ifzq.");
+      if (alt === url) throw e;
+      try { return await getJson(alt); } catch (_) { throw e; }
+    }
+  }
 
   // 批量实时报价。qt 返回 GBK 文本 v_sh600519="1~名称~…";（多行）。下标含义见 docs/stocks.md。
   async function fetchQuotes(codes) {
@@ -90,14 +99,14 @@
   async function fetchKline(sym, period, count = 160) {
     if (period === "minute") return fetchMinute(sym);
     if (period === "month") {
-      const d = await getJson(`${IFZQ}/kline/kline?param=${sym},month,,,${count}`);
+      const d = await getJsonK(`${IFZQ}/kline/kline?param=${sym},month,,,${count}`);
       return pickRows(d, sym, ["month"], null);
     }
     if (/^m\d+$/.test(period)) {
       const d = await getJson(`${IFZQ_PLAIN}/kline/mkline?param=${sym},${period},,,${count}`);
       return pickRows(d, sym, [period], d?.data?.[sym]?.prec, fmtMinT);
     }
-    const d = await getJson(`${IFZQ}/fqkline/get?param=${sym},${period},,,${count},qfq`);
+    const d = await getJsonK(`${IFZQ}/fqkline/get?param=${sym},${period},,,${count},qfq`);
     return pickRows(d, sym, [`qfq${period}`, period], null);
   }
 
@@ -116,7 +125,7 @@
 
   // 分时：minute/query 的 data 行 = "0930 3577.83 量 额"；昨收取 qt 第 5 项（下标 4）
   async function fetchMinute(sym) {
-    const d = await getJson(`${IFZQ}/minute/query?code=${sym}`);
+    const d = await getJsonK(`${IFZQ}/minute/query?code=${sym}`);
     const node = (d && d.data && d.data[sym]) || {};
     const lines = (node.data && node.data.data) || [];
     const qt = (node.qt && node.qt[sym]) || [];
@@ -130,6 +139,31 @@
     }
     if (!rows.length) throw new Error("没有分时数据（可能休市日或代码无效）");
     return { rows, prevClose: +qt[4] || null, intraday: true };
+  }
+
+  // 批量日K（选股用）：并发限流 + 退避重试（腾讯被限流时成批缺 CORS 头，退避要撑过 1~2s 级抖动）；
+  // failFast：首批就大面积失败＝已触发限流封禁，早停不再空耗。单只最终失败记 null。onProg(done,total,fails)
+  async function fetchKlineBatch(syms, count = 70, concurrency = 4, onProg, failFast) {
+    const out = new Map();
+    let done = 0, fails = 0, next = 0, stop = false;
+    async function worker(lane) {
+      await new Promise((r) => setTimeout(r, lane * 120)); // 错开起跑，压瞬时并发
+      while (!stop && next < syms.length) {
+        const sym = syms[next++];
+        let got = null;
+        for (let t = 0; t < 3 && !got; t++) {
+          try { got = await fetchKline(sym, "day", count); }
+          catch (_) { await new Promise((r) => setTimeout(r, 900 * (t + 1))); }
+        }
+        out.set(sym, got);
+        if (!got) fails++;
+        done++;
+        if (onProg) onProg(done, syms.length, fails);
+        if (failFast && done >= failFast.head && fails >= failFast.head * 0.6) stop = true;
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(concurrency, syms.length) }, (_, i) => worker(i)));
+    return out;
   }
 
   // smartbox 联想：无 CORS，返回是 JS 赋值语句 v_hint="sh~600519~贵州茅台~gzmt~GP-A^…"，用 script 标签执行。
@@ -252,5 +286,5 @@
     return out;
   }
 
-  window.__MS_STOCKS__ = { normCode, fetchQuotes, fetchKline, fetchMinute, suggest, fetchRank, fetchNews, sma, ema, macd, rsi };
+  window.__MS_STOCKS__ = { normCode, fetchQuotes, fetchKline, fetchKlineBatch, fetchMinute, suggest, fetchRank, fetchNews, sma, ema, macd, rsi };
 })();
