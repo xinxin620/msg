@@ -3126,7 +3126,7 @@
   function persistComfyAuth(key, on) { try { localStorage.setItem(key, on ? "1" : "0"); } catch (_) {} }
 
   // ComfyUI 生成物「存盘后删除输出目录原件」：项目 assets 已存一份，不再留双份（删除不可还原）。
-  // 图片/出片各一个开关（默认开）；清理失败只 toast 不拦生成——宁留双份不误伤。
+  // 图片/出片各一个开关（默认开）；清理失败静默不拦生成——宁留双份不误伤。
   const CONFIRM_TAKEOVER_KEY = "manshiguang:story:confirm-comfy-takeover";
   const VIDEO_TAKEOVER_KEY = "manshiguang:story:video-comfy-takeover";
   let comfyTakeoverImage = true;
@@ -3134,23 +3134,13 @@
   try { comfyTakeoverImage = localStorage.getItem(CONFIRM_TAKEOVER_KEY) !== "0"; } catch (_) {}
   try { comfyTakeoverVideo = localStorage.getItem(VIDEO_TAKEOVER_KEY) !== "0"; } catch (_) {}
   function persistComfyTakeover(key, on) { try { localStorage.setItem(key, on ? "1" : "0"); } catch (_) {} }
-  async function takeOverComfySource(src) {
+  // 收尾兜底动作，图/片都已采用落盘：任何未删/失败一律静默（宁留双份不误伤），绝不弹红条打扰结果。
+  function takeOverComfySource(src) {
     if (!src || !src.name) return;
-    try {
-      const resp = await fetch("/__comfy_cleanup/", {
-        method: "POST", headers: { "Content-Type": "application/json" }, mode: "same-origin",
-        body: JSON.stringify({ base: src.base, files: [src] }),
-      });
-      const data = await resp.json().catch(() => null);
-      if (!resp.ok || !data?.ok) throw new Error((data && data.error) || `HTTP ${resp.status}`);
-      // deferred＝句柄占用已转后台续删，不算失败不弹错
-      if (!data.moved && !data.deferred) {
-        const why = (data.skipped && data.skipped[0] && data.skipped[0].reason) || "未知";
-        toast(`ComfyUI 原文件未删除（${why}）：${src.name}`, true);
-      }
-    } catch (error) {
-      toast(`ComfyUI 原文件清理失败（不影响已采用结果）：${error?.message || error}`, true);
-    }
+    fetch("/__comfy_cleanup/", {
+      method: "POST", headers: { "Content-Type": "application/json" }, mode: "same-origin",
+      body: JSON.stringify({ base: src.base, files: [src] }),
+    }).catch(() => {});
   }
 
   /* ---- 工作流虚拟模板接确认台（canvas/wf-templates.js，data/wf-templates.json，templates 页维护）----

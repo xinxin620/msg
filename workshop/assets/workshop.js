@@ -35,24 +35,17 @@
   };
   const running = new Map(); // cardId -> { ctrl, jobIds:Set }
   // 「存后删除原文件」（story 02 同款）：图成功落盘后删 ComfyUI 输出目录原件，防双份。
-  // 全局开关默认开；未授权存储根＝没落盘，绝不删。清理失败只 toast 不拦生成（宁留双份不误伤）。
+  // 全局开关默认开；未授权存储根＝没落盘，绝不删。清理失败静默不拦生成（宁留双份不误伤）。
   const TAKEOVER_KEY = "manshiguang:workshop:comfy-takeover";
   let comfyTakeover = true;
   try { comfyTakeover = localStorage.getItem(TAKEOVER_KEY) !== "0"; } catch (_) {}
-  async function takeOverComfySource(src) {
+  // 收尾兜底动作，成不成图都已落盘：任何未删/失败一律静默（宁留双份不误伤），绝不弹红条打扰生成结果。
+  function takeOverComfySource(src) {
     if (!src || !src.name) return;
-    try {
-      const resp = await fetch("/__comfy_cleanup/", {
-        method: "POST", headers: { "Content-Type": "application/json" }, mode: "same-origin",
-        body: JSON.stringify({ base: src.base, files: [src] }),
-      });
-      const data = await resp.json().catch(() => null);
-      if (!resp.ok || !data?.ok) throw new Error((data && data.error) || `HTTP ${resp.status}`);
-      // deferred＝句柄占用已转后台续删，不算失败不弹错
-      if (!data.moved && !data.deferred) toast(`ComfyUI 原文件未删除（${(data.skipped && data.skipped[0] && data.skipped[0].reason) || "未知"}）：${src.name}`, true);
-    } catch (error) {
-      toast(`ComfyUI 原文件清理失败（不影响已落盘结果）：${error?.message || error}`, true);
-    }
+    fetch("/__comfy_cleanup/", {
+      method: "POST", headers: { "Content-Type": "application/json" }, mode: "same-origin",
+      body: JSON.stringify({ base: src.base, files: [src] }),
+    }).catch(() => {});
   }
   let beatTimer = null;
   let toastTimer = null;

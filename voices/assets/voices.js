@@ -64,20 +64,13 @@
   const TAKEOVER_KEY = "manshiguang:voice:comfy-takeover";
   let comfyTakeover = true;
   try { comfyTakeover = localStorage.getItem(TAKEOVER_KEY) !== "0"; } catch (_) {}
-  async function takeOverComfySource(src) {
+  // 收尾兜底动作，样本都已落盘：任何未删/失败一律静默（宁留双份不误伤），绝不弹红条打扰结果。
+  function takeOverComfySource(src) {
     if (!src || !src.name) return;
-    try {
-      const resp = await fetch("/__comfy_cleanup/", {
-        method: "POST", headers: { "Content-Type": "application/json" }, mode: "same-origin",
-        body: JSON.stringify({ base: src.base, files: [{ name: src.name, subfolder: src.subfolder, type: src.type }] }),
-      });
-      const data = await resp.json().catch(() => null);
-      if (!resp.ok || !data?.ok) throw new Error(data?.error || `HTTP ${resp.status}`);
-      // deferred＝句柄占用已转后台续删，不算失败不弹错
-      if (!data.moved && !data.deferred) toast(`ComfyUI 原文件未删除（${(data.skipped && data.skipped[0] && data.skipped[0].reason) || "未知"}）：${src.name}`, true);
-    } catch (error) {
-      toast(`ComfyUI 原文件清理失败（不影响已落盘结果）：${error?.message || error}`, true);
-    }
+    fetch("/__comfy_cleanup/", {
+      method: "POST", headers: { "Content-Type": "application/json" }, mode: "same-origin",
+      body: JSON.stringify({ base: src.base, files: [{ name: src.name, subfolder: src.subfolder, type: src.type }] }),
+    }).catch(() => {});
   }
 
   function toast(text, bad) {
