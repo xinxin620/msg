@@ -74,6 +74,8 @@
       clone: false,         // 定制音色标记（克隆/AI 设计产物，区别于预设/手输）
       design: false,        // 本 voiceId 来自 AI 音色设计（voice_design）
       persona: { gender: "", age: "", temperament: "", note: "" }, // 人物设定（期2 剧本分析自动填）
+      designPrompt: "",     // AI 设计 tab 手输描述（持久，优先于 persona 拼接）
+      designPreview: "",    // AI 设计 tab 手输预览台词（持久，优先于 sampleText）
       emotion: "",          // 默认语气（MiniMax voice_setting.emotion；空＝协议默认）
       refs: [],             // 参考音频 [{name, rid, size}]（blob 在 IndexedDB）
       clips: [],            // [{file, status(pending|done|failed|stopped), saved, error, params快照, starred}]
@@ -101,6 +103,8 @@
       temperament: String(P.temperament || "").slice(0, 60),
       note: String(P.note || "").slice(0, 200),
     };
+    c.designPrompt = String(c.designPrompt || "").slice(0, 500);
+    c.designPreview = String(c.designPreview || "").slice(0, 200);
     c.emotion = EMOTIONS.includes(P0(c.emotion)) ? P0(c.emotion) : "";
     c.backend = c.backend === "comfy" ? "comfy" : "api";
     c.workflowPath = String(c.workflowPath || "");

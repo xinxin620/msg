@@ -795,22 +795,23 @@
   function paintDesignBody(host) {
     const card = voiceCard;
     if (!card) return;
-    if (design.cardId !== card.id) design = { cardId: card.id, busy: false, error: "", result: null, prompt: D().designPrompt(card) };
+    if (design.cardId !== card.id) design = { cardId: card.id, busy: false, error: "", result: null, prompt: card.designPrompt || D().designPrompt(card) };
     host.appendChild(el("p", "voice-empty", "用一句话描述想要的人声（性别、年龄、音色气质），MiniMax voice_design 生成全新音色 ID 与预览。需语音 Key 已开通「MiniMax-Voice-Design」模型。"));
 
     const box = el("textarea", "design-prompt");
     box.rows = 3;
     box.placeholder = "如：二十五六岁女性，音色清冷疏离，语速偏慢，带书卷气，适合古风仙子";
     box.value = design.prompt || "";
-    box.addEventListener("input", () => { design.prompt = box.value; });
+    box.addEventListener("input", () => { design.prompt = box.value; card.designPrompt = box.value; touch(card); });
     host.appendChild(box);
 
     const pRow = el("div", "design-preview-row");
     pRow.appendChild(el("label", "design-lbl", "预览台词"));
     const pv = el("input");
     pv.type = "text";
-    pv.value = card.sampleText || "山月不知心里事，水风空落眼前花。";
+    pv.value = card.designPreview || card.sampleText || "山月不知心里事，水风空落眼前花。";
     pv.placeholder = "生成音色时念这句试听";
+    pv.addEventListener("input", () => { card.designPreview = pv.value; touch(card); });
     pRow.appendChild(pv);
     host.appendChild(pRow);
 
