@@ -467,7 +467,7 @@
         else cell.appendChild(el("span", null, "…"));
         if (im.status !== "pending" && !isLive) {
           const rx = el("button", "res-x");
-          rx.type = "button"; rx.title = im.status === "done" ? "从卡片移除（磁盘文件保留）" : "删除这个失败记录";
+          rx.type = "button"; rx.title = im.status === "done" ? "删除这张（连存储根文件一起删）" : "删除这个失败记录";
           rx.appendChild(svgIcon("s-icon-close"));
           rx.addEventListener("click", stop(() => removeImageSlot(card, i)));
           cell.appendChild(rx);
@@ -499,7 +499,16 @@
     }
     return root;
   }
-  function removeImageSlot(card, i) {
+  async function removeImageSlot(card, i) {
+    const im = card.images[i];
+    // 已落盘的 done 槽：叉＝连存储根里的文件一起真删（确认一次；删不成不拦移记录）
+    if (im && im.status === "done" && im.file && state.root.granted) {
+      const ok = await askConfirm("删除图片", `删除「${im.file}」？存储根里的这个文件会一并移除，不可还原。`, "删除");
+      if (!ok) return;
+      try { await FS().removeFile(FS().rootRelToken("", "workshop"), diskRel(card, im.file)); }
+      catch (error) { if (error?.name !== "NotFoundError") toast(`文件删除失败（记录仍移除）：${error?.message || error}`, true); }
+      if (state.root.granted && card.images.some((x) => x !== im && x.status === "done")) writeRecord(card).catch(() => {}); // 记录.md 同步剩余文件清单
+    }
     card.images.splice(i, 1);
     if (!card.images.length && (card.status === "failed" || card.status === "stopped")) { card.status = "draft"; card.error = ""; }
     touch(card); patchCard(card);
