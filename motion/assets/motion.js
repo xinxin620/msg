@@ -181,28 +181,14 @@
     if (fn) b.addEventListener("click", fn);
     return b;
   }
-  // 预览播放器：暂停只显中央大钮（点视频任意处即播），播放中才显原生控制条——小播放键永不露脸
+  // 预览播放器：全程用原生控制条（播放键在进度条左侧），不再叠中央大钮
   function videoBox(cls, muted) {
-    const box = el("div", "vbox idle");
+    const box = el("div", "vbox");
     const vd = document.createElement("video");
     vd.muted = !!muted;
-    vd.controls = false;
+    vd.controls = true;
     if (cls) vd.className = cls;
-    const ov = el("button", "vplay");
-    ov.type = "button";
-    ov.setAttribute("aria-label", "播放");
-    ov.appendChild(el("span", "vplay-ico"));
-    const sync = () => {
-      box.classList.toggle("idle", vd.paused);
-      vd.controls = !vd.paused;
-    };
-    vd.addEventListener("play", sync);
-    vd.addEventListener("pause", sync);
-    vd.addEventListener("ended", sync);
-    vd.addEventListener("click", () => { if (vd.paused) vd.play(); });
-    ov.addEventListener("click", () => vd.play());
     box.appendChild(vd);
-    box.appendChild(ov);
     return { box, vd };
   }
   function filePick(label, accept, onFile, multi) {

@@ -451,14 +451,8 @@ details summary:hover { color: var(--text); }
 }
 .drive-box video { display: block; margin-inline: auto; max-width: 100%; max-height: 200px; border-radius: var(--radius-sm); background: #000; }
 .clip-box video { display: block; margin-inline: auto; max-width: 100%; max-height: 300px; border-radius: var(--radius-sm); background: #000; }
-/* 预览播放器：空闲暂停只显中央大钮；播放/悬停时大钮让位给原生控制条 */
+/* 预览播放器：只用原生控制条（播放键在进度条左侧），不叠中央大钮 */
 .vbox { position: relative; display: inline-block; margin-inline: auto; max-width: 100%; line-height: 0; }
-.vplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 54px; height: 54px; border: 0; border-radius: 50%; background: rgba(15, 18, 26, 0.55); cursor: pointer; display: none; place-items: center; transition: background 0.15s ease, transform 0.15s ease; }
-.vbox.idle .vplay { display: grid; }
-/* 控制条只留进度/音量/全屏：播放/暂停走「点视频画面」 */
-.vbox video::-webkit-media-controls-play-button { display: none !important; }
-.vplay:hover { background: rgba(15, 18, 26, 0.78); transform: translate(-50%, -50%) scale(1.07); }
-.vplay-ico { width: 0; height: 0; border-style: solid; border-width: 10px 0 10px 17px; border-color: transparent transparent transparent #fff; margin-left: 4px; }
 .badge.st-缺驱动 { color: var(--danger); background: rgba(229, 77, 66, 0.1); }
 .badge.st-缺驱动::before { background: var(--danger); }
 
