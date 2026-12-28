@@ -451,8 +451,26 @@ details summary:hover { color: var(--text); }
 }
 .drive-box video { display: block; margin-inline: auto; max-width: 100%; max-height: 200px; border-radius: var(--radius-sm); background: #000; }
 .clip-box video { display: block; margin-inline: auto; max-width: 100%; max-height: 300px; border-radius: var(--radius-sm); background: #000; }
-/* 预览播放器：只用原生控制条（播放键在进度条左侧），不叠中央大钮 */
-.vbox { position: relative; display: inline-block; margin-inline: auto; max-width: 100%; line-height: 0; }
+/* 预览播放器：控制条自绘——原生播放键在窄播放器（竖屏驱动 ≈150px）会被折进「⋮」，不可依赖 */
+.vbox { position: relative; display: block; width: fit-content; max-width: 100%; margin: 0 auto 32px; }
+.vbox video { display: block; margin-inline: auto; cursor: pointer; }
+/* 控制条贴在画面正下方，宽度＝画面宽度（段卡 overflow:hidden，条子宽出去会被裁） */
+.vbar { position: absolute; left: 0; top: 100%; display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 6px; border-radius: 999px; background: rgba(15, 18, 26, 0.72); color: #fff; }
+/* 窄播放器让位给进度条（JS 量画面宽打标记）：先藏时间读数，再窄连静音键一起藏 */
+.vbox.narrow .vtime { display: none; }
+.vbox.tiny .vbar .vmute { display: none; }
+.vbtn { flex: 0 0 auto; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: inherit; display: grid; place-items: center; cursor: pointer; transition: background 0.15s ease, transform 0.15s ease; }
+.vbtn:hover { background: rgba(255, 255, 255, 0.18); }
+.vbtn:active { transform: scale(0.92); }
+.vbtn .icon { width: 13px; height: 13px; }
+.vico { width: 0; height: 0; border-style: solid; border-width: 6px 0 6px 10px; border-color: transparent transparent transparent currentColor; margin-left: 2px; }
+.vbox.playing .vico { width: 10px; height: 12px; border: 0; margin: 0; background: linear-gradient(to right, currentColor 0 3px, transparent 3px 7px, currentColor 7px 10px); }
+.vrng { -webkit-appearance: none; appearance: none; flex: 1 1 auto; min-width: 28px; height: 4px; border-radius: 999px; background: linear-gradient(to right, #fff 0 var(--p, 0%), rgba(255, 255, 255, 0.3) var(--p, 0%) 100%); cursor: pointer; }
+.vrng::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
+.vtime { flex: 0 0 auto; font: 500 10.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.82); white-space: nowrap; }
+.vbox:fullscreen { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; margin: 0; padding: 16px; background: #000; }
+.vbox:fullscreen video { max-height: calc(100vh - 90px); }
+.vbox:fullscreen .vbar { position: static; width: min(720px, 92%); margin-top: 14px; }
 .badge.st-缺驱动 { color: var(--danger); background: rgba(229, 77, 66, 0.1); }
 .badge.st-缺驱动::before { background: var(--danger); }
 

@@ -181,14 +181,79 @@
     if (fn) b.addEventListener("click", fn);
     return b;
   }
-  // 预览播放器：全程用原生控制条（播放键在进度条左侧），不再叠中央大钮
+  // 预览播放器：控制条自绘——原生播放键在窄播放器（竖屏驱动 ≈150px）会被折进「⋮」，不可依赖
   function videoBox(cls, muted) {
     const box = el("div", "vbox");
     const vd = document.createElement("video");
     vd.muted = !!muted;
-    vd.controls = true;
+    vd.controls = false;
+    vd.preload = "metadata";
     if (cls) vd.className = cls;
+    const bar = el("div", "vbar");
+    const pb = el("button", "vbtn");
+    pb.type = "button";
+    pb.appendChild(el("span", "vico"));
+    const rng = document.createElement("input");
+    rng.type = "range";
+    rng.className = "vrng";
+    rng.min = "0"; rng.max = "1000"; rng.step = "1"; rng.value = "0";
+    rng.setAttribute("aria-label", "播放进度");
+    const tm = el("span", "vtime");
+    const mb = el("button", "vbtn vmute");
+    mb.type = "button";
+    const fb = el("button", "vbtn");
+    fb.type = "button";
+    fb.appendChild(icon("s-icon-full"));
+    fb.title = "全屏";
+    const fmtT = (s) => {
+      const t = Number.isFinite(s) ? s : 0;
+      return Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+    };
+    const paint = () => {
+      const d = vd.duration || 0;
+      const p = d ? Math.min(1, (vd.currentTime || 0) / d) : 0;
+      if (!drag) rng.value = String(Math.round(p * 1000));
+      rng.style.setProperty("--p", (p * 100).toFixed(2) + "%");
+      tm.textContent = fmtT(vd.currentTime) + (d ? " / " + fmtT(d) : "");
+    };
+    const paintMute = () => {
+      mb.textContent = "";
+      mb.appendChild(icon(vd.muted ? "s-icon-mute" : "s-icon-sound"));
+      mb.title = vd.muted ? "取消静音" : "静音";
+    };
+    const sync = () => {
+      box.classList.toggle("playing", !vd.paused);
+      pb.title = pb.getAttribute("aria-label") = vd.paused ? "播放" : "暂停";
+    };
+    let drag = false;
+    // 条子按画面实际宽度收放：竖屏驱动 ~110px 时先藏读数、再藏静音，免得溢出卡片
+    const fit = () => {
+      const w = vd.getBoundingClientRect().width;
+      box.classList.toggle("narrow", w < 260);
+      box.classList.toggle("tiny", w < 190);
+    };
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(vd);
+    vd.addEventListener("loadedmetadata", fit);
+    const toggle = () => (vd.paused ? vd.play() : vd.pause());
+    pb.addEventListener("click", toggle);
+    vd.addEventListener("click", toggle);
+    mb.addEventListener("click", () => { vd.muted = !vd.muted; paintMute(); });
+    fb.addEventListener("click", () => {
+      if (document.fullscreenElement === box) document.exitFullscreen();
+      else if (box.requestFullscreen) box.requestFullscreen().catch((e) => toast(errText(e), true));
+    });
+    rng.addEventListener("pointerdown", () => { drag = true; });
+    rng.addEventListener("change", () => { drag = false; });
+    rng.addEventListener("input", () => {
+      const d = vd.duration || 0;
+      if (d) { vd.currentTime = (Number(rng.value) / 1000) * d; rng.style.setProperty("--p", (rng.value / 10) + "%"); }
+    });
+    for (const ev of ["play", "pause", "ended"]) vd.addEventListener(ev, sync);
+    for (const ev of ["loadedmetadata", "durationchange", "timeupdate", "seeked"]) vd.addEventListener(ev, paint);
     box.appendChild(vd);
+    bar.appendChild(pb); bar.appendChild(rng); bar.appendChild(tm); bar.appendChild(mb); bar.appendChild(fb);
+    box.appendChild(bar);
+    sync(); paint(); paintMute(); fit();
     return { box, vd };
   }
   function filePick(label, accept, onFile, multi) {
