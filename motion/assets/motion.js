@@ -3301,17 +3301,21 @@
     }
     try { state.skeletonId = localStorage.getItem(LS.skeleton) || ""; } catch (_) {}
 
-    // 工作流列表（画布 ComfyUI 配置同域可读；没配则空列表，出片时报「未就绪」中文错误）
-    if (IMG) { try { state.wfTpls = await IMG.wfTemplates(); state.tplsLoaded = true; } catch (_) {} }
-    if (IMG && VID) {
-      try {
-        const cfg = IMG.comfyConfig();
-        if (cfg.ready) state.wfList = await VID.comfyVideoWorkflows(cfg.profile);
-      } catch (_) { /* 列表失败不拦看段地图 */ }
-    }
-
     await loadProjects();
     await refreshWorks();
+
+    // 工作流/模板列表后台加载，不拦首屏：comfyVideoWorkflows 逐个读 ComfyUI 工作流文件，
+    // 后端慢/没起时 await 会让页面空白到扫描超时（点「重新扫描」才出来）。
+    // 失效判定已有 tplsLoaded/wfList 非空前置，晚到不会抹掉已选。
+    (async () => {
+      if (IMG) { try { state.wfTpls = await IMG.wfTemplates(); state.tplsLoaded = true; } catch (_) {} }
+      if (IMG && VID) {
+        try {
+          const cfg = IMG.comfyConfig();
+          if (cfg.ready) state.wfList = await VID.comfyVideoWorkflows(cfg.profile);
+        } catch (_) { /* 列表失败不拦看段地图 */ }
+      }
+    })();
 
     // 队列页点「重试」：本页已开着作品时经 storage 事件即时消费（没开则等打开时取走）
     window.addEventListener("storage", (e) => {
