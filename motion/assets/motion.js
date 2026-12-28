@@ -1370,6 +1370,14 @@
     row.appendChild(el("span", "hint",
       `${curGroups().length} 组 · 挂了 ${withDrive}/${currentSegs().length} 段`
       + (state.T != null ? ` · 合计 ${MAP.fmtSec(state.T)} 秒` : "")));
+    const overridden = currentSegs().filter((s) => s.sec != null);
+    if (overridden.length) {
+      row.appendChild(btn("btn-ghost btn-mini", `恢复默认时长（${overridden.length} 段）`, () => {
+        for (const s of overridden) s.sec = null;
+        markDirty(); render(); flushSegs();
+        toast(`已恢复 ${overridden.length} 段：时长＝各自驱动视频长`);
+      }, "清掉手改的出片秒数，逐段回到驱动视频时长"));
+    }
     box.appendChild(row);
     box.appendChild(el("p", "hint",
       "组只是标签＋图池：「＋加一段」把段挂进组（不自动带驱动），每段到切段表/段卡自己「换一条/导入驱动」，只动本段、不新建组。"
@@ -2654,6 +2662,14 @@
       });
       head.appendChild(secIn);
       head.appendChild(el("span", "seg-time", "s"));
+      if (seg.sec != null) {
+        head.appendChild(btn("btn-ghost btn-mini", "↺", (e) => {
+          e.stopPropagation();
+          seg.sec = null;
+          markDirty(); render(); flushSegs();
+          toast(`${seg.id} 时长已恢复＝驱动 ${MAP.fmtSec(defSec)}s`);
+        }, `恢复驱动默认 ${MAP.fmtSec(defSec)}s（清掉手改的出片秒数）`));
+      }
     } else {
       head.appendChild(el("span", "seg-time", `${MAP.fmtSec(seg.from)}–${MAP.fmtSec(seg.to)}s · ${MAP.fmtSec(defSec)}s`));
     }

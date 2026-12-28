@@ -27,12 +27,12 @@
 - 出图：`IMG.generateImageComfy({refs})`（refs 逐张 upload 本机→`applyRefImages`，无槽报错引导换流）/ `IMG.generateImage({refs})`；卡内逐张串行，ComfyUI 每张走池。模板卡 `workflowPath` 现解（boot/参数/生成前对账重播种）。
 - 落盘：`<wroot:sub>/出图/<主题>/<卡id>/img-N.png + 记录.md`；`sub=effectiveSubdir("workshop")` 必读勿硬编码；同卡重跑 `nextImageName` 取下一空名不覆盖。未授根＝照常出图、仅页内预览+下载。
 - takeover：comfy 选项行全局勾选默认开，落盘成功后删 ComfyUI 输出目录原件（契约见 `docs/story-image.md`）；`comfySource` 只存内存槽，未授根/落盘失败不触发。
-- 卡片索引＝localStorage；**参考图/手动素材 blob 落 IndexedDB**（库键见 `docs/keys.md`，boot 按 rid 回填免重传）；结果排末「＋」(`res-add`，draft 也显) 挂本地素材 `card.extras`（≤12，仅展示不生成，逐格可删，随 2 行折叠）；素材/参考图缩略点开＝`#viewModal` 大图（可下载），结果图走 `#detailModal`。
+- 卡片索引＝localStorage；**参考图/手动素材 blob 落 IndexedDB**（库键见 `docs/keys.md`，boot 按 rid 回填免重传）；结果排末「＋」(`res-add`，draft 也显) 挂本地素材 `card.extras`（≤12，仅展示不生成，逐格可删，随 2 行折叠）；素材/参考图缩略点开＝`#viewModal` 大图，结果图走 `#detailModal`。
 - 重试双轨：卡上「重试未成张」直接跑；队列页 `requestRetry` → 本页逐卡 `takeRetries(card.id)` 消费（boot+visibility）。停止＝owner 页 ctrl.abort + 台账 `requestStop` 位（跨 frame）。
-- 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 隐发送钮→workshop 下 ➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
+- 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 隐发送钮⇒➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
 
 ## 数字人域（`motion/`）动作迁移分组
-- 一组＝标签＋图池；驱动随段（`- 驱动：` 唯一真源）。段卡头秒数默认＝驱动长可改（`- 出片秒数：`）；注入优先级＝段卡＞面板手填＞段时长。`段.md` 头组行 `> 组: id || 名 || （旧驱动槽忽略） || 池`；无组行按连续同驱动聚组。切段表与段卡同分块折叠（组头条，未归组红）；换一条只动本段，摘掉＝清驱动仍留组。`refs/` 平铺按名引用，同名 `-2` 不覆盖，池 × 只摘名单。取参失败标红。
+- 一组＝标签＋图池；驱动随段（`- 驱动：` 唯一真源）。段卡头秒数默认＝驱动长可改（`- 出片秒数：`；改过出 ↺，01 区全清）；注入优先级＝段卡＞面板手填＞段时长。`段.md` 头组行 `> 组: id || 名 || （旧驱动槽忽略） || 池`；无组行按连续同驱动聚组。切段表/段卡同分块折叠（组头条，未归组红）；换一条/摘掉只动本段。`refs/` 平铺按名，同名 `-2` 不覆盖，池 × 只摘名单。取参失败标红。
 
 ## 任务队列域（`tasks/`）
 - 组成：`index.html` + `assets/tasks.js`（视图）+ `assets/task-jobs.js`（登记层）+ `tasks.css`。原「任务与成片」汇总视图与 `tasks-data.js` 已整删——素材浏览归 media/ 独立页（属主与三源机制见 `docs/site.md`）；页只剩队列。
