@@ -20,8 +20,8 @@
 ## 图片工坊域（`workshop/`）
 - 组成：`index.html` + `workshop-data.js`（纯逻辑）+ `workshop.js`（视图）+ `workshop.css`。载 story-fs/story-img/task-jobs 复用层，**不载 usage-meter**（story/motion 同口径）。
 - 卡＝一次出图任务：提示词+参考图（≤12）+后端（comfy/api）；一次生成＝新出一张并自动落盘（历史累积在卡内），每槽快照当次 `images[i].prompt`（详情可回看/「用这词」写回）；状态机 draft→queued→running→done|failed|stopped 与台账互转；每出一张＝台账一行（`work=card.id,segNo=i`）。
-- 结果缩略逐槽可删（`res-x`，非 running 时出；done 已落盘＝确认后连文件真删（记录.md 同步），failed/stopped 清记录，槽删空且卡 failed/stopped 回落 draft）。删卡/删槽走页内 `#confirmModal`；删卡有落盘文件＝三选：连目录真删（`removeTree` 卡目录）/只删记录/取消。
-- 卡片结果缩略默认只露 **2 行**：`updateMoreChips()` 按 `offsetTop` 实测行口折叠（render/patchCard 后＋resize 防抖），超出留 9 图＋同尺寸「+N」占位格＋底部「展开全部」条（两处同效）；展开后无收起（仅内存，刷新回折叠）。禁 `max-height` 裁。
+- 结果缩略逐槽可删（`res-x`，非 running 时出；done 已落盘＝确认后挪进 `<sub>/.trash/`（软删可复原，manifest 记原路径，同步记录.md），failed/stopped 清记录，槽空且卡 failed/stopped 回落 draft）。删卡/删槽走 `#confirmModal`；删卡有落盘文件＝三选：连卡目录进 .trash /只删记录/取消。
+- 卡片结果缩略默认只露 **2 行**：`updateMoreChips()` 按 `offsetTop` 实测行口折叠（render/patchCard 后＋resize 防抖），超出留 9 图＋同尺寸「+N」占位格＋底部「展开全部」条；展开后无收起（仅内存，刷新回折叠）。禁 `max-height` 裁。
 - 卡上无提示词框，只有 `pc-promptbtn`（显首行）开 `#promptModal`：大编辑区 + 参考图/结果图缩略，点缩略图把**文件名插到光标处**；新建卡直接开此弹层。
 - 主题行左常驻搜索框 `#searchInput`（`matchSearch` 按标题、空标题回落首行）。参数弹层对齐 `wfSheet`（分组胶囊/`card.auth`/☆置顶/常用+全部折叠；空值＝删键；播种同 `resolveOffGroups`）；分组/覆写按 path 全局共享（`workshop:wf-state`，卡字段＝快照）。
 - 出图：`IMG.generateImageComfy({refs})`（refs 逐张 upload 本机→`applyRefImages`，无槽报错引导换流）/ `IMG.generateImage({refs})`；卡内逐张串行，ComfyUI 每张走池。模板卡 `workflowPath` 现解（boot/参数/生成前对账重播种）。

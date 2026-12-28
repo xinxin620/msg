@@ -781,6 +781,35 @@
     await walk(src, dst);
   }
 
+  // 同根内**跨目录**移动（回收站收纳/还原用）：目标父目录逐级创建，同名冲突抛中文由调用方改名。
+  // 原生 move() 只能同父改名（上方 moveEntry 实证 Chrome 未挂出跨父能力），故一律「复制→删源」；
+  // 任一步失败都不删源，原件保持完整可重跑。源是目录还是文件自动判别。
+  async function moveTo(token, srcRel, dstRel) {
+    const root = await rootHandle(token, "readwrite");
+    const src = splitRel(srcRel), dst = splitRel(dstRel);
+    if (!src.length || !dst.length) throw new Error("路径为空，拒绝移动");
+    const srcParent = src.length > 1 ? await dirHandle(root, src.slice(0, -1)) : root;
+    const srcName = src[src.length - 1];
+    let isDir = true, srcHandle = null;
+    try { srcHandle = await srcParent.getDirectoryHandle(srcName); }
+    catch (_) { isDir = false; srcHandle = await srcParent.getFileHandle(srcName); }
+    const dstParent = dst.length > 1 ? await ensureSubdirs(root, dst.slice(0, -1)) : root;
+    const dstName = dst[dst.length - 1];
+    const clash = isDir ? await dstParent.getDirectoryHandle(dstName).catch(() => null)
+                        : await dstParent.getFileHandle(dstName).catch(() => null);
+    if (clash) throw new Error(`目标已存在：${dstName}`);
+    if (isDir) await copyTreeHandle(root, root, src.join("/"), dst.join("/"));
+    else {
+      const fh = await dstParent.getFileHandle(dstName, { create: true });
+      const w = await fh.createWritable();
+      await w.write(await srcHandle.getFile());
+      await w.close();
+    }
+    if (isDir) await removeTree(token, src.join("/"));
+    else await srcParent.removeEntry(srcName);
+    return { moved: true, kind: isDir ? "dir" : "file" };
+  }
+
   // root: 卡改名＝磁盘夹改名 + 注册表 token/显示名同步（旧 token 编码的是路径，必须换）。
   // webdir 卡句柄没有可寻父目录，只改显示名（调用方按域分支）。
   async function renameRootProject(oldToken, newName, onFallback) {
@@ -845,6 +874,7 @@
     hasPermission,
     removeTree,
     moveEntry,
+    moveTo,
     renameRootProject,
     removeRootProject,
     // 一级根目录（story:→root:/motion:→mroot: 两条独立记录）

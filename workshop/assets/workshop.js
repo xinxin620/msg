@@ -467,7 +467,7 @@
         else cell.appendChild(el("span", null, "…"));
         if (im.status !== "pending" && !isLive) {
           const rx = el("button", "res-x");
-          rx.type = "button"; rx.title = im.status === "done" ? "删除这张（连存储根文件一起删）" : "删除这个失败记录";
+          rx.type = "button"; rx.title = im.status === "done" ? "移入回收站（.trash，可复原）" : "删除这个失败记录";
           rx.appendChild(svgIcon("s-icon-close"));
           rx.addEventListener("click", stop(() => removeImageSlot(card, i)));
           cell.appendChild(rx);
@@ -501,13 +501,13 @@
   }
   async function removeImageSlot(card, i) {
     const im = card.images[i];
-    // 已落盘的 done 槽：叉＝连存储根里的文件一起真删（确认一次；删不成不拦移记录）
+    // 已落盘的 done 槽：叉＝把文件挪进 .trash（软删，可复原；挪不成不拦移记录）
     if (im && im.status === "done" && im.file && state.root.granted) {
-      const ok = await askConfirm("删除图片", `删除「${im.file}」？存储根里的这个文件会一并移除，不可还原。`, "删除");
+      const ok = await askConfirm("删除图片", `把「${im.file}」移进回收站（${TRASH_NAME}/）？文件不硬删，可复原。`, "移入回收站");
       if (!ok) return;
-      try { await FS().removeFile(FS().rootRelToken("", "workshop"), diskRel(card, im.file)); }
-      catch (error) { if (error?.name !== "NotFoundError") toast(`文件删除失败（记录仍移除）：${error?.message || error}`, true); }
-      if (state.root.granted && card.images.some((x) => x !== im && x.status === "done")) writeRecord(card).catch(() => {}); // 记录.md 同步剩余文件清单
+      try { await moveToTrash(diskRel(card, im.file), im.file); }
+      catch (error) { if (error?.name !== "NotFoundError") toast(`移入回收站失败（记录仍移除）：${error?.message || error}`, true); }
+      if (card.images.some((x) => x !== im && x.status === "done")) writeRecord(card).catch(() => {}); // 记录.md 同步剩余文件清单
     }
     card.images.splice(i, 1);
     if (!card.images.length && (card.status === "failed" || card.status === "stopped")) { card.status = "draft"; card.error = ""; }
@@ -1127,6 +1127,20 @@
 
   /* ===== 落盘 ===== */
   function diskRel(card, name) { const dir = D().cardDirRel(state.sub, card); return dir + "/" + name; }
+  // 软删除回收站：`<sub>/.trash/`。不硬删——挪进去＋manifest 记原路径，用户可手动还原。
+  const TRASH_NAME = ".trash";
+  function trashRel(...parts) { return [state.sub, TRASH_NAME, ...parts].filter(Boolean).join("/"); }
+  async function moveToTrash(srcRel, tag) {
+    const F = FS(), token = F.rootRelToken("", "workshop");
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const name = `${stamp}-${tag}`;
+    await F.moveTo(token, srcRel, trashRel(name));
+    let rows = [];
+    try { rows = JSON.parse((await F.readText(token, trashRel("manifest.json"))).text).rows || []; } catch (_) {}
+    rows.push({ at: new Date().toISOString(), name, from: srcRel });
+    await F.writeText(token, trashRel("manifest.json"), JSON.stringify({ rows }, null, 2));
+    return name;
+  }
   async function writeResult(card, name, blob, mime, src) {
     const F = FS();
     await F.writeBinary(F.rootRelToken("", "workshop"), diskRel(card, name), blob, mime);
@@ -1367,10 +1381,10 @@
     if (entry) { entry.jobIds.forEach((id) => JOBS().stopped(id, "删卡终止")); entry.ctrl.abort(); running.delete(card.id); if (!running.size) stopBeat(); }
     let mode = "index";
     if (state.root.granted && (card.images || []).some((im) => im.file)) {
-      // 三选：危险钮＝连存储根「出图/<主题>/<卡id>」目录一起真删（不可还原），中钮＝只删本页记录（文件保留）
+      // 三选：危险钮＝连存储根「出图/<主题>/<卡id>」整夹挪进 .trash（软删可复原），中钮＝只删本页记录（文件保留）
       const r = await askConfirm("删除卡片",
-        `删除卡片「${card.title || D().autoTitle(card.prompt) || "未命名"}」？「删除记录+目录」会连存储根里的出图文件夹（含记录.md）一起移除，不可还原；「只删记录」保留文件。`,
-        "删除记录+目录", { label: "只删记录" });
+        `删除卡片「${card.title || D().autoTitle(card.prompt) || "未命名"}」？「删除记录+文件」会把存储根里的出图文件夹（含记录.md）整体挪进 ${TRASH_NAME}/，可复原；「只删记录」保留文件。`,
+        "删除记录+文件", { label: "只删记录" });
       if (!r) return;
       mode = r === "extra" ? "index" : "disk";
     } else {
@@ -1378,8 +1392,8 @@
       if (!ok) return;
     }
     if (mode === "disk") {
-      try { await FS().removeTree(FS().rootRelToken("", "workshop"), D().cardDirRel(state.sub, card)); }
-      catch (error) { if (error?.name !== "NotFoundError") toast(`目录移除失败（记录仍删除）：${error?.message || error}`, true); }
+      try { await moveToTrash(D().cardDirRel(state.sub, card), card.id); }
+      catch (error) { if (error?.name !== "NotFoundError") toast(`移入回收站失败（记录仍删除）：${error?.message || error}`, true); }
     }
     purgeCardRefs(card);
     state.cards = state.cards.filter((c) => c.id !== card.id);
