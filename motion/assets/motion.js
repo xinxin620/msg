@@ -3224,13 +3224,13 @@
       const nxt = await DATA.nextSegVideoName(FS, state.token, state.cur.name, seg.id, ext);
       await FS.writeBinary(state.token, `${nxt.dir}/${nxt.name}`, blob, blob.type || "video/mp4");
       // resultToBlob 返回裸 Blob，comfySource 挂在 result 上（story 同款口径）；清 ComfyUI 原件失败不伤已落盘成片
+      // 必须不 await：server 端清理要问 /system_stats+/api/assets（各 60s 超时），ComfyUI 忙时这个请求能挂两分钟，
+      // await 它＝按钮卡在「生成中…」出不来（成片其实早落盘了）。辅助操作，静默放后台。
       if (result.comfySource) {
-        try {
-          await fetch("/__comfy_cleanup/", {
-            method: "POST", headers: { "Content-Type": "application/json" }, mode: "same-origin",
-            body: JSON.stringify({ base: result.comfySource.base, files: [result.comfySource] }),
-          });
-        } catch (_) { /* 清理失败不伤已落盘成片 */ }
+        fetch("/__comfy_cleanup/", {
+          method: "POST", headers: { "Content-Type": "application/json" }, mode: "same-origin",
+          body: JSON.stringify({ base: result.comfySource.base, files: [result.comfySource] }),
+        }).catch(() => { /* 清理失败不伤已落盘成片 */ });
       }
       note2(seg, "ok", `已落盘 ${nxt.name}`);
       touchRecent(state.proj); // 成片写盘＝项目最小编辑
