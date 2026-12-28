@@ -957,6 +957,12 @@
     try { await FS.writeText(state.token, workRel(state.cur.name, DATA.SEG_FILE), DATA.serializeSegFile(currentSegs(), RENDER, isTransfer() ? curGroups() : null)); }
     catch (e) { toast(`段.md 即时写入失败：${errText(e)}`, true); }
   }
+  // 文本框防抖落盘：提示词/对照/台词打字即存（800ms），强刷不丢——旧口径「只走保存按钮」被实测背刺过
+  let segFlushTimer = null;
+  function scheduleFlushSegs() {
+    clearTimeout(segFlushTimer);
+    segFlushTimer = setTimeout(flushSegs, 800);
+  }
   // 场景参考这类 meta 改动：立刻进 作品.md，刷新不丢（saveAll 同函数，幂等）
   async function flushWorkMeta() {
     try { await FS.writeText(state.token, workRel(state.cur.name, DATA.WORK_FILE), DATA.serializeWorkMeta(state.cur.meta)); }
@@ -1954,7 +1960,8 @@
         const wInput = document.createElement("input");
         wInput.className = "wide";
         wInput.value = seg.words || (seg.lines || []).join(" ");
-        wInput.addEventListener("input", () => { seg.words = wInput.value; markDirty(); });
+        wInput.addEventListener("input", () => { seg.words = wInput.value; markDirty(); scheduleFlushSegs(); });
+        wInput.addEventListener("blur", () => { clearTimeout(segFlushTimer); flushSegs(); });
         wTd.appendChild(wInput);
       }
       tr.appendChild(wTd);
@@ -2680,7 +2687,8 @@
     ta.className = "seg-ta";
     ta.rows = 10;
     ta.value = seg.prompt || "";
-    ta.addEventListener("input", () => { seg.prompt = ta.value; markDirty(); });
+    ta.addEventListener("input", () => { seg.prompt = ta.value; markDirty(); scheduleFlushSegs(); });
+    ta.addEventListener("blur", () => { clearTimeout(segFlushTimer); flushSegs(); });
     pw.appendChild(ta);
     left.appendChild(pw);
     const cw = el("div", "field");
@@ -2689,7 +2697,8 @@
     ta2.className = "seg-ta small";
     ta2.rows = 4;
     ta2.value = seg.contrast || "";
-    ta2.addEventListener("input", () => { seg.contrast = ta2.value; markDirty(); });
+    ta2.addEventListener("input", () => { seg.contrast = ta2.value; markDirty(); scheduleFlushSegs(); });
+    ta2.addEventListener("blur", () => { clearTimeout(segFlushTimer); flushSegs(); });
     cw.appendChild(ta2);
     left.appendChild(cw);
     const arow = el("div", "row");
