@@ -541,6 +541,7 @@ details summary:hover { color: var(--text); }
 .wf-body .wp-cap { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .wf-body .wp-label { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wf-body .wp-cap-act { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
+.wf-body .wp-segmark { flex: 0 0 auto; font-size: 10px; color: var(--secondary); background: rgba(33, 113, 204, 0.1); border-radius: 6px; padding: 1px 5px; cursor: help; }
 .wf-body .wp-param { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .wf-body .wp-input { flex: 1 1 auto; width: 100%; min-width: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px; }
 .wf-body select.wp-input { width: 100%; max-width: 100%; }

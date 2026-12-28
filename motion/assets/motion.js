@@ -2624,6 +2624,11 @@
       const c = el("div", "wp-cell");
       const cap = el("div", "wp-cap");
       cap.appendChild(el("span", "wp-label", f.label || f.key)); // 组名/字段名来自文件＝不可信，textContent
+      if (isTransfer() && /秒/.test(String(f.label || ""))) {
+        const mk = el("span", "wp-segmark", "段卡定");
+        mk.title = "动作迁移：出片时长以段卡（驱动视频/手改秒数）为准，本项会被自动覆盖";
+        cap.appendChild(mk);
+      }
       const act = el("span", "wp-cap-act");
       if (extra) extra.forEach((x) => act.appendChild(x));
       act.appendChild(pinBtn(f));
@@ -3270,13 +3275,14 @@
         ? __MS_WF_TPL__.mergeEdits(state.wfTpl.mode, state.wfEdits)
         : { ...(state.wfEdits || {}) };
       const secF = await IMG.comfySecondsField(state.wf, offGroups);
-      // 段时长注入只在「用户没手填过该字段」时做（手填＝以面板为准，实测多数流秒数字段即时长裁切开关）；
       // 注入值一位小数直注（别学 story 的 parseInt——截掉 0.5 秒嘴就对不上/动作少一帧）
-      // 优先级：段卡出片秒数（seg.sec，动作迁移）＞ 面板手填（不注入）＞ 段时长
-      const segSec = tr_ && seg.sec != null ? seg.sec : null;
-      const secManual = secF && state.wfEdits[secF.nodeId] && secF.key in state.wfEdits[secF.nodeId]; // 只认本页手填；模板 def 仍被段时长盖（原行为）
-      if (secF && (segSec != null || !secManual)) {
-        edits = { ...edits, [secF.nodeId]: { ...(edits[secF.nodeId] || {}), [secF.key]: segSec != null ? segSec : MAP.roundSec(seg.to - seg.from) } };
+      // 优先级：动作迁移＝段卡时长（手改 seg.sec ＞ 驱动默认 seg.to-from）无条件盖过弹层秒数字段——驱动就是动作本体，
+      //   旧「面板手填优先」会把成片截成面板旧值（用户实测：面板拖 3、驱动 15，结果出 3s）；
+      //   对口型＝仍「面板手填优先」（秒数字段语义可能不同，尊重手动，不回归）。
+      const secManual = secF && state.wfEdits[secF.nodeId] && secF.key in state.wfEdits[secF.nodeId]; // 只认本页手填
+      if (secF && (tr_ || !secManual)) {
+        const wantSec = seg.sec != null ? MAP.roundSec(seg.sec) : MAP.roundSec(seg.to - seg.from);
+        edits = { ...edits, [secF.nodeId]: { ...(edits[secF.nodeId] || {}), [secF.key]: wantSec } };
       }
 
       const args = {
