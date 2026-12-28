@@ -3161,8 +3161,10 @@
         ? __MS_WF_TPL__.mergeEdits(state.wfTpl.mode, state.wfEdits)
         : { ...(state.wfEdits || {}) };
       const secF = await IMG.comfySecondsField(state.wf, offGroups);
-      if (secF) {
-        // 段时长一位小数直注（别学 story 的 parseInt——截掉 0.5 秒嘴就对不上/动作少一帧）
+      // 段时长注入只在「用户没手填过该字段」时做（手填＝以面板为准，实测多数流秒数字段即时长裁切开关）；
+      // 注入值一位小数直注（别学 story 的 parseInt——截掉 0.5 秒嘴就对不上/动作少一帧）
+      const secManual = secF && state.wfEdits[secF.nodeId] && secF.key in state.wfEdits[secF.nodeId]; // 只认本页手填；模板 def 仍被段时长盖（原行为）
+      if (secF && !secManual) {
         edits = { ...edits, [secF.nodeId]: { ...(edits[secF.nodeId] || {}), [secF.key]: MAP.roundSec(seg.to - seg.from) } };
       }
 
