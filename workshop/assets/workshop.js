@@ -368,6 +368,7 @@
         card.workflowPath = r.path;
         card.edits = {}; card.offGroups = []; card.offSeeded = false;
         if (r.auth != null) card.auth = r.auth; // 模板设了 auth＝选入即生效（offGroups 待播种点物化）
+        adoptWfState(card); // 新 path 有全局记录＝继承（同流各卡一致），没有＝以卡空值建档
         touch(card); patchCard(card);
       });
       opts.appendChild(wfSel);
@@ -520,11 +521,11 @@
     const card = paramsCard;
     if (!card) return;
     card.edits = {};
-    touch(card);
+    touch(card); writeWfState(card);
     const host = $("#paramsBody");
     host.replaceChildren();
     void loadParamsInto(card, host);
-    toast("已清除本卡参数覆写");
+    toast("已清除该工作流的参数覆写（同流各卡生效）");
   });
   async function loadParamsInto(card, host) {
     const I = IMG();
@@ -532,6 +533,7 @@
       const hit = I.wfTplResolve(state.wfTpls, card.wfSel || "");
       // 模板卡 path 现解：模板页改模式指向后，参数层也看新文件
       if (hit && hit.path && card.workflowPath !== hit.path) { card.workflowPath = hit.path; card.offGroups = []; card.offSeeded = false; touch(card); patchCard(card); }
+      if (adoptWfState(card)) touch(card); // 吃该流的全局分组/覆写记录（数字人 offgroups/wfparams 同口径）
       let groups = [], seed = null;
       try {
         const g = await I.comfyWorkflowGroups(card.workflowPath);
@@ -539,11 +541,11 @@
       } catch (_) { groups = []; seed = null; }
       // 首次开层先播种关组清单（导演台 resolveOffGroups 同口径）：空 offGroups convert 会把已静音组错误救活。
       // 模板命中＝按白名单 def 播种（非白名单组仍听文件）；仅成功取到分组才置 offSeeded，取不到留待下次（含生成路径）重试。
-      if (!card.offSeeded && seed) { card.offGroups = hit ? I.wfTplSeedOff(hit.mode, groups, seed) : seed.slice(); card.offSeeded = true; touch(card); }
+      if (!card.offSeeded && seed) { card.offGroups = hit ? I.wfTplSeedOff(hit.mode, groups, seed) : seed.slice(); card.offSeeded = true; touch(card); writeWfState(card); }
       // 模板命中＝活口径：白名单组听卡记录，未勾组回落文件旁路态（旧脏记录自动接管）
       if (hit && seed) {
         const eff = I.wfTplEffectiveOff(hit.mode, groups, seed, card.offGroups || []);
-        if (JSON.stringify(eff) !== JSON.stringify(card.offGroups || [])) { card.offGroups = eff; touch(card); }
+        if (JSON.stringify(eff) !== JSON.stringify(card.offGroups || [])) { card.offGroups = eff; touch(card); writeWfState(card); }
       }
       const all = await I.comfyWorkflowFields(card.workflowPath, card.offGroups || []);
       // 白名单收窄（配了才显示）：fields 空＝一项不露，同数字人口径
@@ -557,6 +559,37 @@
 
   // 常用参数置顶：按工作流全局共享（导演台 paramsKey:pins 同口径，不随卡走）
   const WPINS_KEY = "manshiguang:workshop:wf-pins";
+
+  // 分组开关 + 参数覆写：按工作流 path 全局共享（数字人 offgroups/wfparams 同口径）——同流各卡与新卡都继承，
+  // 卡上字段只是渲染快照；首次接触某流时把卡现值立为全局基线（老数据不丢）。
+  const WSTATE_KEY = "manshiguang:workshop:wf-state";
+  function readWfState(path) {
+    if (!path) return null;
+    try {
+      const m = JSON.parse(localStorage.getItem(WSTATE_KEY) || "{}");
+      const e = m && m[path];
+      return e && typeof e === "object" ? e : null;
+    } catch (_) { return null; }
+  }
+  function writeWfState(card) {
+    if (!card.workflowPath) return;
+    try {
+      const m = JSON.parse(localStorage.getItem(WSTATE_KEY) || "{}");
+      m[card.workflowPath] = {
+        offGroups: (card.offGroups || []).slice(), seeded: !!card.offSeeded,
+        edits: JSON.parse(JSON.stringify(card.edits || {})),
+      };
+      localStorage.setItem(WSTATE_KEY, JSON.stringify(m));
+    } catch (_) {}
+  }
+  function adoptWfState(card) { // 有全局记录＝吃它；没有＝以卡现值建档
+    const st = readWfState(card.workflowPath);
+    if (!st) { writeWfState(card); return false; }
+    card.offGroups = Array.isArray(st.offGroups) ? st.offGroups.slice() : [];
+    card.offSeeded = !!st.seeded;
+    card.edits = st.edits && typeof st.edits === "object" ? st.edits : {};
+    return true;
+  }
   function readWfPins() {
     try { const o = JSON.parse(localStorage.getItem(WPINS_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (_) { return {}; }
   }
@@ -592,7 +625,7 @@
         b.addEventListener("click", () => {
           const i = card.offGroups.indexOf(name);
           if (i >= 0) card.offGroups.splice(i, 1); else card.offGroups.push(name);
-          touch(card);
+          touch(card); writeWfState(card);
           void loadParamsInto(card, host); // 字段集随开关变化，重取
         });
         pills.appendChild(b);
@@ -602,7 +635,7 @@
       rst.title = hit ? "恢复模板默认 + 工作流文件自带态" : "恢复该工作流文件自带的分组启用/旁路状态";
       rst.addEventListener("click", () => {
         card.offGroups = backOff();
-        touch(card);
+        touch(card); writeWfState(card);
         void loadParamsInto(card, host);
       });
       pills.appendChild(rst);
@@ -629,7 +662,7 @@
       card.edits[f.nodeId] = Object.assign({}, card.edits[f.nodeId]);
       if (val === "" || val == null) delete card.edits[f.nodeId][f.key];
       else card.edits[f.nodeId][f.key] = val;
-      touch(card);
+      touch(card); writeWfState(card);
     };
     const savedVal = (f) => (card.edits[f.nodeId] && f.key in card.edits[f.nodeId] ? card.edits[f.nodeId][f.key] : f.value);
     function control(f) {
@@ -1011,13 +1044,14 @@
     const hit = T && card.wfSel ? T.resolve(state.wfTpls, card.wfSel) : null;
     // 模板卡：提交前按模板现解 path 对账一次（模板页改模式指向后，老卡不跑旧流）
     if (hit && hit.path && card.workflowPath !== hit.path) { card.workflowPath = hit.path; card.offGroups = []; card.offSeeded = false; touch(card); }
+    if (adoptWfState(card)) touch(card); // 没开过参数层的卡/新卡也吃该流的全局分组与覆写
     // 没开过参数层＝没播种过关组清单：先按文件旁路态播种再生成（空 offGroups convert 会错误救活静音组）
     if (!card.offSeeded) {
       try {
         const g = await I.comfyWorkflowGroups(card.workflowPath);
         card.offGroups = hit ? I.wfTplSeedOff(hit.mode, g.groups || [], g.seed) : (Array.isArray(g.seed) ? g.seed.slice() : []);
         card.offSeeded = true;
-        touch(card);
+        touch(card); writeWfState(card);
       } catch (_) { /* 播种失败按原样生成，别拦 */ }
     }
     const edits = hit ? T.mergeEdits(hit.mode, card.edits) : (card.edits || {});
@@ -1026,7 +1060,7 @@
       try {
         const g = await I.comfyWorkflowGroups(card.workflowPath);
         offGroups = T.effectiveOff(hit.mode, g.groups || [], g.seed, offGroups);
-        if (JSON.stringify(offGroups) !== JSON.stringify(card.offGroups || [])) { card.offGroups = offGroups; touch(card); }
+        if (JSON.stringify(offGroups) !== JSON.stringify(card.offGroups || [])) { card.offGroups = offGroups; touch(card); writeWfState(card); }
       } catch (_) { /* 取不到分组按卡记录生成，别拦 */ }
     }
     const res = await I.generateImageComfy({
