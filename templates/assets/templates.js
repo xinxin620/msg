@@ -308,30 +308,44 @@
     if (cached.groups.length) {
       const grow = el("div", "wf-groups");
       grow.appendChild(el("span", "tpl-hint",
-        "分组开关（关掉的组不参与生成，其参数不露；与数字人弹层双向同步）。"
-        + "配了才显示：一个 ☆ 都没收成 ★＝各页不出现分组胶囊（生成全听工作流文件）；收进＝各页只显示勾选项，未勾的组听文件原样；★ 上可设默认开/关＝各页选此模板时的初始态。"));
+        "分组开关：点「关闭 X」＝自动收进白名单并设默认关（保存后各页选此模板即不执行该组），点回「启用 X」＝移出白名单撤销。"
+        + "关掉的组其参数本页同时收起（与数字人弹层双向同步）。"
+        + "配了才显示：白名单为空＝各页不出现分组胶囊（生成全听工作流文件）；收进＝各页只显示勾选项，未勾的组听文件原样；★ 上可设默认开/关＝各页选此模板时的初始态。"));
       const pills = el("div", "chip-row");
-      const schema = mode.groups || [];
+      if (!Array.isArray(mode.groups)) mode.groups = []; // 必须先建真身：schema 与 mode.groups 同引用，否则 push 完 ★ 态找不到
+      const schema = mode.groups;
       const gOf = (name) => schema.find((x) => (typeof x === "string" ? x : x && x.name) === name);
+      const rmOf = (name) => { const i = schema.findIndex((x) => (typeof x === "string" ? x : x && x.name) === name); if (i >= 0) schema.splice(i, 1); }; // 原地删：schema 是 mode.groups 的闭包引用，重新赋值会失效
+      // 黑胶囊＝即生效开关（不再纯预览）：关闭＝自动收进白名单并设默认关，重开＝撤销这份自动收进。
+      // 显式点过「默认开」的收进项被重开也会移出——想要「白名单可见且默认开」用 ☆＋默认开，别用黑胶囊来回点。
+      const normEntry = (name) => {
+        const entry = gOf(name);
+        if (typeof entry !== "string") return entry || null; // 对象项原样，缺项 null
+        const o = { name, def: true }; // 手改 JSON 的字符串项 → 规范成对象
+        schema[schema.findIndex((x) => x === name)] = o;
+        return o;
+      };
       for (const g of cached.groups) {
         const on = !cached.off.includes(g);
         const slot = el("span", "tpl-grp");
         slot.appendChild(btn("chip" + (on ? " is-on" : ""), (on ? "启用 " : "关闭 ") + g, () => {
+          if (on) {
+            const entry = normEntry(g);
+            if (entry) entry.def = false; else schema.push({ name: g, def: false });
+          } else rmOf(g);
+          markDirty();
           applyOff(mode.path, on ? [...cached.off, g] : cached.off.filter((x) => x !== g));
-        }, on ? "点击关闭该分组（本页预览：组内节点不执行、参数不露）" : "点击重新启用该分组（本页预览）"));
+        }, on ? "点击关闭该分组：自动收进白名单并设默认关（保存后各页选此模板即生效）；组内参数本页同时收起" : "点击重新启用该分组：自动移出白名单（撤销本开关的收进）"));
         let entry = gOf(g);
         if (!entry) {
           slot.appendChild(btn("wp-pin", "☆", () => {
-            (mode.groups = mode.groups || []).push({ name: g, def: true });
+            schema.push({ name: g, def: true });
             markDirty(); render();
           }, "收进模板白名单（配了才显示：一个不收＝各页不显分组胶囊；收进＝各页只显示勾选项，未勾的组听文件原样）"));
         } else {
-          if (typeof entry === "string") { // 手改 JSON 的字符串项 → 点任一按钮先规范成对象
-            entry = { name: g, def: true };
-            schema[schema.findIndex((x) => x === g)] = entry;
-          }
+          entry = normEntry(g);
           slot.appendChild(btn("wp-pin is-on", "★", () => {
-            mode.groups = (mode.groups || []).filter((x) => (typeof x === "string" ? x : x && x.name) !== g);
+            rmOf(g);
             markDirty(); render();
           }, "已收进白名单：点击移出"));
           const offDef = entry.def === false;
@@ -341,14 +355,14 @@
         }
         pills.appendChild(slot);
       }
-      pills.appendChild(btn("chip", "重置", () => applyOff(mode.path, cached.seed.slice()), "恢复该工作流文件自带的分组启用/旁路状态（仅本页预览）"));
+      pills.appendChild(btn("chip", "重置", () => applyOff(mode.path, cached.seed.slice()), "恢复该工作流文件自带的分组启用/旁路状态（只改本页字段显隐，不动白名单与默认关配置）"));
       grow.appendChild(pills);
       wrap.appendChild(grow);
     }
     wrap.appendChild(el("p", "tpl-hint",
       "素材为准（配了才显示）：不收进＝各页不出现该行（生成沿用各页现值/默认）；收进＝各页显示该行且选模板时按默认态播种。开＝提交前清掉工作流自带的多余图片/音频/视频加载节点、素材包里烧死的旧文件名、示例文本节点里写死的模板文案（CLIP 提示词编码不动），只认本次实际传入的素材与提示词；关＝完全按工作流原样生成。"));
     const authRow = el("div", "tpl-auth-row");
-    // 与分组胶囊同款：黑底胶囊＝本页预览开关（写数字人共享键，双向同步）；☆/★＝收进/移出模板 + 默认开/关。
+    // 黑底胶囊＝本页预览开关（写数字人共享键，双向同步；auth 无白名单联动）；☆/★＝收进/移出模板 + 默认开/关。
     const slot = el("span", "tpl-grp");
     slot.appendChild(btn("chip" + (state.auth ? " is-on" : ""), (state.auth ? "启用 " : "关闭 ") + "素材为准", () => {
       state.auth = !state.auth;
