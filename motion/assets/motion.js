@@ -222,8 +222,10 @@
       mb.title = vd.muted ? "取消静音" : "静音";
     };
     const sync = () => {
+      const t = vd.paused ? "播放" : "暂停";
       box.classList.toggle("playing", !vd.paused);
-      pb.title = pb.getAttribute("aria-label") = vd.paused ? "播放" : "暂停";
+      pb.title = t;
+      pb.setAttribute("aria-label", t);
     };
     let drag = false;
     // 条子按画面实际宽度收放：竖屏驱动 ~110px 时先藏读数、再藏静音，免得溢出卡片
