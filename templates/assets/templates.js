@@ -353,7 +353,7 @@
           slot.appendChild(btn("wp-pin is-on", "★", () => { rmOf(g); markDirty(); render(); }, "已显式收进白名单：点击移出（各页不显该组胶囊，生成听文件）"));
           const offDef = e.def === false;
           slot.appendChild(btn("wp-move" + (offDef ? "" : " is-on"), offDef ? "默认关" : "默认开", () => {
-            e.def = !offDef; markDirty(); render();
+            e.def = offDef; markDirty(); render(); // offDef＝当前是否关，取它即翻到另一态（旧写 !offDef 恒等当前值，翻不动）
           }, "各页选此模板时该组的初始态（点击切换开/关）"));
         }
         pills.appendChild(slot);
