@@ -2377,6 +2377,7 @@
   }
   let pinsWasOpen = true;  // 常用区折叠态（置顶动作强制展开一次）
   let allWasOpen = false;  // 全部参数默认折叠
+  let wfLoadSeq = 0;       // 分组开关重取序号（连点只落最后一次结果）
   async function openWfModal() {
     wfModal.hidden = false;
     // 模板页可能在本页内存态之后改过关组记录（storage 事件漏接时）→ 开弹层先对账再重取
@@ -2434,21 +2435,26 @@
         ? "分组开关（模板白名单只显示勾选项；未显示的组按工作流文件原样）"
         : "分组开关（关掉的组不参与生成）"));
       const pills = el("div", "row");
+      // 胶囊先翻面再重取字段集（读盘慢时也不显「点了没反应」）；seq＝连点只落最后一次结果
+      const afterOff = async () => {
+        paintWfSheet();
+        const seq = ++wfLoadSeq;
+        await loadWfFields();
+        if (seq === wfLoadSeq) paintWfSheet();
+      };
       for (const g of visGroups) {
         const on = !state.offGroups.includes(g);
         const b = btn("chip" + (on ? " is-on" : ""), (on ? "启用 " : "关闭 ") + g, async () => {
           state.offGroups = on ? [...state.offGroups, g] : state.offGroups.filter((x) => x !== g);
           persistOff();
-          await loadWfFields();
-          paintWfSheet();
+          await afterOff();
         }, on ? "点击关闭该分组（组内节点本次生成不执行）" : "点击重新启用该分组");
         pills.appendChild(b);
       }
       pills.appendChild(btn("chip", "重置", async () => { // 回到工作流文件自带旁路态（story「删记录重播种」同口径）；模板命中＝回模板 def
         state.offGroups = state.wfTpl ? (window.__MS_WF_TPL__ || {}).seedOff(state.wfTpl.mode, state.groups, state.wfSeed) : state.wfSeed.slice();
         persistOff();
-        await loadWfFields();
-        paintWfSheet();
+        await afterOff();
       }, state.wfTpl ? "恢复模板默认 + 工作流文件自带态" : "恢复该工作流文件自带的分组启用/旁路状态"));
       row.appendChild(pills);
       host.appendChild(row);
