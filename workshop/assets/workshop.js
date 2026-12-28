@@ -1266,11 +1266,15 @@
   /* ===== 页内确认弹层（别用 window.confirm：被「禁止再创建对话框」或宿主 iframe 静默吞掉＝点了没反应） ===== */
   const confirmModal = $("#confirmModal");
   let confirmResolve = null;
-  function askConfirm(title, text, yesLabel) {
+  // extra={label,value}：可选第三钮（删卡「连目录一起删/只删记录」双选用）
+  function askConfirm(title, text, yesLabel, extra) {
     return new Promise((resolve) => {
       $("#confirmTitle").textContent = title;
       $("#confirmText").textContent = text;
       $("#confirmYes").textContent = yesLabel || "删除";
+      const ex = $("#confirmExtra");
+      ex.hidden = !extra;
+      if (extra) ex.textContent = extra.label;
       confirmResolve = resolve;
       confirmModal.hidden = false;
     });
@@ -1282,6 +1286,7 @@
   }
   $("#confirmYes").addEventListener("click", () => settleConfirm(true));
   $("#confirmNo").addEventListener("click", () => settleConfirm(false));
+  $("#confirmExtra").addEventListener("click", () => settleConfirm("extra"));
   confirmModal.addEventListener("click", (e) => { if (e.target === confirmModal) settleConfirm(false); });
 
   /* ===== 提示词弹层：大编辑区 + 参考图/结果图缩略（点缩略图插文件名，图与词绑定） ===== */
@@ -1351,8 +1356,22 @@
   async function removeCard(card) {
     const entry = running.get(card.id);
     if (entry) { entry.jobIds.forEach((id) => JOBS().stopped(id, "删卡终止")); entry.ctrl.abort(); running.delete(card.id); if (!running.size) stopBeat(); }
-    const ok = await askConfirm("删除卡片", `删除卡片「${card.title || D().autoTitle(card.prompt) || "未命名"}」？已落盘的文件保留在存储根，只删本页记录。`, "删除");
-    if (!ok) return;
+    let mode = "index";
+    if (state.root.granted && (card.images || []).some((im) => im.file)) {
+      // 三选：危险钮＝连存储根「出图/<主题>/<卡id>」目录一起真删（不可还原），中钮＝只删本页记录（文件保留）
+      const r = await askConfirm("删除卡片",
+        `删除卡片「${card.title || D().autoTitle(card.prompt) || "未命名"}」？「删除记录+目录」会连存储根里的出图文件夹（含记录.md）一起移除，不可还原；「只删记录」保留文件。`,
+        "删除记录+目录", { label: "只删记录" });
+      if (!r) return;
+      mode = r === "extra" ? "index" : "disk";
+    } else {
+      const ok = await askConfirm("删除卡片", `删除卡片「${card.title || D().autoTitle(card.prompt) || "未命名"}」？已落盘的文件保留在存储根，只删本页记录。`, "删除");
+      if (!ok) return;
+    }
+    if (mode === "disk") {
+      try { await FS().removeTree(FS().rootRelToken("", "workshop"), D().cardDirRel(state.sub, card)); }
+      catch (error) { if (error?.name !== "NotFoundError") toast(`目录移除失败（记录仍删除）：${error?.message || error}`, true); }
+    }
     purgeCardRefs(card);
     state.cards = state.cards.filter((c) => c.id !== card.id);
     saveIndex(); render();
