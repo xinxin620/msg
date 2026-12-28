@@ -231,8 +231,8 @@
     // 条子按画面实际宽度收放：竖屏驱动 ~110px 时先藏读数、再藏静音，免得溢出卡片
     const fit = () => {
       const w = vd.getBoundingClientRect().width;
-      box.classList.toggle("narrow", w < 260);
-      box.classList.toggle("tiny", w < 190);
+      box.classList.toggle("narrow", w < 240);
+      box.classList.toggle("tiny", w < 150);
     };
     if (window.ResizeObserver) new ResizeObserver(fit).observe(vd);
     vd.addEventListener("loadedmetadata", fit);
