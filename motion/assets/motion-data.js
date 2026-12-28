@@ -153,6 +153,8 @@
     // 动作迁移：本段驱动视频（drive/ 下的文件名）。不落段.md 就刷新即丢，绝不靠内存态。
     // 文件名原样写：浏览器下载名常带空格，压成下划线会让重载后名字对不上盘上文件（旧版 bug）。
     if (seg.drive) inject.push(`- 驱动：${String(seg.drive).trim()}`);
+    // 动作迁移：手改的出片秒数（null＝跟驱动长，不落盘）。驱动换了它不跟着变——这是用户显式覆写。
+    if (seg.sec != null) inject.push(`- 出片秒数：${seg.sec}`);
     if (seg.gid) inject.push(`- 组：${String(seg.gid).trim()}`);
     // 本段参考图（refs/ 下文件名，'|' 分隔——safeName 已滤掉 '|'，Windows 也不允许）。设了＝该段只用这些。
     if (seg.refs && seg.refs.length) inject.push(`- 参考图：${seg.refs.join(" | ")}`);
@@ -194,6 +196,7 @@
         dur: durM ? Number(durM[1]) : null,
         words: String(u.meta["本段词"] || "").trim(),
         drive: String(u.meta["驱动"] || "").trim(),
+        sec: (() => { const n = Number(String(u.meta["出片秒数"] || "").trim()); return Number.isFinite(n) && n > 0 ? n : null; })(),
         gid: String(u.meta["组"] || "").trim(),
         refs: String(u.meta["参考图"] || "").split("|").map((s) => s.trim()).filter(Boolean),
         refsOff: String(u.meta["参考图未选"] || "").split("|").map((s) => s.trim()).filter(Boolean),

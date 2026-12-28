@@ -336,6 +336,9 @@ details summary:hover { color: var(--text); }
 .seg-id.is-focus:hover { color: var(--secondary); text-decoration-color: var(--secondary); }
 .seg-title { font-size: 14.5px; font-weight: 600; flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seg-time { color: var(--text-soft); font-size: 13px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.seg-sec { width: 52px; font: inherit; font-size: 13px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); text-align: right; padding: 1px 5px; border: 1px solid transparent; border-radius: 6px; background: transparent; }
+.seg-sec:hover { border-color: var(--border-strong); }
+.seg-sec:focus { outline: none; border-color: var(--secondary); background: var(--surface); }
 .seg-head .icon { color: var(--muted-deep); transition: transform 0.18s; }
 .seg-head .icon.is-open { transform: rotate(90deg); }
 .seg-body { border-top: 1px solid var(--border); background: var(--bg-soft); padding: 16px 18px; display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(260px, 1fr); gap: 18px; }

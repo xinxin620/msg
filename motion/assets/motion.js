@@ -2624,7 +2624,32 @@
       t.appendChild(el("span", "badge kind-" + seg.kind, seg.kind === "silent" ? "间奏，不对嘴" : "无词，不对嘴"));
     }
     head.appendChild(t);
-    head.appendChild(el("span", "seg-time", `${MAP.fmtSec(seg.from)}–${MAP.fmtSec(seg.to)}s · ${MAP.fmtSec(MAP.roundSec(seg.to - seg.from))}s`));
+    const defSec = MAP.roundSec(seg.to - seg.from);
+    if (tr_) {
+      // 动作迁移：段头时长可改——默认＝驱动视频长，改过＝提交时写进工作流秒数字段（seg.sec）
+      head.appendChild(el("span", "seg-time", `${MAP.fmtSec(seg.from)}–${MAP.fmtSec(seg.to)}s ·`));
+      const secIn = document.createElement("input");
+      secIn.type = "number";
+      secIn.className = "seg-sec";
+      secIn.step = "0.1";
+      secIn.min = "0";
+      secIn.value = String(MAP.fmtSec(seg.sec != null ? seg.sec : defSec));
+      secIn.title = `出片时长（秒）：默认＝本段驱动视频 ${MAP.fmtSec(defSec)}s；改小＝提交时写进工作流秒数字段，成片按这个秒数出`;
+      secIn.addEventListener("click", (e) => e.stopPropagation());
+      secIn.addEventListener("change", () => {
+        const v = Number(String(secIn.value).trim());
+        if (!Number.isFinite(v) || v <= 0) { toast("出片秒数得是正数", true); secIn.value = String(MAP.fmtSec(seg.sec != null ? seg.sec : defSec)); return; }
+        const s = MAP.roundSec(v);
+        seg.sec = s === defSec ? null : s; // 改回驱动长＝清覆写，换驱动后自动跟新长
+        if (s > defSec + 1e-9) toast(`出片 ${MAP.fmtSec(s)}s 超出驱动 ${MAP.fmtSec(defSec)}s——工作流一般做不了延长，多半按驱动截断`, true);
+        markDirty();
+        flushSegs();
+      });
+      head.appendChild(secIn);
+      head.appendChild(el("span", "seg-time", "s"));
+    } else {
+      head.appendChild(el("span", "seg-time", `${MAP.fmtSec(seg.from)}–${MAP.fmtSec(seg.to)}s · ${MAP.fmtSec(defSec)}s`));
+    }
     const check = el("input");
     check.type = "checkbox";
     check.checked = state.pick.has(seg.id);
@@ -3163,9 +3188,11 @@
       const secF = await IMG.comfySecondsField(state.wf, offGroups);
       // 段时长注入只在「用户没手填过该字段」时做（手填＝以面板为准，实测多数流秒数字段即时长裁切开关）；
       // 注入值一位小数直注（别学 story 的 parseInt——截掉 0.5 秒嘴就对不上/动作少一帧）
+      // 优先级：段卡出片秒数（seg.sec，动作迁移）＞ 面板手填（不注入）＞ 段时长
+      const segSec = tr_ && seg.sec != null ? seg.sec : null;
       const secManual = secF && state.wfEdits[secF.nodeId] && secF.key in state.wfEdits[secF.nodeId]; // 只认本页手填；模板 def 仍被段时长盖（原行为）
-      if (secF && !secManual) {
-        edits = { ...edits, [secF.nodeId]: { ...(edits[secF.nodeId] || {}), [secF.key]: MAP.roundSec(seg.to - seg.from) } };
+      if (secF && (segSec != null || !secManual)) {
+        edits = { ...edits, [secF.nodeId]: { ...(edits[secF.nodeId] || {}), [secF.key]: segSec != null ? segSec : MAP.roundSec(seg.to - seg.from) } };
       }
 
       const args = {
