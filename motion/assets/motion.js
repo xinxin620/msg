@@ -148,6 +148,7 @@
     refTried: {},           // 参考图名 -> 已试读次数（上限 3，防坏文件死循环重试）
     refBad: {},             // 参考图名 -> 读不出原因（空文件/损坏）；显示占位而非破图 alt
     refPick: new Set(),     // 展开「从图池挑图」的段 ID（图池＝refs/ 共用存放处，默认收起）
+    apiPick: new Set(),     // 展开「从图池挑出词附图」的段 ID（附图只给文本 API 看，与喂 ComfyUI 的已挂分家）
     wf: "",
     wfSel: "",              // 选择器 token：`tpl:<id>@<n>`＝虚拟模板，裸 path＝原始工作流（LS.wf 存它）
     wfTpl: null,            // 模板命中态 { tpl, modeIdx, mode, path }（原始工作流＝null）
@@ -1632,6 +1633,8 @@
         // 参考图现在只活在段上：重切（刀口微挪/重新均分）别把每段挂好的图洗掉
         const refSrc = keep && keep.refs ? keep : (byId && byId.refs ? byId : null);
         if (refSrc) { s.refs = refSrc.refs.slice(); s.refsOff = (refSrc.refsOff || []).slice(); }
+        const apiSrc = keep && keep.apiRefs ? keep : (byId && byId.apiRefs ? byId : null);
+        if (apiSrc) s.apiRefs = apiSrc.apiRefs.slice();
       }
       state.cur.segs = r.segments;
       state.notes = r.notes;
@@ -2217,7 +2220,7 @@
     const rebuilt = MAP.segmentsFromPairs(pairs, effSubs(), TT);
     rebuilt.forEach((s, k) => {
       const old = segs[k];
-      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; }
+      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; }
     });
     state.cur.segs = rebuilt;
     markDirty();
@@ -2248,7 +2251,7 @@
       const segs = currentSegs();
       state.cur.segs = MAP.segmentsFromPairs(r.pairs, effSubs(), r.T).map((s, k) => {
         const old = segs[k];
-        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; }
+        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; }
         return s;
       });
       markDirty();
@@ -2912,6 +2915,55 @@
       });
     }, "选骨架后走文本 API 生成本段提示词"));
     left.appendChild(arow);
+
+    // 出词附图：只给「骨架出词」的文本 API 看真图，与喂 ComfyUI 的「已挂」分家（各挑各的）
+    const aw = el("div", "seg-refs");
+    const apiUsed = seg.apiRefs || [];
+    aw.appendChild(el("span", "hint", apiUsed.length
+      ? `出词附图 ${apiUsed.length} 张（只给文本 API 看，不喂 ComfyUI；驱动视频自动另抽 1 帧）`
+      : "出词附图：未挑（骨架出词只发驱动抽帧；挑了才把真图发给文本 API）"));
+    const aRow = el("div", "ref-strip");
+    apiUsed.forEach((name, i) => {
+      const r = state.refs.find((x) => x.name === name);
+      const chip = el("span", "badge ref-pick" + (r ? " is-on has-view" : " is-miss"));
+      if (r) chip.appendChild(refThumbNode(r));
+      chip.appendChild(el("i", "ref-no", String(i + 1)));
+      chip.appendChild(el("span", "ref-nm", r ? name : `${name}（文件已不在）`));
+      chip.title = r ? "出词时随消息发给文本 API 的第 " + (i + 1) + " 张；点 × 摘掉（不影响 ComfyUI 已挂）" : "这张在 refs/ 里已找不到，点 × 摘掉";
+      if (r) chip.appendChild(refViewBtn(r));
+      const x = el("button", "ref-x", "×");
+      x.type = "button";
+      x.title = "从出词附图摘掉（不删文件、不动已挂）";
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        seg.apiRefs = (seg.apiRefs || []).filter((n) => n !== name);
+        if (!seg.apiRefs.length) delete seg.apiRefs;
+        markDirty(); render(); flushSegs();
+      });
+      chip.appendChild(x);
+      aRow.appendChild(chip);
+    });
+    if (state.apiPick.has(seg.id)) {
+      state.refs.filter((r) => !apiUsed.includes(r.name)).forEach((r) => {
+        const chip = el("span", "badge ref-pick");
+        chip.appendChild(refThumbNode(r));
+        chip.appendChild(el("span", "ref-nm", r.name));
+        chip.title = "点一下＝加进本段出词附图（只给文本 API 看，不影响 ComfyUI 已挂）";
+        chip.addEventListener("click", (e) => {
+          e.stopPropagation();
+          seg.apiRefs = [...(seg.apiRefs || []), r.name];
+          markDirty(); render(); flushSegs();
+        });
+        aRow.appendChild(chip);
+      });
+    }
+    aRow.appendChild(btn("btn-ghost btn-mini", state.apiPick.has(seg.id) ? "收起图池" : "从图池挑附图", (e) => {
+      e.stopPropagation();
+      if (state.apiPick.has(seg.id)) state.apiPick.delete(seg.id); else state.apiPick.add(seg.id);
+      render();
+    }, "从 refs/ 共用图池里挑（图先要到图池/已挂里导入过；这里只是选给谁看）"));
+    aw.appendChild(aRow);
+    left.appendChild(aw);
     b.appendChild(left);
 
     // 右列：出片与取舍
@@ -3262,13 +3314,15 @@
   }
 
   /* ---- 骨架出词（文本 API，可选通道） ---- */
-  // 出词真读图：把本段参考图（按挂图顺序，可 N 张）+（动作迁移）驱动视频抽帧压成 dataURL 发给视觉模型。
-  // 上限 6 张防 body 撑爆；单张读失败跳过不拦整次出词。
+  // 出词附图＝段卡「出词附图」槽（seg.apiRefs，与喂 ComfyUI 的已挂分家）；动作迁移再自动抽驱动中段 1 帧
+  // 给模型看真实场景。上限 6 张防 body 撑爆；单张读失败跳过不拦整次出词。
   async function segPromptImages(seg) {
     const out = [];
     const push = async (p) => { try { out.push(await p()); } catch (_) { /* 读不动就少发一张 */ } };
-    for (const r of segRefItems(seg)) {
+    for (const name of seg.apiRefs || []) {
       if (out.length >= 6) break;
+      const r = state.refs.find((x) => x.name === name);
+      if (!r) continue;
       await push(async () => compressDataUrl(await blobToDataUrl(await FS.readBlob(state.token, r.path))));
     }
     let hasDrive = false;
@@ -3353,11 +3407,13 @@
     const sys = tpl ? injectBgTier(tpl.content) : (isTransfer()
       ? "你是数字人动作迁移提示词写手。本段有驱动视频提供动作与时长：按素材包输出 H3 六段式英文提示词正文，只写该出现的角色/服装/场景/镜头，动作按驱动视频为准不要另编，另附中文对照块；只输出这两块，不要解释。"
       : "你是数字人短视频提示词写手。按素材包输出 H3 六段式英文提示词正文（含 Timeline），另附中文对照块；只输出这两块，不要解释。");
-    // 附了真图就告诉模型顺序映射：第 k 张＝<Picture k>，末张（动作迁移）＝驱动视频抽帧，外观/场景照真图写
+    // 附图＝给文本模型看真图写外观/场景；输出里的 <Picture N> 仍按素材包「已挂」顺序编号，
+    // 与附图不是一一对应（附图只是视觉参考，末张若是驱动抽帧＝真实场景，供写 <Subject 2>）
     const imgNote = imgs.length
-      ? "\n\n【随本消息附真实图片】按出现顺序＝<Picture 1>…<Picture " + (hasDrive ? imgs.length - 1 : imgs.length) + ">"
-        + (hasDrive ? "，最后 1 张＝驱动视频抽帧（场景/背景以它为准写 <Subject 2>）" : "")
-        + "。角色外观、服装、场景材质照真图逐项写，别只看文件名编。"
+      ? "\n\n【随本消息附真实图片，仅供你看图写准外观/服装/场景材质】这些附图 ≠ 输出的 <Picture N> 编号——"
+        + "正文里的 <Picture N> 一律按素材包『已挂参考图』的顺序写，别按附图重编号。"
+        + (hasDrive ? "其中最后 1 张＝驱动视频抽帧（真实场景/背景，照它写 <Subject 2>）。" : "")
+        + "照真图逐项写，别只看文件名编。"
       : "";
     try {
       let r;

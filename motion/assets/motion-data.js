@@ -163,6 +163,8 @@
     // 已挂但取消喂的（refsOff ⊆ refs）：单独一行，旧文件无此行＝全喂，天然兼容
     const offN = (seg.refsOff || []).filter((n) => seg.refs && seg.refs.includes(n));
     if (offN.length) inject.push(`- 参考图未选：${offN.join(" | ")}`);
+    // 出词附图（骨架出词发文本 API 看真图用）：与「参考图」（喂 ComfyUI）分家，各挑各的
+    if (seg.apiRefs && seg.apiRefs.length) inject.push(`- 出词附图：${seg.apiRefs.join(" | ")}`);
     if (!inject.length) return base;
     const at = lines.findIndex((l) => /^###\s/.test(l));
     const cut = at < 0 ? lines.length : at;
@@ -203,6 +205,7 @@
         alias: String(u.meta["别名"] || "").trim().slice(0, 10),
         refs: String(u.meta["参考图"] || "").split("|").map((s) => s.trim()).filter(Boolean),
         refsOff: String(u.meta["参考图未选"] || "").split("|").map((s) => s.trim()).filter(Boolean),
+        apiRefs: String(u.meta["出词附图"] || "").split("|").map((s) => s.trim()).filter(Boolean),
         prompt: u.prompt || "",
         contrast: u.contrast || "",
         truncated: !!u.truncated,
