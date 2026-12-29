@@ -156,6 +156,8 @@
     // 动作迁移：手改的出片秒数（null＝跟驱动长，不落盘）。驱动换了它不跟着变——这是用户显式覆写。
     if (seg.sec != null) inject.push(`- 出片秒数：${seg.sec}`);
     if (seg.gid) inject.push(`- 组：${String(seg.gid).trim()}`);
+    // 段别名（右侧小框，≤10 字）：独立于「第 N 段」标题，落盘刷新不丢
+    if (seg.alias) inject.push(`- 别名：${String(seg.alias).replace(/\s+/g, " ").trim().slice(0, 10)}`);
     // 本段参考图（refs/ 下文件名，'|' 分隔——safeName 已滤掉 '|'，Windows 也不允许）。设了＝该段只用这些。
     if (seg.refs && seg.refs.length) inject.push(`- 参考图：${seg.refs.join(" | ")}`);
     // 已挂但取消喂的（refsOff ⊆ refs）：单独一行，旧文件无此行＝全喂，天然兼容
@@ -198,6 +200,7 @@
         drive: String(u.meta["驱动"] || "").trim(),
         sec: (() => { const n = Number(String(u.meta["出片秒数"] || "").trim()); return Number.isFinite(n) && n > 0 ? n : null; })(),
         gid: String(u.meta["组"] || "").trim(),
+        alias: String(u.meta["别名"] || "").trim().slice(0, 10),
         refs: String(u.meta["参考图"] || "").split("|").map((s) => s.trim()).filter(Boolean),
         refsOff: String(u.meta["参考图未选"] || "").split("|").map((s) => s.trim()).filter(Boolean),
         prompt: u.prompt || "",
