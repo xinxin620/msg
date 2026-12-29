@@ -37,7 +37,61 @@
     proj: "manshiguang:motion:proj", // 当前数字人项目层（新模型；webdir 旧卡无此层）
     grid: "manshiguang:motion:grid", // 项目网格尺寸档（导演台同款三档）
     recent: "manshiguang:motion:recent", // 项目最近碰过时间戳 {项目名:ts}（进项目/开作品/保存/钉版都记；FSA 读不到文件夹 mtime，靠它排「最近编辑在前」）
+    bgtier: "manshiguang:motion:bgtier", // 动作迁移背景档（B00/B20/B50/B70/B100，默认 B50）
   };
+
+  // 动作迁移 `<Subject 2>` 背景五档（口径以 liang-skills mode-motion-transfer.md 为准：
+  // 档号＝改动量，相似度＝100−档号；B00 正文禁写百分比，B20 起自报）。整段注入骨架模板的 {{BG_TIER}}。
+  const BG_TIERS = {
+    B00: {
+      label: "B00 · 逐帧照抄（≈100%，正文不写百分比）",
+      text: "<Subject 2>：背景环境。直接沿用 <Video 1> 的全部场景空间、环境光、环境色调与景深氛围："
+        + "【只报名词＋方位，逐项点到位——如左后方深色高柜与开放柜格、右后方落地窗帘与窗帘上方的暖光、画面下部的浅色亮面地面】，"
+        + "逐项逐帧等于 <Video 1>，只继承背景与光照，不继承 <Video 1> 中的角色主体；"
+        + "原片人物的【服装逐件点名】一律不得出现在成片中；禁止更换场景类型、增删陈设、改变机位透视与人物在画面中的位置与占比；"
+        + "画面裁切线逐帧等于 <Video 1>，禁止自行推近拉远。",
+    },
+    B20: {
+      label: "B20 · 表面重绘（相似度约 80%）",
+      text: "<Subject 2>：背景环境。沿用 <Video 1> 的【空间类型】全部空间结构与陈设："
+        + "【左右布局与纵深、陈设逐件点名（位置与体量不变）】、机位高度与透视、主光方向与光比、浅景深、人物站位与画面占比；"
+        + "成片背景与原片相似度约 80%。允许表面材质与色调被重新渲染：整体色温【旧→新】、【柜体/隔断】材质色【旧→新】、"
+        + "【窗帘/背景墙】【旧→新】、地面【旧→新】；陈设的位置、数量与体量一律不变。"
+        + "禁止更换场景类型、增删或移动陈设、改变机位与人物占比、把室内简化成样板间；禁止形成第二个人形与侧脸轮廓。"
+        + "只继承空间与陈设布局，表面按上述重绘；原片人物的【服装逐件点名】一律不得出现在成片中。",
+    },
+    B50: {
+      label: "B50 · 改一半（相似度约 50%）",
+      text: "<Subject 2>：背景环境。保留 <Video 1> 的空间骨架与陈设位置：同一【空间类型】、同一【左右布局与纵深】、"
+        + "同一【陈设逐件点名】的位置与体量、同一机位高度与透视、同一【主光方向与光比】、同一浅景深、同一人物站位与画面占比；"
+        + "成片背景与原片相似度约 50%。逐项改动：整体色温由原片【旧色调】改为【新色调】（光的位置、方向、软硬与光比不变）；"
+        + "【柜体/隔断】由【旧材质旧色】改为【新材质新色】；【窗帘/背景墙】由【旧】改为【新】；地面由【旧地面】改为【新地面】；"
+        + "原片【陈设逐件点名】保留位置与体量，外观改为【新外观】。禁止更换场景类型、改变陈设的位置与范围、"
+        + "改变机位与人物占比、把室内简化成样板间；禁止镜面、玻璃、大窗与户外纵深；禁止形成第二个人形与侧脸轮廓。"
+        + "只继承空间骨架与光位，不继承原片的表面材质与色调；原片人物的【服装逐件点名】一律不得出现在成片中。",
+    },
+    B70: {
+      label: "B70 · 大改（相似度约 30%）",
+      text: "<Subject 2>：背景环境。仅从 <Video 1> 继承空间骨架四项：【空间性质】、【左右布局与纵深关系】、"
+        + "机位高度与镜头透视、主光方向与光比；其余背景内容一律整片重画，成片背景与原片相似度约 30%。"
+        + "逐项改动：整体色温由原片【旧色调】改为明显不同色相的【新色调】（光的位置、方向、软硬与光比不变）；"
+        + "【柜体/隔断】由【旧材质旧色】改为【新材质新色】；【窗帘/隔断构件】由【旧】改为【新】；背景墙由【旧】改为【新】；"
+        + "地面由【旧地面】改为【新地面】；原片【陈设逐件点名】全部清零，按原位置改为体量相近的【新点缀物件】。"
+        + "禁止改变机位、透视、人物在画面中的位置与占比；禁止为交代新空间而拉远镜头；禁止镜面、玻璃大窗与户外纵深；"
+        + "禁止形成第二个人形与侧脸轮廓。只继承空间骨架与光位，不继承原片的表面材质、陈设与色调；"
+        + "原片人物的【服装逐件点名】一律不得出现在成片中。",
+    },
+    B100: {
+      label: "B100 · 全新场景（相似度约 0%）",
+      text: "<Subject 2>：背景环境。全新场景，替换 <Video 1> 的全部空间内容，成片背景与原片相似度约 0%："
+        + "【新场景逐项描述——空间类型、地面材质、边界构件、光源方向与色温、少量点缀陈设；明度按服装定：贴身浅色靠暗衬底读轮廓，大体积深色须中明度衬底】。"
+        + "只从 <Video 1> 继承以下五项，其余场景内容一律不得出现：机位高度、镜头透视与焦段感、人物在画面中的位置与占比、"
+        + "主光方向与光比、景深与背景虚化程度。禁止改变机位、透视、人物占比；禁止为交代新空间而拉远镜头；"
+        + "禁止镜面、玻璃、大窗与户外纵深；禁止把原片【逐项列出原片构件】带入；"
+        + "原片人物的【服装逐件点名】一律不得出现在成片中。",
+    },
+  };
+  const BG_TIER_DEFAULT = "B50";
 
   // 数字人一级根 token（空相对路径＝根句柄本身）；作品前缀＝state.mdir（容器即根塌陷时＝空，
   // 旧 webdir 卡恒 数字人/），listWorks/workRel 统一走它。
@@ -109,6 +163,7 @@
     wfErr: "",
     auth: true,             // authoritative：以连线为准清烧死模板（story 同款，默认开）
     skeletonId: "",
+    bgTier: BG_TIER_DEFAULT,  // 动作迁移背景档（骨架 {{BG_TIER}} 注入用）
     gridSize: "standard",   // 项目网格档（导演台同款：compact|standard|large）
   };
 
@@ -300,6 +355,11 @@
   // 动作迁移分支：没有音轨就没有气口可切、没有音频切片可喂，切段按秒、出片喂驱动视频。
   function isTransfer() { return !!(state.cur && state.cur.meta["分支"] === "动作迁移"); }
   function segOpts() { return { needsDrive: isTransfer() }; }
+  // 骨架模板里的 {{BG_TIER}} ＝ 当前背景档的 <Subject 2> 整段（无占位符＝原样返回）
+  function injectBgTier(text) {
+    const t = BG_TIERS[state.bgTier] || BG_TIERS[BG_TIER_DEFAULT];
+    return String(text || "").replace(/\{\{BG_TIER\}\}/g, t.text);
+  }
 
   // 作品相对路径统一漏斗。motion 域作品＝「项目/作品」两段（未归类 proj=""＝散作品直接落前缀层），
   // webdir 旧卡＝单层作品名（无项目层）。前缀跟 token 域走：mroot: 看塌陷快照，旧卡恒 数字人/。
@@ -2277,9 +2337,9 @@
     skF.appendChild(el("label", null, "提示词骨架（可选，配合「骨架出词」）"));
     const skSel = document.createElement("select");
     skSel.appendChild(el("option", null, "（不用骨架，素材包自己出词）"));
-    // 只列对口型相关内置（剧本/图片骨架在这没意义）+ 用户自定义（同 story H3_TPL_IDS 口径）
-    const LIPSYNC_TPL_IDS = new Set(["builtin-lipsync"]);
-    for (const t of (GEN ? GEN.templates() : []).filter((x) => !x.builtin || LIPSYNC_TPL_IDS.has(x.id))) {
+    // 内置骨架按分支放行（剧本/图片骨架在这没意义）+ 用户自定义（同 story H3_TPL_IDS 口径）
+    const SKEL_TPL_IDS = new Set([isTransfer() ? "builtin-motion-transfer" : "builtin-lipsync"]);
+    for (const t of (GEN ? GEN.templates() : []).filter((x) => !x.builtin || SKEL_TPL_IDS.has(x.id))) {
       const o = el("option", null, t.name + (t.builtin ? "" : "（自定义）"));
       o.value = t.id;
       if (t.id === state.skeletonId) o.selected = true;
@@ -2297,6 +2357,25 @@
     });
     skF.appendChild(skSel);
     fields.appendChild(skF);
+    // 动作迁移专属：背景档下拉（决定骨架 {{BG_TIER}} 注入哪一档 <Subject 2>）
+    if (isTransfer()) {
+      const btF = el("div", "field");
+      btF.appendChild(el("label", null, "背景档（相似度＝100−档号）"));
+      const btSel = document.createElement("select");
+      for (const [k, v] of Object.entries(BG_TIERS)) {
+        const o = el("option", null, v.label);
+        o.value = k;
+        if (k === state.bgTier) o.selected = true;
+        btSel.appendChild(o);
+      }
+      btSel.title = "换人复原时背景改多狠：B00 逐帧照抄（正文不写百分比）→ B100 全新场景。只替换 <Subject 2> 一块。";
+      btSel.addEventListener("change", () => {
+        state.bgTier = BG_TIERS[btSel.value] ? btSel.value : BG_TIER_DEFAULT;
+        try { localStorage.setItem(LS.bgtier, state.bgTier); } catch (_) {}
+      });
+      btF.appendChild(btSel);
+      fields.appendChild(btF);
+    }
     box.appendChild(fields);
 
     const row = el("div", "row");
@@ -2798,7 +2877,7 @@
         seg,
         segments: currentSegs(),
         subs: effSubs(),
-        skeletonText: state.skeletonId && GEN ? (GEN.templateById(state.skeletonId) || {}).content || "" : "",
+        skeletonText: state.skeletonId && GEN ? injectBgTier((GEN.templateById(state.skeletonId) || {}).content || "") : "",
         refImages: segRefItems(seg),
         map: MAP,
       });
@@ -3180,7 +3259,7 @@
       seg,
       segments: currentSegs(),
       subs: effSubs(),
-      skeletonText: tpl ? tpl.content : "",
+      skeletonText: tpl ? injectBgTier(tpl.content) : "",
       refImages: segRefItems(seg),
       map: MAP,
       driveFile: seg.drive ? `${DATA.DRIVE_DIR}/${seg.drive}` : "",
@@ -3191,8 +3270,10 @@
     note2(seg, "run", "文本 API 出词中…");
     try {
       const r = await GEN.generate({
-        system: tpl ? tpl.content : (isTransfer()
-          ? "你是数字人动作迁移提示词写手。本段有驱动视频提供动作与时长：按素材包输出 H3 六段式英文提示词正文，只写该出现的角色/服装/场景/镜头，动作按驱动视频为准不要另编，另附中文对照块；只输出这两块，不要解释。"
+        system: tpl ? injectBgTier(tpl.content) : (isTransfer()
+          ? "你是数字人动作迁移提示词写手。本段有驱动视频提供动作与时长：按素材包输出 H3 六段式英文提示词正文，只写该出现的角色/服装/场景/镜头，动作按驱动视频为准不要另编，另附中文对照块；只输出这两块，不要解释。背景档＝"
+            + (BG_TIERS[state.bgTier] || BG_TIERS[BG_TIER_DEFAULT]).label + "，<Subject 2> 按此写法："
+            + (BG_TIERS[state.bgTier] || BG_TIERS[BG_TIER_DEFAULT]).text
           : "你是数字人短视频提示词写手。按素材包输出 H3 六段式英文提示词正文（含 Timeline），另附中文对照块；只输出这两块，不要解释。"),
         user: pack,
         maxTokens: 8192,
@@ -3432,6 +3513,7 @@
       return;
     }
     try { state.skeletonId = localStorage.getItem(LS.skeleton) || ""; } catch (_) {}
+    try { const bt = localStorage.getItem(LS.bgtier); state.bgTier = BG_TIERS[bt] ? bt : BG_TIER_DEFAULT; } catch (_) {}
 
     await loadProjects();
     await refreshWorks();
