@@ -1271,7 +1271,7 @@
       const vinfo = (cur.videos && cur.videos[seg.id]) || { file: "", versions: [] };
       const cap = el("div", "rail-cap");
       cap.appendChild(el("span", "seg-id", seg.id));
-      cap.appendChild(el("span", null, seg.title || ""));
+      cap.appendChild(el("span", null, (seg.alias || seg.title || "")));
       cap.appendChild(el("span", "seg-time", `${MAP.fmtSec(seg.from)}–${MAP.fmtSec(seg.to)}s`));
       preview.appendChild(cap);
       if (vinfo.file) {
@@ -1619,11 +1619,11 @@
         const keep = oldByKey[`${s.from}-${s.to}`] || null;
         const byId = oldById[s.id];
         if (keep) {
-          s.prompt = keep.prompt; s.contrast = keep.contrast; s.title = keep.title;
+          s.prompt = keep.prompt; s.contrast = keep.contrast; s.title = keep.title; s.alias = keep.alias;
           s.words = (keep.words && !s.noLyrics) ? keep.words : s.lines.join(" ");
         } else if (byId && s.noLyrics === byId.noLyrics) {
           // 同序号同无词属性：留旧正文，重切一次不丢一遍词
-          s.prompt = byId.prompt; s.contrast = byId.contrast; s.title = byId.title; s.words = s.lines.join(" ");
+          s.prompt = byId.prompt; s.contrast = byId.contrast; s.title = byId.title; s.alias = byId.alias; s.words = s.lines.join(" ");
         } else {
           s.words = s.lines.join(" ");
           s.title = s.noLyrics ? (s.kind === "prelude" ? r.preludeName : s.kind === "tail" ? r.tailName : "间奏") : `第 ${s.index} 段`;
@@ -2217,7 +2217,7 @@
     const rebuilt = MAP.segmentsFromPairs(pairs, effSubs(), TT);
     rebuilt.forEach((s, k) => {
       const old = segs[k];
-      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; }
+      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; }
     });
     state.cur.segs = rebuilt;
     markDirty();
@@ -2248,7 +2248,7 @@
       const segs = currentSegs();
       state.cur.segs = MAP.segmentsFromPairs(r.pairs, effSubs(), r.T).map((s, k) => {
         const old = segs[k];
-        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; }
+        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; }
         return s;
       });
       markDirty();
@@ -2778,23 +2778,13 @@
     idSpan.title = "在右栏预览这一段";
     idSpan.addEventListener("click", (e) => { e.stopPropagation(); state.focus = seg.id; render(); });
     head.appendChild(idSpan);
-    // 段名＝别名，就地可改：落 段.md 的「## H3-UNIT-xxx · 名称」（title 字段），刷新/重切都跟着
-    const tbox = el("div", "seg-titlebox");
-    const t = document.createElement("input");
-    t.type = "text";
-    t.className = "seg-title";
-    t.value = seg.title || "";
-    t.placeholder = `第 ${seg.index || 1} 段`;
-    t.title = "本段别名（会写进段.md，素材包/任务名/预览标题都用它）";
-    t.addEventListener("click", (e) => e.stopPropagation());
-    t.addEventListener("input", () => { seg.title = t.value; markDirty(); scheduleFlushSegs(); });
-    t.addEventListener("blur", () => { seg.title = t.value.trim(); t.value = seg.title; clearTimeout(segFlushTimer); flushSegs(); });
-    t.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); t.blur(); } });
-    tbox.appendChild(t);
+    const t = el("span", "seg-title");
+    t.appendChild(document.createTextNode(seg.title || `第 ${seg.index || 1} 段`));
     if (seg.noLyrics) {
-      tbox.appendChild(el("span", "badge kind-" + seg.kind, seg.kind === "silent" ? "间奏，不对嘴" : "无词，不对嘴"));
+      t.appendChild(document.createTextNode(" "));
+      t.appendChild(el("span", "badge kind-" + seg.kind, seg.kind === "silent" ? "间奏，不对嘴" : "无词，不对嘴"));
     }
-    head.appendChild(tbox);
+    head.appendChild(t);
     const defSec = MAP.roundSec(seg.to - seg.from);
     if (tr_) {
       // 动作迁移：段头时长可改——默认＝驱动视频长，改过＝提交时写进工作流秒数字段（seg.sec）
@@ -2835,6 +2825,19 @@
     check.title = "勾上＝批量生成候选";
     check.addEventListener("click", (e) => e.stopPropagation());
     check.addEventListener("change", () => { if (check.checked) state.pick.add(seg.id); else state.pick.delete(seg.id); });
+    // 别名小框（右侧，≤10 字）：独立字段 seg.alias，落 段.md「- 别名：」，「第 N 段」标题不动
+    const alias = document.createElement("input");
+    alias.type = "text";
+    alias.className = "seg-alias";
+    alias.maxLength = 10;
+    alias.value = seg.alias || "";
+    alias.placeholder = "别名";
+    alias.title = "本段别名（≤10 字，写进段.md；预览/任务名用它，「第 N 段」标题不变）";
+    alias.addEventListener("click", (e) => e.stopPropagation());
+    alias.addEventListener("input", () => { if (alias.value.length > 10) alias.value = alias.value.slice(0, 10); seg.alias = alias.value; markDirty(); scheduleFlushSegs(); });
+    alias.addEventListener("blur", () => { seg.alias = alias.value.trim(); alias.value = seg.alias; clearTimeout(segFlushTimer); flushSegs(); });
+    alias.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); alias.blur(); } });
+    head.appendChild(alias);
     head.appendChild(check);
     const caret = icon("s-icon-caret");
     if (state.open.has(seg.id)) caret.classList.add("is-open");
