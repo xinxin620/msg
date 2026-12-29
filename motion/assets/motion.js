@@ -2354,11 +2354,14 @@
     skSel.addEventListener("change", () => {
       state.skeletonId = skSel.value;
       try { localStorage.setItem(LS.skeleton, skSel.value); } catch (_) {}
+      render(); // 背景档下拉显隐跟骨架走，立刻重算
     });
     skF.appendChild(skSel);
     fields.appendChild(skF);
-    // 动作迁移专属：背景档下拉（决定骨架 {{BG_TIER}} 注入哪一档 <Subject 2>）
-    if (isTransfer()) {
+    // 动作迁移专属：背景档下拉（决定骨架 {{BG_TIER}} 注入哪一档 <Subject 2>）。
+    // 只在选中骨架真含占位符时显——没选骨架时它是死的，摆出来会被当成「没选却被固定」
+    const skTplText = state.skeletonId && GEN ? (GEN.templateById(state.skeletonId) || {}).content || "" : "";
+    if (isTransfer() && skTplText.includes("{{BG_TIER}}")) {
       const btF = el("div", "field");
       btF.appendChild(el("label", null, "背景档（相似度＝100−档号）"));
       const btSel = document.createElement("select");
@@ -3270,10 +3273,9 @@
     note2(seg, "run", "文本 API 出词中…");
     try {
       const r = await GEN.generate({
+        // 背景档只跟着骨架走：没选骨架（兜底 system）时不拼档位，否则用户没挑骨架也被塞固定 <Subject 2>
         system: tpl ? injectBgTier(tpl.content) : (isTransfer()
-          ? "你是数字人动作迁移提示词写手。本段有驱动视频提供动作与时长：按素材包输出 H3 六段式英文提示词正文，只写该出现的角色/服装/场景/镜头，动作按驱动视频为准不要另编，另附中文对照块；只输出这两块，不要解释。背景档＝"
-            + (BG_TIERS[state.bgTier] || BG_TIERS[BG_TIER_DEFAULT]).label + "，<Subject 2> 按此写法："
-            + (BG_TIERS[state.bgTier] || BG_TIERS[BG_TIER_DEFAULT]).text
+          ? "你是数字人动作迁移提示词写手。本段有驱动视频提供动作与时长：按素材包输出 H3 六段式英文提示词正文，只写该出现的角色/服装/场景/镜头，动作按驱动视频为准不要另编，另附中文对照块；只输出这两块，不要解释。"
           : "你是数字人短视频提示词写手。按素材包输出 H3 六段式英文提示词正文（含 Timeline），另附中文对照块；只输出这两块，不要解释。"),
         user: pack,
         maxTokens: 8192,
