@@ -2785,6 +2785,20 @@
       t.appendChild(el("span", "badge kind-" + seg.kind, seg.kind === "silent" ? "间奏，不对嘴" : "无词，不对嘴"));
     }
     head.appendChild(t);
+    // 别名小框（紧跟「第 N 段」标题后，≤10 字）：独立字段 seg.alias，落 段.md「- 别名：」，标题不动
+    const alias = document.createElement("input");
+    alias.type = "text";
+    alias.className = "seg-alias";
+    alias.maxLength = 10;
+    alias.value = seg.alias || "";
+    alias.placeholder = "别名";
+    alias.title = "本段别名（≤10 字，写进段.md；预览/任务名用它，「第 N 段」标题不变）";
+    alias.addEventListener("click", (e) => e.stopPropagation());
+    alias.addEventListener("input", () => { if (alias.value.length > 10) alias.value = alias.value.slice(0, 10); seg.alias = alias.value; markDirty(); scheduleFlushSegs(); });
+    alias.addEventListener("blur", () => { seg.alias = alias.value.trim(); alias.value = seg.alias; clearTimeout(segFlushTimer); flushSegs(); });
+    alias.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); alias.blur(); } });
+    head.appendChild(alias);
+    head.appendChild(el("span", "seg-grow"));
     const defSec = MAP.roundSec(seg.to - seg.from);
     if (tr_) {
       // 动作迁移：段头时长可改——默认＝驱动视频长，改过＝提交时写进工作流秒数字段（seg.sec）
@@ -2825,19 +2839,6 @@
     check.title = "勾上＝批量生成候选";
     check.addEventListener("click", (e) => e.stopPropagation());
     check.addEventListener("change", () => { if (check.checked) state.pick.add(seg.id); else state.pick.delete(seg.id); });
-    // 别名小框（右侧，≤10 字）：独立字段 seg.alias，落 段.md「- 别名：」，「第 N 段」标题不动
-    const alias = document.createElement("input");
-    alias.type = "text";
-    alias.className = "seg-alias";
-    alias.maxLength = 10;
-    alias.value = seg.alias || "";
-    alias.placeholder = "别名";
-    alias.title = "本段别名（≤10 字，写进段.md；预览/任务名用它，「第 N 段」标题不变）";
-    alias.addEventListener("click", (e) => e.stopPropagation());
-    alias.addEventListener("input", () => { if (alias.value.length > 10) alias.value = alias.value.slice(0, 10); seg.alias = alias.value; markDirty(); scheduleFlushSegs(); });
-    alias.addEventListener("blur", () => { seg.alias = alias.value.trim(); alias.value = seg.alias; clearTimeout(segFlushTimer); flushSegs(); });
-    alias.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); alias.blur(); } });
-    head.appendChild(alias);
     head.appendChild(check);
     const caret = icon("s-icon-caret");
     if (state.open.has(seg.id)) caret.classList.add("is-open");

@@ -334,8 +334,9 @@ details summary:hover { color: var(--text); }
 .seg-id { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted-deep); letter-spacing: 0.02em; }
 .seg-id.is-focus { cursor: pointer; text-decoration: underline dotted var(--border-strong); text-underline-offset: 3px; }
 .seg-id.is-focus:hover { color: var(--secondary); text-decoration-color: var(--secondary); }
-.seg-title { font-size: 14.5px; font-weight: 600; flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 段头右侧别名小框：≤10 字，不占整行 */
+.seg-title { font-size: 14.5px; font-weight: 600; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seg-grow { flex: 1; min-width: 0; }
+/* 别名小框：紧跟「第 N 段」标题后，≤10 字，不占整行 */
 .seg-alias { width: 92px; flex: 0 0 auto; font: inherit; font-size: 13px; color: var(--text); padding: 2px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 .seg-alias::placeholder { color: var(--muted); }
 .seg-alias:hover { border-color: var(--border-strong); }
