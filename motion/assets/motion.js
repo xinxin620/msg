@@ -2803,6 +2803,7 @@
     if (tr_) {
       // 动作迁移：段头时长可改——默认＝驱动视频长，改过＝提交时写进工作流秒数字段（seg.sec）
       head.appendChild(el("span", "seg-time", `${MAP.fmtSec(seg.from)}–${MAP.fmtSec(seg.to)}s ·`));
+      head.appendChild(el("span", "seg-sec-label", "时长"));
       const secIn = document.createElement("input");
       secIn.type = "number";
       secIn.className = "seg-sec";

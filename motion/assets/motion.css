@@ -342,7 +342,8 @@ details summary:hover { color: var(--text); }
 .seg-alias:hover { border-color: var(--border-strong); }
 .seg-alias:focus { outline: none; border-color: var(--secondary); }
 .seg-time { color: var(--text-soft); font-size: 13px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.seg-sec { width: 64px; font: inherit; font-size: 13px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); text-align: right; padding: 1px 5px; border: 1px solid transparent; border-radius: 6px; background: transparent; appearance: textfield; -moz-appearance: textfield; }
+.seg-sec-label { font-size: 13px; color: var(--text-soft); white-space: nowrap; }
+.seg-sec { width: 46px; font: inherit; font-size: 13px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); text-align: right; padding: 1px 5px; border: 1px solid transparent; border-radius: 6px; background: transparent; appearance: textfield; -moz-appearance: textfield; }
 .seg-sec::-webkit-inner-spin-button, .seg-sec::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .seg-sec:hover { border-color: var(--border-strong); }
 .seg-sec:focus { outline: none; border-color: var(--secondary); background: var(--surface); }
