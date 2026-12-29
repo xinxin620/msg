@@ -36,6 +36,7 @@
   const UNGROUPED = "未归类";      // 虚拟项目＝前缀层根下的散作品（旧两层模型遗留）
   const AUDIO_DIR = "audio";
   const REFS_DIR = "refs";
+  const APIREFS_DIR = "apirefs";  // 出词附图：只给骨架出词的文本 API 看真图，与喂 ComfyUI 的 refs/ 分家
   const DRIVE_DIR = "drive";
   const VIDEOS_DIR = "videos";
   const VID_EXT_ALT = "mp4|webm|mov|m4v|mkv";
@@ -592,7 +593,7 @@
   }
 
   const api = {
-    MOTION_DIR, WORK_FILE, SEG_FILE, ADOPT_FILE, AUDIO_DIR, REFS_DIR, VIDEOS_DIR, DRIVE_DIR,
+    MOTION_DIR, WORK_FILE, SEG_FILE, ADOPT_FILE, AUDIO_DIR, REFS_DIR, APIREFS_DIR, VIDEOS_DIR, DRIVE_DIR,
     VID_EXT_ALT, AUDIO_EXT_ALT, WORK_KEYS,
     escapeRegExp, parseWorkMeta, serializeWorkMeta,
     serializeSegBlock, serializeSegFile, parseSegFile, removeSegBlock,

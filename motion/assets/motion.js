@@ -148,7 +148,8 @@
     refTried: {},           // 参考图名 -> 已试读次数（上限 3，防坏文件死循环重试）
     refBad: {},             // 参考图名 -> 读不出原因（空文件/损坏）；显示占位而非破图 alt
     refPick: new Set(),     // 展开「从图池挑图」的段 ID（图池＝refs/ 共用存放处，默认收起）
-    apiPick: new Set(),     // 展开「从图池挑出词附图」的段 ID（附图只给文本 API 看，与喂 ComfyUI 的已挂分家）
+    apiPick: new Set(),     // 展开「从出词附图池挑图」的段 ID（附图池＝apirefs/，只给文本 API 看）
+    apiRefsList: [],        // 本作品 apirefs/ 目录下的图（骨架出词单独导入，不进组池/refs）
     wf: "",
     wfSel: "",              // 选择器 token：`tpl:<id>@<n>`＝虚拟模板，裸 path＝原始工作流（LS.wf 存它）
     wfTpl: null,            // 模板命中态 { tpl, modeIdx, mode, path }（原始工作流＝null）
@@ -972,6 +973,13 @@
         .filter((f) => /\.(png|jpe?g|webp)$/i.test(f.name))
         .map((f) => ({ name: f.name, path: workRel(name, `${DATA.REFS_DIR}/${f.name}`) }));
     } catch (_) { state.refs = []; }
+    try {
+      const l2 = await FS.listDir(state.token, workRel(name, DATA.APIREFS_DIR));
+      if (!live()) return;
+      state.apiRefsList = l2.files
+        .filter((f) => /\.(png|jpe?g|webp)$/i.test(f.name))
+        .map((f) => ({ name: f.name, path: workRel(name, `${DATA.APIREFS_DIR}/${f.name}`) }));
+    } catch (_) { state.apiRefsList = []; }
     render(); // 段卡参考图认 state.refs，重扫完补一次渲染
 
     // 段.md 写了「- 参考图：x.png」但 refs/ 里没这文件＝被手删/改名，标出来别让段假装还带着它
@@ -1945,6 +1953,39 @@
     }
   }
 
+  /* ---- 出词附图（apirefs/）：骨架出词单独导入，不进组池/refs，只给文本 API 看 ---- */
+  async function reloadApiRefs() {
+    if (!state.cur) { state.apiRefsList = []; return; }
+    try {
+      const l = await FS.listDir(state.token, workRel(state.cur.name, DATA.APIREFS_DIR));
+      state.apiRefsList = l.files
+        .filter((f) => /\.(png|jpe?g|webp)$/i.test(f.name))
+        .map((f) => ({ name: f.name, path: workRel(state.cur.name, `${DATA.APIREFS_DIR}/${f.name}`) }));
+    } catch (_) { state.apiRefsList = []; }
+  }
+  async function importApiRefFiles(files) {
+    const names = [];
+    const used = new Set(state.apiRefsList.map((r) => r.name));
+    for (const f of files) {
+      let name = safeName(f.name);
+      if (used.has(name)) { // 同名不覆盖（refs/ 同口径）：落 apirefs/x-2.png
+        const dot = name.lastIndexOf(".");
+        const stem = dot > 0 ? name.slice(0, dot) : name;
+        const ext = dot > 0 ? name.slice(dot) : "";
+        let n = 2;
+        while (used.has(`${stem}-${n}${ext}`)) n += 1;
+        name = `${stem}-${n}${ext}`;
+      }
+      await FS.writeBinary(state.token, workRel(state.cur.name, `${DATA.APIREFS_DIR}/${name}`), f, f.type || "image/png");
+      used.add(name);
+      names.push(name);
+    }
+    await reloadApiRefs();
+    return names;
+  }
+  // 缩略图/大图缓存按 refs 名分键——apirefs/ 可能与 refs/ 同名，键加前缀防互抢
+  const apiThumbRef = (r) => ({ name: "ap:" + r.name, path: r.path });
+
   // 缩略图节点：已知读不出（空文件/损坏）就给占位格，别让破图把 alt 文字摊出来
   function refThumbNode(r) {
     if (state.refBad[r.name]) {
@@ -2916,24 +2957,24 @@
     }, "选骨架后走文本 API 生成本段提示词"));
     left.appendChild(arow);
 
-    // 出词附图：只给「骨架出词」的文本 API 看真图，与喂 ComfyUI 的「已挂」分家（各挑各的）
+    // 出词附图：独立导入进 apirefs/（不进组池/refs），只给「骨架出词」的文本 API 看真图
     const aw = el("div", "seg-refs");
     const apiUsed = seg.apiRefs || [];
     aw.appendChild(el("span", "hint", apiUsed.length
       ? `出词附图 ${apiUsed.length} 张（只给文本 API 看，不喂 ComfyUI；驱动视频自动另抽 1 帧）`
-      : "出词附图：未挑（骨架出词只发驱动抽帧；挑了才把真图发给文本 API）"));
+      : "出词附图：未挑（单独导入，不进组池；不挑则骨架出词只发驱动抽帧）"));
     const aRow = el("div", "ref-strip");
     apiUsed.forEach((name, i) => {
-      const r = state.refs.find((x) => x.name === name);
+      const r = state.apiRefsList.find((x) => x.name === name);
       const chip = el("span", "badge ref-pick" + (r ? " is-on has-view" : " is-miss"));
-      if (r) chip.appendChild(refThumbNode(r));
+      if (r) chip.appendChild(refThumbNode(apiThumbRef(r)));
       chip.appendChild(el("i", "ref-no", String(i + 1)));
-      chip.appendChild(el("span", "ref-nm", r ? name : `${name}（文件已不在）`));
-      chip.title = r ? "出词时随消息发给文本 API 的第 " + (i + 1) + " 张；点 × 摘掉（不影响 ComfyUI 已挂）" : "这张在 refs/ 里已找不到，点 × 摘掉";
-      if (r) chip.appendChild(refViewBtn(r));
+      chip.appendChild(el("span", "ref-nm", r ? name : `${name}（文件已不在 apirefs/）`));
+      chip.title = r ? "出词时随消息发给文本 API 的第 " + (i + 1) + " 张；点 × 从本段摘掉（不删文件）" : "这张在 apirefs/ 里已找不到，点 × 摘掉引用";
+      if (r) chip.appendChild(refViewBtn(apiThumbRef(r)));
       const x = el("button", "ref-x", "×");
       x.type = "button";
-      x.title = "从出词附图摘掉（不删文件、不动已挂）";
+      x.title = "从本段出词附图摘掉（不删文件、不动已挂）";
       x.addEventListener("click", (e) => {
         e.stopPropagation();
         seg.apiRefs = (seg.apiRefs || []).filter((n) => n !== name);
@@ -2943,10 +2984,15 @@
       chip.appendChild(x);
       aRow.appendChild(chip);
     });
+    aRow.appendChild(filePick("导入出词附图", "image/*", async (files) => {
+      const names = await importApiRefFiles(files);
+      seg.apiRefs = [...new Set([...(seg.apiRefs || []), ...names])];
+      markDirty(); render(); await flushSegs();
+    }, true));
     if (state.apiPick.has(seg.id)) {
-      state.refs.filter((r) => !apiUsed.includes(r.name)).forEach((r) => {
+      state.apiRefsList.filter((r) => !apiUsed.includes(r.name)).forEach((r) => {
         const chip = el("span", "badge ref-pick");
-        chip.appendChild(refThumbNode(r));
+        chip.appendChild(refThumbNode(apiThumbRef(r)));
         chip.appendChild(el("span", "ref-nm", r.name));
         chip.title = "点一下＝加进本段出词附图（只给文本 API 看，不影响 ComfyUI 已挂）";
         chip.addEventListener("click", (e) => {
@@ -2954,14 +3000,30 @@
           seg.apiRefs = [...(seg.apiRefs || []), r.name];
           markDirty(); render(); flushSegs();
         });
+        const x = el("button", "ref-x", "×");
+        x.type = "button";
+        x.title = "从 apirefs/ 删掉这张图（不可恢复）";
+        x.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          if (!window.confirm(`从 apirefs/ 删掉「${r.name}」？引用它的段会显示失效，需各自摘。`)) return;
+          try { await FS.removeFile(state.token, r.path); }
+          catch (err2) { toast(`删除失败：${errText(err2)}`, true); return; }
+          for (const s of currentSegs()) {
+            if (s.apiRefs && s.apiRefs.includes(r.name)) { s.apiRefs = s.apiRefs.filter((n) => n !== r.name); if (!s.apiRefs.length) delete s.apiRefs; }
+          }
+          await reloadApiRefs(); markDirty(); render(); flushSegs();
+        });
+        chip.appendChild(x);
         aRow.appendChild(chip);
       });
     }
-    aRow.appendChild(btn("btn-ghost btn-mini", state.apiPick.has(seg.id) ? "收起图池" : "从图池挑附图", (e) => {
-      e.stopPropagation();
-      if (state.apiPick.has(seg.id)) state.apiPick.delete(seg.id); else state.apiPick.add(seg.id);
-      render();
-    }, "从 refs/ 共用图池里挑（图先要到图池/已挂里导入过；这里只是选给谁看）"));
+    if (state.apiRefsList.length) {
+      aRow.appendChild(btn("btn-ghost btn-mini", state.apiPick.has(seg.id) ? "收起附图池" : "从附图池挑", (e) => {
+        e.stopPropagation();
+        if (state.apiPick.has(seg.id)) state.apiPick.delete(seg.id); else state.apiPick.add(seg.id);
+        render();
+      }, "本作品 apirefs/ 里已导入过的图，挑给本段用"));
+    }
     aw.appendChild(aRow);
     left.appendChild(aw);
     b.appendChild(left);
@@ -3321,7 +3383,7 @@
     const push = async (p) => { try { out.push(await p()); } catch (_) { /* 读不动就少发一张 */ } };
     for (const name of seg.apiRefs || []) {
       if (out.length >= 6) break;
-      const r = state.refs.find((x) => x.name === name);
+      const r = state.apiRefsList.find((x) => x.name === name);
       if (!r) continue;
       await push(async () => compressDataUrl(await blobToDataUrl(await FS.readBlob(state.token, r.path))));
     }
