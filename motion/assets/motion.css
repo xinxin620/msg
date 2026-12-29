@@ -342,14 +342,15 @@ details summary:hover { color: var(--text); }
 .seg-alias:hover { border-color: var(--border-strong); }
 .seg-alias:focus { outline: none; border-color: var(--secondary); }
 .seg-time { color: var(--text-soft); font-size: 13px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* 时长组：标签+输入+单位(+↺) 贴合成一体，不吃段头 10px 间距 */
-.seg-secwrap { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+/* 时长＝一个整体控件：边框包「时长 7.6 s」，输入框本身无边框，数值右贴单位 */
+.seg-secwrap { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; padding: 2px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.seg-secwrap:hover { border-color: var(--border-strong); }
+.seg-secwrap:focus-within { border-color: var(--secondary); }
 .seg-sec-label { font-size: 13px; color: var(--text-soft); white-space: nowrap; }
 .seg-sec-unit { font-size: 13px; font-family: var(--font-mono); color: var(--text-soft); }
-.seg-sec { width: 46px; font: inherit; font-size: 13px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); text-align: right; padding: 1px 5px; border: 1px solid transparent; border-radius: 6px; background: transparent; appearance: textfield; -moz-appearance: textfield; }
+.seg-sec { width: 38px; font: inherit; font-size: 13px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); text-align: right; padding: 0; border: none; background: transparent; appearance: textfield; -moz-appearance: textfield; }
 .seg-sec::-webkit-inner-spin-button, .seg-sec::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.seg-sec:hover { border-color: var(--border-strong); }
-.seg-sec:focus { outline: none; border-color: var(--secondary); background: var(--surface); }
+.seg-sec:focus { outline: none; }
 .seg-head .icon { color: var(--muted-deep); transition: transform 0.18s; }
 .seg-head .icon.is-open { transform: rotate(90deg); }
 .seg-body { border-top: 1px solid var(--border); background: var(--bg-soft); padding: 16px 18px; display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(260px, 1fr); gap: 18px; }

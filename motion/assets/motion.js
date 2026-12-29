@@ -2803,7 +2803,7 @@
     if (tr_) {
       // 动作迁移：段头时长可改——默认＝驱动视频长，改过＝提交时写进工作流秒数字段（seg.sec）
       head.appendChild(el("span", "seg-time", `${MAP.fmtSec(seg.from)}–${MAP.fmtSec(seg.to)}s`));
-      // 「时长 [8] s」三者成一组，避免段头 10px 间距把标签和单位撑开
+      // 时长＝单个边框控件（标签+数值+单位同框），↺ 独立在外
       const secWrap = el("span", "seg-secwrap");
       secWrap.appendChild(el("span", "seg-sec-label", "时长"));
       const secIn = document.createElement("input");
@@ -2825,15 +2825,15 @@
       });
       secWrap.appendChild(secIn);
       secWrap.appendChild(el("span", "seg-sec-unit", "s"));
+      head.appendChild(secWrap);
       if (seg.sec != null) {
-        secWrap.appendChild(btn("btn-ghost btn-mini", "↺", (e) => {
+        head.appendChild(btn("btn-ghost btn-mini", "↺", (e) => {
           e.stopPropagation();
           seg.sec = null;
           markDirty(); render(); flushSegs();
           toast(`${seg.id} 时长已恢复＝驱动 ${MAP.fmtSec(defSec)}s`);
         }, `恢复驱动默认 ${MAP.fmtSec(defSec)}s（清掉手改的出片秒数）`));
       }
-      head.appendChild(secWrap);
     } else {
       head.appendChild(el("span", "seg-time", `${MAP.fmtSec(seg.from)}–${MAP.fmtSec(seg.to)}s · ${MAP.fmtSec(defSec)}s`));
     }
