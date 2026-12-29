@@ -3254,6 +3254,75 @@
   }
 
   /* ---- 骨架出词（文本 API，可选通道） ---- */
+  // 出词真读图：把本段参考图（按挂图顺序，可 N 张）+（动作迁移）驱动视频抽帧压成 dataURL 发给视觉模型。
+  // 上限 6 张防 body 撑爆；单张读失败跳过不拦整次出词。
+  async function segPromptImages(seg) {
+    const out = [];
+    const push = async (p) => { try { out.push(await p()); } catch (_) { /* 读不动就少发一张 */ } };
+    for (const r of segRefItems(seg)) {
+      if (out.length >= 6) break;
+      await push(async () => compressDataUrl(await blobToDataUrl(await FS.readBlob(state.token, r.path))));
+    }
+    let hasDrive = false;
+    if (isTransfer() && seg.drive && out.length < 6) {
+      const before = out.length;
+      await push(async () => {
+        const blob = await FS.readBlob(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${seg.drive}`));
+        return grabVideoFrame(blob);
+      });
+      hasDrive = out.length > before;
+    }
+    return { images: out, hasDrive };
+  }
+  function blobToDataUrl(blob) {
+    return new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result));
+      r.onerror = () => rej(new Error("图读取失败"));
+      r.readAsDataURL(blob);
+    });
+  }
+  // 等比压到长边 ≤1024 转 jpeg，直接发原图会把请求体撑爆（story-img refToDataUrl 同口径）
+  function compressDataUrl(dataUrl) {
+    return new Promise((res) => {
+      const im = new Image();
+      im.onload = () => {
+        const max = 1024, w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+        const s = Math.min(1, max / Math.max(w, h));
+        if (s >= 1) return res(dataUrl);
+        const cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(w * s)); cv.height = Math.max(1, Math.round(h * s));
+        cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+        try { res(cv.toDataURL("image/jpeg", 0.82)); } catch (_) { res(dataUrl); }
+      };
+      im.onerror = () => res(dataUrl);
+      im.src = dataUrl;
+    });
+  }
+  // 抽驱动视频中段一帧（给模型看真实场景写 <Subject 2>）；解码失败抛错由上层跳过
+  function grabVideoFrame(blob) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(blob);
+      const vd = document.createElement("video");
+      vd.muted = true; vd.preload = "auto"; vd.playsInline = true; vd.src = url;
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; URL.revokeObjectURL(url); v ? res(v) : rej(new Error("抽帧失败")); };
+      const grab = () => {
+        const max = 1024, w = vd.videoWidth, h = vd.videoHeight;
+        if (!w || !h) return finish("");
+        const s = Math.min(1, max / Math.max(w, h));
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(w * s); cv.height = Math.round(h * s);
+        cv.getContext("2d").drawImage(vd, 0, 0, cv.width, cv.height);
+        try { finish(cv.toDataURL("image/jpeg", 0.82)); } catch (_) { finish(""); }
+      };
+      vd.addEventListener("loadeddata", () => { const d = vd.duration; vd.currentTime = Number.isFinite(d) && d > 0 ? d / 2 : 0.1; });
+      vd.addEventListener("seeked", grab, { once: true });
+      vd.addEventListener("error", () => finish(""));
+      setTimeout(() => finish(""), 8000); // 解码卡住兜底
+    });
+  }
+
   async function genPromptBySkeleton(seg, host) {
     if (!GEN) { toast("story-gen.js 未加载（文本 API 骨架通道不可用）", true); return; }
     const tpl = state.skeletonId ? GEN.templateById(state.skeletonId) : null;
@@ -3270,17 +3339,29 @@
     const ctrl = new AbortController();
     const stop = btn("btn-ghost btn-mini", "停止出词", () => ctrl.abort());
     if (host) host.appendChild(stop);
-    note2(seg, "run", "文本 API 出词中…");
+    note2(seg, "run", "读取参考图…");
+    const { images: imgs, hasDrive } = await segPromptImages(seg);
+    note2(seg, "run", imgs.length ? `文本 API 出词中（附 ${imgs.length} 图）…` : "文本 API 出词中…");
+    const sys = tpl ? injectBgTier(tpl.content) : (isTransfer()
+      ? "你是数字人动作迁移提示词写手。本段有驱动视频提供动作与时长：按素材包输出 H3 六段式英文提示词正文，只写该出现的角色/服装/场景/镜头，动作按驱动视频为准不要另编，另附中文对照块；只输出这两块，不要解释。"
+      : "你是数字人短视频提示词写手。按素材包输出 H3 六段式英文提示词正文（含 Timeline），另附中文对照块；只输出这两块，不要解释。");
+    // 附了真图就告诉模型顺序映射：第 k 张＝<Picture k>，末张（动作迁移）＝驱动视频抽帧，外观/场景照真图写
+    const imgNote = imgs.length
+      ? "\n\n【随本消息附真实图片】按出现顺序＝<Picture 1>…<Picture " + (hasDrive ? imgs.length - 1 : imgs.length) + ">"
+        + (hasDrive ? "，最后 1 张＝驱动视频抽帧（场景/背景以它为准写 <Subject 2>）" : "")
+        + "。角色外观、服装、场景材质照真图逐项写，别只看文件名编。"
+      : "";
     try {
-      const r = await GEN.generate({
-        // 背景档只跟着骨架走：没选骨架（兜底 system）时不拼档位，否则用户没挑骨架也被塞固定 <Subject 2>
-        system: tpl ? injectBgTier(tpl.content) : (isTransfer()
-          ? "你是数字人动作迁移提示词写手。本段有驱动视频提供动作与时长：按素材包输出 H3 六段式英文提示词正文，只写该出现的角色/服装/场景/镜头，动作按驱动视频为准不要另编，另附中文对照块；只输出这两块，不要解释。"
-          : "你是数字人短视频提示词写手。按素材包输出 H3 六段式英文提示词正文（含 Timeline），另附中文对照块；只输出这两块，不要解释。"),
-        user: pack,
-        maxTokens: 8192,
-        signal: ctrl.signal,
-      });
+      let r;
+      try {
+        r = await GEN.generate({ system: sys, user: pack + imgNote, maxTokens: 8192, signal: ctrl.signal, images: imgs });
+      } catch (e) {
+        // 附真图失败（多为模型不支持视觉）且没被手动停止 → 退回纯文本再跑一次，别整次出词废掉
+        if (!imgs.length || (e && e.name === "AbortError") || ctrl.signal.aborted) throw e;
+        toast("附图出词失败（模型可能不支持视觉），改纯文本重试", true);
+        note2(seg, "run", "纯文本重试中…");
+        r = await GEN.generate({ system: sys, user: pack, maxTokens: 8192, signal: ctrl.signal });
+      }
       // 英文进 prompt（喂工作流）、中文对照进 contrast——整坨塞 prompt 会把汉字对照喂进视频模型
       const split = RENDER && RENDER.splitBilingualBody ? RENDER.splitBilingualBody(r.content) : null;
       seg.prompt = (split && split.en) ? split.en : String(r.content || "").trim();
