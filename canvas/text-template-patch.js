@@ -32,16 +32,21 @@
     };
   }
 
+  // motion 专用骨架标记：正文含此占位符＝靠数字人页「背景档」下拉注入，画布没有那个下拉，
+  // 原样插进正文会漏字面占位符，故画布菜单不列（含用户另存的自定义副本）。
+  const MOTION_ONLY_TOKEN = "{{BG_TIER}}";
+
   function readAllTemplates() {
     const out = [];
     const seen = new Set();
     const push = (tpl) => { if (tpl && !seen.has(tpl.id)) { seen.add(tpl.id); out.push(tpl); } };
+    const keep = (t) => !!t && !String(t.content || "").includes(MOTION_ONLY_TOKEN);
     const rawBuiltin = window.__MS_SKILL_TEMPLATES_BUILTIN__?.templates;
     if (Array.isArray(rawBuiltin)) rawBuiltin.forEach((item) => push({ ...normalizeTemplate(item) || {}, builtin: true }));
     let customs = null;
     try { customs = JSON.parse(localStorage.getItem(SKILL_KEY) || "null"); } catch (_) { customs = null; }
     if (Array.isArray(customs)) customs.forEach((item) => { const t = normalizeTemplate(item); if (t) push({ ...t, builtin: false }); });
-    return out.filter((t) => t.id && t.content);
+    return out.filter((t) => t.id && t.content && keep(t));
   }
 
   // 自定义模板写盘：与 settings-skill-patch.js 同键同 schema（只写自定义，内置不落盘）。
