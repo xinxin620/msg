@@ -2696,13 +2696,23 @@
     idSpan.title = "在右栏预览这一段";
     idSpan.addEventListener("click", (e) => { e.stopPropagation(); state.focus = seg.id; render(); });
     head.appendChild(idSpan);
-    const t = el("span", "seg-title");
-    t.appendChild(document.createTextNode(seg.title || `第 ${seg.index || 1} 段`));
+    // 段名＝别名，就地可改：落 段.md 的「## H3-UNIT-xxx · 名称」（title 字段），刷新/重切都跟着
+    const tbox = el("div", "seg-titlebox");
+    const t = document.createElement("input");
+    t.type = "text";
+    t.className = "seg-title";
+    t.value = seg.title || "";
+    t.placeholder = `第 ${seg.index || 1} 段`;
+    t.title = "本段别名（会写进段.md，素材包/任务名/预览标题都用它）";
+    t.addEventListener("click", (e) => e.stopPropagation());
+    t.addEventListener("input", () => { seg.title = t.value; markDirty(); scheduleFlushSegs(); });
+    t.addEventListener("blur", () => { seg.title = t.value.trim(); t.value = seg.title; clearTimeout(segFlushTimer); flushSegs(); });
+    t.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); t.blur(); } });
+    tbox.appendChild(t);
     if (seg.noLyrics) {
-      t.appendChild(document.createTextNode(" "));
-      t.appendChild(el("span", "badge kind-" + seg.kind, seg.kind === "silent" ? "间奏，不对嘴" : "无词，不对嘴"));
+      tbox.appendChild(el("span", "badge kind-" + seg.kind, seg.kind === "silent" ? "间奏，不对嘴" : "无词，不对嘴"));
     }
-    head.appendChild(t);
+    head.appendChild(tbox);
     const defSec = MAP.roundSec(seg.to - seg.from);
     if (tr_) {
       // 动作迁移：段头时长可改——默认＝驱动视频长，改过＝提交时写进工作流秒数字段（seg.sec）
