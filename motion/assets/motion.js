@@ -3337,6 +3337,9 @@
       }
     } finally {
       clearInterval(tick);
+      // busy 由生成者自己回收：批量路径（batchGen）直接 await 本函数，外层没有单段按钮的 finally，
+      // 不清＝跑完的段卡永久显示「生成中…」
+      if (state.busy.delete(seg.id)) render();
     }
   }
   // 出片结果统一收口见 endJob（成功走 finish、失败/停止走 fail/stopped）
