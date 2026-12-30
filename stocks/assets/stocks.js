@@ -67,7 +67,7 @@
     rankEtf: { src: "pool", note: "人工整理的宽基+行业活跃 ETF 池，按当日行情排序", sorts: [["pct", "涨跌幅"], ["turnover", "成交额"], ["mcap", "规模"]] },
     rankHot: { src: "sina", note: "沪深京 A 股全市场榜（新浪），成交额＝亿 / 换手＝%", sorts: [["changepercent", "涨幅榜"], ["amount", "成交额榜"], ["turnoverratio", "换手榜"]] },
     news: { src: "news", note: "东财要闻列表，仅标题与摘要，点击开原文" },
-    picks: { src: "picks", note: "全市场技术面打分挑 50 只次日参考（首板入选、连板剔除）；结果当日缓存" },
+    picks: { src: "picks", note: "全市场技术面打分挑 50 只次日参考（首板入选、连板剔除）；近 5 个交易日的结果留档可切" },
   };
 
   const state = {
@@ -87,6 +87,7 @@
     newsPage: 1,
     pickBusy: false,
     pickGen: 0,
+    pickDay: "", // 次日潜力当前查看日期（LS 归档内切换，不落盘）
   };
   let chart = null;
 
@@ -407,7 +408,7 @@
   }
 
   /* ===== 次日潜力（全市场技术面打分）=====
-     流程：新浪成交额榜 8 页初筛 → 快照预评分取 180 → 腾讯日K复核打分 → top50，当日 LS 缓存。
+     流程：新浪成交额榜 8 页初筛 → 快照预评分取 180 → 腾讯日K复核打分 → top50，LS 按日归档近 5 份可切。
      口径：剔除 ST/退/次新/停牌/低流动性；首板加分、连板剔除。只是打分，不是荐股。 */
   const PK_PAGES = 16, PK_NUM = 50, PK_REVIEW = 120, PK_TOP = 50; // 新浪 num=100 时间歇性缺 CORS 头，num=50 稳定（curl 实证）
   const pkLimitPct = (sym) => (/^bj/.test(sym) ? 29.5 : /^sz30|^sh68/.test(sym) ? 19.6 : 9.8);
@@ -416,14 +417,29 @@
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   };
-  function pkLoadCache() {
+  // 归档＝按日一份的数组（新→旧，≤5 天）；兼容旧版单对象 {date,at,rows,stats}
+  function pkReadArchive() {
     try {
       const c = JSON.parse(localStorage.getItem(K_PICKS) || "null");
-      if (c && c.date === pkToday() && Array.isArray(c.rows) && c.rows.length) return c;
-    } catch (_) {}
-    return null;
+      if (!c) return [];
+      const days = (Array.isArray(c) ? c : [c]).filter((x) => x && x.date && Array.isArray(x.rows) && x.rows.length);
+      days.sort((a, b) => (a.date < b.date ? 1 : -1));
+      return days.slice(0, 5);
+    } catch (_) { return []; }
   }
-  function pkSaveCache(c) { try { localStorage.setItem(K_PICKS, JSON.stringify(c)); } catch (_) {} }
+  function pkSaveCache(c) {
+    const days = pkReadArchive().filter((x) => x.date !== c.date);
+    days.unshift(c);
+    days.sort((a, b) => (a.date < b.date ? 1 : -1));
+    try { localStorage.setItem(K_PICKS, JSON.stringify(days.slice(0, 5))); } catch (_) {}
+  }
+  function pkDayLabel(d) {
+    const t = pkToday();
+    if (d === t) return "今天";
+    const y = new Date(Date.parse(t) - 864e5);
+    if (d === `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, "0")}-${String(y.getDate()).padStart(2, "0")}`) return "昨天";
+    return d.slice(5);
+  }
 
   async function pkFetchPool(onProg) {
     const map = new Map();
@@ -556,6 +572,7 @@
       };
       const cache = { date: pkToday(), at: new Date().toLocaleTimeString("zh-CN", { hour12: false }), rows, stats };
       pkSaveCache(cache);
+      state.pickDay = cache.date;
       renderPicks(cache);
       toast(`选股完成：${rows.length} 只入选`);
     } catch (e) {
@@ -571,16 +588,32 @@
   function renderPicksView() {
     const box = $("#rankList");
     $("#rankMore").textContent = "开始选股";
-    const cache = pkLoadCache();
-    if (cache) { renderPicks(cache); return; }
-    box.innerHTML = "";
-    box.appendChild(el("div", "ws-empty", "还没有今日结果。点右上角「开始选股」，全市场扫描约 10 秒。"));
+    const days = pkReadArchive();
+    if (!days.length) {
+      box.innerHTML = "";
+      box.appendChild(el("div", "ws-empty", "还没有结果。点右上角「开始选股」，全市场扫描约 10 秒。"));
+      return;
+    }
+    if (!days.some((d) => d.date === state.pickDay)) state.pickDay = days[0].date;
+    renderPicks(days.find((d) => d.date === state.pickDay) || days[0]);
   }
   function renderPicks(cache) {
     const box = $("#rankList");
     box.innerHTML = "";
-    $("#rankMore").textContent = "重新选股";
-    $("#rankNote").textContent = `结果生成于 ${cache.at}，当日有效；打分仅覆盖成交额前 ${cache.stats.funnel[0]} 只活跃股`;
+    $("#rankMore").textContent = cache.date === pkToday() ? "重新选股" : "今日选股";
+    $("#rankNote").textContent = `结果生成于 ${cache.at}；仅覆盖成交额前 ${cache.stats.funnel[0]} 只活跃股，近 5 次结果留档`;
+    // 日期切换条
+    const days = pkReadArchive();
+    if (days.length > 1) {
+      const bar = el("div", "pk-days");
+      days.forEach((d) => {
+        const b = el("button", `pub-tab${d.date === cache.date ? " is-active" : ""}`, `${pkDayLabel(d.date)} ${d.date === cache.date ? "" : `(${d.rows.length}只)`}`.trim());
+        b.type = "button";
+        b.addEventListener("click", () => { if (d.date !== cache.date) { state.pickDay = d.date; renderPicks(d); } });
+        bar.appendChild(b);
+      });
+      box.appendChild(bar);
+    }
     // 总结卡片
     const card = el("div", "pk-card");
     const top = el("div", "pk-card-h");

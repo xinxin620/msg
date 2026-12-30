@@ -226,6 +226,8 @@ button { color: inherit; }
 
 /* ===== 次日潜力分区 ===== */
 .pk-card { padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: var(--shadow-pop); margin-bottom: 12px; }
+.pk-days { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.pk-days .pub-tab { padding: 4px 12px; font-size: 12.5px; }
 .pk-card-h { display: flex; align-items: baseline; gap: 10px; }
 .pk-card-h b { font-size: 14px; }
 .pk-at { color: var(--muted-deep); font: 11px var(--font-mono); }
