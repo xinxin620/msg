@@ -364,6 +364,19 @@
     const t = BG_TIERS[state.bgTier] || BG_TIERS[BG_TIER_DEFAULT];
     return String(text || "").replace(/\{\{BG_TIER\}\}/g, t.text);
   }
+  // 本段出词骨架：段没单独选（seg.skeleton 空）＝回落顶栏全局骨架；选了已失效的 id 也回落。
+  function skelTplFor(seg) {
+    if (!GEN) return null;
+    const own = String((seg && seg.skeleton) || "");
+    if (own === "__none") return null; // 段显式「不用骨架」，压过全局
+    return (own && GEN.templateById(own))
+      || (state.skeletonId ? GEN.templateById(state.skeletonId) : null) || null;
+  }
+  // 骨架下拉选项集：内置按分支放行（剧本/图片骨架在这没意义）+ 自定义（同 story H3_TPL_IDS 口径）
+  function skelTemplates() {
+    const allow = new Set([isTransfer() ? "builtin-motion-transfer" : "builtin-lipsync"]);
+    return (GEN ? GEN.templates() : []).filter((x) => !x.builtin || allow.has(x.id));
+  }
   // 出词结果前后带 ```text … ``` 围栏（模型照模板的代码块写）：剥掉最外层围栏，只留正文。
   // 围栏外若还有寒暄句一并丢弃；内含多个围栏（不是单一整块）时原样不动，免得误删。
   function stripOuterFence(text) {
@@ -2277,7 +2290,7 @@
     const rebuilt = MAP.segmentsFromPairs(pairs, effSubs(), TT);
     rebuilt.forEach((s, k) => {
       const old = segs[k];
-      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; s.driveFrame = old.driveFrame; }
+      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; s.driveFrame = old.driveFrame; s.skeleton = old.skeleton; }
     });
     state.cur.segs = rebuilt;
     markDirty();
@@ -2308,7 +2321,7 @@
       const segs = currentSegs();
       state.cur.segs = MAP.segmentsFromPairs(r.pairs, effSubs(), r.T).map((s, k) => {
         const old = segs[k];
-        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; s.driveFrame = old.driveFrame; }
+        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; s.driveFrame = old.driveFrame; s.skeleton = old.skeleton; }
         return s;
       });
       markDirty();
@@ -2397,9 +2410,7 @@
     skF.appendChild(el("label", null, "提示词骨架（可选，配合「骨架出词」）"));
     const skSel = document.createElement("select");
     skSel.appendChild(el("option", null, "（不用骨架，素材包自己出词）"));
-    // 内置骨架按分支放行（剧本/图片骨架在这没意义）+ 用户自定义（同 story H3_TPL_IDS 口径）
-    const SKEL_TPL_IDS = new Set([isTransfer() ? "builtin-motion-transfer" : "builtin-lipsync"]);
-    for (const t of (GEN ? GEN.templates() : []).filter((x) => !x.builtin || SKEL_TPL_IDS.has(x.id))) {
+    for (const t of skelTemplates()) {
       const o = el("option", null, t.name + (t.builtin ? "" : "（自定义）"));
       o.value = t.id;
       if (t.id === state.skeletonId) o.selected = true;
@@ -2952,13 +2963,29 @@
       left.appendChild(cw);
     }
     const arow = el("div", "row");
+    // 本段出词骨架：默认跟随顶栏全局；选具体骨架或「不用」即本段覆写（落 段.md - 出词骨架：）
+    const skSel = document.createElement("select");
+    skSel.className = "seg-skel-sel";
+    const skOpt = (txt, val) => { const o = el("option", null, txt); o.value = val; return o; };
+    skSel.appendChild(skOpt("骨架：跟随上方", ""));
+    skSel.appendChild(skOpt("骨架：不用", "__none"));
+    for (const t of skelTemplates()) skSel.appendChild(skOpt("骨架：" + t.name, t.id));
+    skSel.value = seg.skeleton || "";
+    if (skSel.value !== (seg.skeleton || "")) skSel.value = "";
+    skSel.title = "本段「骨架出词」「复制素材包」用哪个骨架；跟随上方＝顶栏全局骨架，段选了就用段自己的";
+    skSel.addEventListener("click", (e) => e.stopPropagation());
+    skSel.addEventListener("change", () => {
+      if (skSel.value) seg.skeleton = skSel.value; else delete seg.skeleton;
+      markDirty(); flushSegs();
+    });
+    arow.appendChild(skSel);
     arow.appendChild(btn("btn-ghost btn-mini", "复制本段素材包", async () => {
       const pack = DATA.buildSegmentPack({
         meta: { ...cur.meta, 总时长: state.T != null ? MAP.fmtSec(state.T) : "" },
         seg,
         segments: currentSegs(),
         subs: effSubs(),
-        skeletonText: state.skeletonId && GEN ? injectBgTier((GEN.templateById(state.skeletonId) || {}).content || "") : "",
+        skeletonText: (() => { const t = skelTplFor(seg); return t ? injectBgTier(t.content) : ""; })(),
         refImages: segRefItems(seg),
         map: MAP,
       });
@@ -2980,7 +3007,7 @@
       genPromptBySkeleton(seg, ev.currentTarget.parentElement).catch((e) => {
         if (e && e.name !== "AbortError") note2(seg, "bad", errText(e));
       });
-    }, "选骨架后走文本 API 生成本段提示词"));
+    }, "按本段骨架（未选＝上方全局）走文本 API 生成本段提示词"));
     left.appendChild(arow);
 
     // 出词附图：从组池挑、或单独导入 apirefs/（导入不进组池）；只给「骨架出词」的文本 API 看真图
@@ -3500,7 +3527,7 @@
 
   async function genPromptBySkeleton(seg, host) {
     if (!GEN) { toast("story-gen.js 未加载（文本 API 骨架通道不可用）", true); return; }
-    const tpl = state.skeletonId ? GEN.templateById(state.skeletonId) : null;
+    const tpl = skelTplFor(seg);
     const pack = DATA.buildSegmentPack({
       meta: { ...state.cur.meta, 总时长: state.T != null ? MAP.fmtSec(state.T) : "" },
       seg,

@@ -13,7 +13,7 @@
 | `studio.css` | `--rail-width:216px`；`.rail-item` 常驻 1px 边框（hover 加深、激活 `--primary`+底色），默认只显标题、激活才显 `.item-body small`，状态徽标靠右。**边界线别用 `transparent`**（只剩 hover 可见＝踩过的坑），靠颜色区分 |
 | `index.html` | 静态骨架（`#railList`/`#stageFrame`/工具条/`#soonTemplate`）+ 版本守卫自动重定向 |
 | `ensureFrame()`/`activate()` | 每工作区只建一次 iframe，切走隐藏不销毁（保留工作流与已载索引），「重载」才强刷；当前工作区写 studio 状态键（见 `docs/keys.md`），hash `#canvas`/`#assets` 深链 |
-| 根授权 | 左下 chip 与其顶层代理已删——导演台/数字人根授权唯一入口＝设置→常用五张卡（frame 内手势链直弹，见 `docs/story.md`）。`directory-changed` 仍收→转发 `notifyDirectoryChanged()`；项目目录代理 `request-directory` 仍在 |
+| 根授权 | 导演台/数字人根授权唯一入口＝设置→常用五张卡（frame 内手势链直弹，见 `docs/story.md`）。`directory-changed` 收→转发 `notifyDirectoryChanged()`；目录代理 `request-directory` 在 |
 | `refreshDirChip()` | 只读回显授权态，从不覆盖已有授权 |
 | 设置页顶栏 `TOP_TABS` | 「API设置 / 常用 / SKILL 模板」＝分区切换器；后续设置项在设置页内加分区，不增左栏 tab |
 
@@ -28,16 +28,15 @@
 - 落盘：`<wroot:sub>/出图/<主题>/<卡id>/img-N.png + 记录.md`；`sub=effectiveSubdir("workshop")` 必读勿硬编码；同卡重跑 `nextImageName` 取下一空名不覆盖。未授根＝照常出图、仅页内预览+下载。
 - takeover：comfy 选项行全局勾选默认开，落盘成功后删 ComfyUI 输出目录原件（契约见 `docs/story-image.md`）；`comfySource` 只存内存槽，未授根/落盘失败不触发。
 - 卡片索引＝localStorage；**参考图/手动素材 blob 落 IndexedDB**（库键见 `docs/keys.md`，boot 按 rid 回填免重传）；结果排末「＋」(`res-add`，draft 也显) 挂本地素材 `card.extras`（≤12，仅展示不生成，逐格可删，随 2 行折叠）；素材/参考图缩略点开＝`#viewModal` 大图，结果图走 `#detailModal`。
-- 重试双轨：卡上「重试未成张」直接跑；队列页 `requestRetry` → 本页逐卡 `takeRetries(card.id)` 消费（boot+visibility）。停止＝owner 页 ctrl.abort + 台账 `requestStop` 位（跨 frame）。
-- 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 隐发送钮⇒➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
+- 重试双轨：卡上「重试未成张」直接跑；队列页 `requestRetry` → 本页逐卡 `takeRetries(card.id)` 消费（boot+visibility）。停止＝owner 页 ctrl.abort + 台账 `requestStop` 位（跨 frame）。- 姿势库拉参考：弹层内嵌 `gallery?embed=1&host=workshop`（gallery HOST 白名单含 workshop；`is-embed-host-studio` 隐发送钮⇒➤ 可见即取），asset-select 消息→同源 fetch 成 blob。
 
 ## 数字人域（`motion/`）动作迁移分组
-- 一组＝标签＋图池；驱动随段（`- 驱动：` 唯一真源）。段卡头秒数默认＝驱动长可改（`- 出片秒数：`；改过出 ↺，01 区全清）；动作迁移段卡时长盖面板秒数。`段.md` 头组行 `> 组: id || 名 ||  || 池`；无组行按连续同驱动聚组。切段表/段卡同分块折叠（组头条，未归组红）；换一条/摘掉只动本段。`refs/` 平铺按名，同名 `-2` 不覆盖，池 × 只摘名单。取参失败标红。动作迁移骨架 `{{BG_TIER}}`＝背景档下拉注入。
+- 一组＝标签＋图池；驱动随段（`- 驱动：` 唯一真源）。段卡头秒数默认＝驱动长可改（`- 出片秒数：`；改过出 ↺，01 区全清）；动作迁移段卡时长盖面板秒数。`段.md` 头组行 `> 组: id || 名 ||  || 池`；无组行按连续同驱动聚组。切段表/段卡同分块折叠（组头条，未归组红）；换一条/摘掉只动本段。`refs/` 平铺按名，同名 `-2` 不覆盖，池 × 只摘名单。取参失败标红。
+- 出词骨架：段卡「骨架出词」旁下拉，空＝回落顶栏全局，`__none`＝本段不用；落 `段.md - 出词骨架：`。入口 `skelTplFor(seg)`（素材包+出词共用），时间线重建 `s.skeleton=old.skeleton`。骨架 `{{BG_TIER}}`＝背景档下拉注入。
 
 ## 任务队列域（`tasks/`）
-- 组成：`index.html` + `assets/tasks.js`（视图）+ `assets/task-jobs.js`（登记层）+ `tasks.css`。原「任务与成片」汇总视图与 `tasks-data.js` 已整删——素材浏览归 media/ 独立页（属主与三源机制见 `docs/site.md`）；页只剩队列。
-- 队列视图：筛选（模块×状态胶囊）+ 列表 + 行详情（阶段步骤条/meta/失败原因/日志/停止·重试·去模块页）；2s ticker 常驻 + 监听台账键的 `storage` 事件（键名见 `docs/keys.md`）防抖 200ms 重绘；删除一律 confirm；空态分「从没跑过」/「筛选无结果」。
-- **教训（留档）**：静态页别做「后续接入」占位 tab，tab 只在有真实视图时存在；汇总类只读扫描页若与浏览页重复，宁删勿并。
+- 组成：`index.html` + `tasks.js`（视图）+ `task-jobs.js`（登记层）+ `tasks.css`。素材浏览归 media/ 独立页（属主与三源机制见 `docs/site.md`）；页只剩队列。
+- 队列视图：筛选（模块×状态胶囊）+ 列表 + 行详情（阶段步骤条/meta/失败原因/日志/停止·重试·去模块页）；2s ticker 常驻 + 监听台账键的 `storage` 事件（键名见 `docs/keys.md`）防抖 200ms 重绘；删除一律 confirm；空态分「从没跑过」/「筛选无结果」。静态页别做「后续接入」占位 tab，tab 只在有真实视图时存在。
 
 ## `task-jobs.js`（跨模块登记层，`window.__MS_TASK_JOBS__`）
 - **真相源＝localStorage**，键分冷热：冷＝任务数组（任务行上限 120 先淘汰最老已结束；页面级日志行独立配额 `MAX_LOGS` 60）；热＝心跳（2s）、停止、重试、`prompt_id→{id,base}`。**不落 `jobs.json`**：登记要覆盖提交前失败行（那刻无目录句柄）+ 队列页零授权列历史 + 同源 LS 跨 frame 自带 `storage` 推送；代价＝换浏览器丢台账（产物在盘，可接受）。
