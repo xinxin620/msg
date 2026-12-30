@@ -2,6 +2,13 @@
 
 > 属主：剧情导演台流水线，域主见 `docs/story.md`。键位见 `docs/keys.md`。本文只记代码读不出的契约/动机/坑；函数与字段清单 grep `GEN_TASKS`、`__MS_STORY_RENDER__`、各文件头注释。
 
+## 导入已有稿（顶栏「导入稿件」，`openImportDialog`）
+外部 agent 成稿跳过链条直接落盘。三要素：
+- 目标集：零剧集＝自动新建（可改集名）；目标文件只列各 tab 真正读取的名字（提示词/两分镜/视觉设定/剧本/原文）。
+- 写前校验：`parseAssetPrompts`/`parseH3` 现算，0 条目/0 单元禁用写入（提示语即格式要求）；追加仅分镜两档。
+- 分镜 ID 自查：导入内部重复 ∪ 与另一份分镜撞号→confirm。单元 ID 同时是 出片参考图/adoptedVideo/音色 的 map key，直写盘绕过 `addManualUnit` 拦截，必须自己查。
+写后：换集（含新建）才 `renderDesk`，否则 `refreshViewMissing`+`loadView` 局部刷新。
+
 ## 门禁（GEN_TASKS 通用）
 - 「生成」只进预览 textarea，「保存到本集」才写盘（覆盖前 confirm）；失败或被 `AbortController` 停止一律不落文件。
 - 输出不给下拉选择：选错文件＝覆盖写坏别的稿，故输出恒为 `task.output` 且只读。
