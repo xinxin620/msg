@@ -1642,7 +1642,7 @@
         const refSrc = keep && keep.refs ? keep : (byId && byId.refs ? byId : null);
         if (refSrc) { s.refs = refSrc.refs.slice(); s.refsOff = (refSrc.refsOff || []).slice(); }
         const apiSrc = keep && keep.apiRefs ? keep : (byId && byId.apiRefs ? byId : null);
-        if (apiSrc) s.apiRefs = apiSrc.apiRefs.slice();
+        if (apiSrc) { s.apiRefs = apiSrc.apiRefs.slice(); s.apiNote = apiSrc.apiNote || ""; }
       }
       state.cur.segs = r.segments;
       state.notes = r.notes;
@@ -2261,7 +2261,7 @@
     const rebuilt = MAP.segmentsFromPairs(pairs, effSubs(), TT);
     rebuilt.forEach((s, k) => {
       const old = segs[k];
-      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; }
+      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; }
     });
     state.cur.segs = rebuilt;
     markDirty();
@@ -2292,7 +2292,7 @@
       const segs = currentSegs();
       state.cur.segs = MAP.segmentsFromPairs(r.pairs, effSubs(), r.T).map((s, k) => {
         const old = segs[k];
-        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; }
+        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; }
         return s;
       });
       markDirty();
@@ -3020,6 +3020,18 @@
       render();
     }, "从本组图池挑现成的图给文本 API 看（只是选给谁看，不动组池与已挂）"));
     aw.appendChild(aRow);
+    // 附图用途说明：不写＝模型只能猜每张图是干嘛的（换脸？服装？场景？）
+    if (apiUsed.length) {
+      const noteIn = document.createElement("input");
+      noteIn.type = "text";
+      noteIn.className = "api-note";
+      noteIn.placeholder = "给 API 说明每张图的用途，如：图1=换脸参考（正脸） 图2=服装细节 图3=目标场景";
+      noteIn.value = seg.apiNote || "";
+      noteIn.addEventListener("click", (e) => e.stopPropagation());
+      noteIn.addEventListener("input", () => { seg.apiNote = noteIn.value; markDirty(); scheduleFlushSegs(); });
+      noteIn.addEventListener("blur", () => { seg.apiNote = noteIn.value.trim(); noteIn.value = seg.apiNote; clearTimeout(segFlushTimer); flushSegs(); });
+      aw.appendChild(noteIn);
+    }
     left.appendChild(aw);
     b.appendChild(left);
 
@@ -3465,12 +3477,14 @@
       ? "你是数字人动作迁移提示词写手。本段有驱动视频提供动作与时长：按素材包输出 H3 六段式英文提示词正文，只写该出现的角色/服装/场景/镜头，动作按驱动视频为准不要另编，另附中文对照块；只输出这两块，不要解释。"
       : "你是数字人短视频提示词写手。按素材包输出 H3 六段式英文提示词正文（含 Timeline），另附中文对照块；只输出这两块，不要解释。");
     // 附图＝给文本模型看真图写外观/场景；输出里的 <Picture N> 仍按素材包「已挂」顺序编号，
-    // 与附图不是一一对应（附图只是视觉参考，末张若是驱动抽帧＝真实场景，供写 <Subject 2>）
+    // 与附图不是一一对应（附图只是视觉参考，末张若是驱动抽帧＝真实场景，供写 <Subject 2>）。
+    // 用户填的「附图用途」（seg.apiNote）原样带上，否则模型只能猜每张图是换脸/服装/场景中的哪个。
     const imgNote = imgs.length
       ? "\n\n【随本消息附真实图片，仅供你看图写准外观/服装/场景材质】这些附图 ≠ 输出的 <Picture N> 编号——"
         + "正文里的 <Picture N> 一律按素材包『已挂参考图』的顺序写，别按附图重编号。"
         + (hasDrive ? "其中最后 1 张＝驱动视频抽帧（真实场景/背景，照它写 <Subject 2>）。" : "")
         + "照真图逐项写，别只看文件名编。"
+        + (String(seg.apiNote || "").trim() ? "\n【附图用途（创作者说明，按附图出现顺序对应）】" + String(seg.apiNote).trim() : "")
       : "";
     try {
       let r;
