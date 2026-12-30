@@ -3550,7 +3550,8 @@
         if (split && split.zh) seg.contrast = split.zh;
       }
       markDirty();
-      note2(seg, "ok", "出词完成——检查后点「保存作品与段.md」");
+      await flushSegs(); // 出词结果立刻落 段.md，刷新不丢（文本框防抖自动存同口径，不靠手点保存）
+      note2(seg, "ok", "出词完成（已写入 段.md）——检查后可再调，改动仍走保存");
       render();
     } catch (e) {
       if (e && e.name === "AbortError") note2(seg, "", "已停止出词");
