@@ -364,6 +364,20 @@
     const t = BG_TIERS[state.bgTier] || BG_TIERS[BG_TIER_DEFAULT];
     return String(text || "").replace(/\{\{BG_TIER\}\}/g, t.text);
   }
+  // 出词结果前后带 ```text … ``` 围栏（模型照模板的代码块写）：剥掉最外层围栏，只留正文。
+  // 围栏外若还有寒暄句一并丢弃；内含多个围栏（不是单一整块）时原样不动，免得误删。
+  function stripOuterFence(text) {
+    const t = String(text || "").trim();
+    const a = t.indexOf("```");
+    if (a < 0) return t;
+    const lineEnd = t.indexOf("\n", a);
+    if (lineEnd < 0) return t;
+    const b = t.lastIndexOf("```");
+    if (b <= lineEnd) return t;
+    const inner = t.slice(lineEnd + 1, b);
+    if (inner.includes("```")) return t;
+    return inner.trim() || t;
+  }
 
   // 作品相对路径统一漏斗。motion 域作品＝「项目/作品」两段（未归类 proj=""＝散作品直接落前缀层），
   // webdir 旧卡＝单层作品名（无项目层）。前缀跟 token 域走：mroot: 看塌陷快照，旧卡恒 数字人/。
@@ -3529,7 +3543,7 @@
       }
       // 动作迁移＝整块中文正文，不切双语（没有中文对照框）；对口型仍是英 en 进 prompt、中 zh 进 contrast
       if (isTransfer()) {
-        seg.prompt = String(r.content || "").trim();
+        seg.prompt = stripOuterFence(String(r.content || "").trim());
       } else {
         const split = RENDER && RENDER.splitBilingualBody ? RENDER.splitBilingualBody(r.content) : null;
         seg.prompt = (split && split.en) ? split.en : String(r.content || "").trim();
