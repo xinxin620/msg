@@ -2401,6 +2401,14 @@
       render(); // 背景档下拉显隐跟骨架走，立刻重算
     });
     skF.appendChild(skSel);
+    // 文本 API 提示：骨架出词实际调哪家/哪个模型（GEN.previewConfig 同导演台口径，不抛错）
+    if (GEN && typeof GEN.previewConfig === "function") {
+      const pc = GEN.previewConfig();
+      const bit = pc.ready
+        ? `文本 API：${pc.name}${pc.model ? " · " + pc.model : " · 用该配置默认模型"}`
+        : `文本 API 未就绪：${pc.name || "—"}（缺 ${pc.missing.join("、")}，去 设置→API设置）`;
+      skF.appendChild(el("span", "hint" + (pc.ready ? "" : " warn"), bit));
+    }
     fields.appendChild(skF);
     // 动作迁移专属：背景档下拉（决定骨架 {{BG_TIER}} 注入哪一档 <Subject 2>）。
     // 只在选中骨架真含占位符时显——没选骨架时它是死的，摆出来会被当成「没选却被固定」
