@@ -172,6 +172,8 @@
     if (seg.driveFrame === false) inject.push(`- 驱动抽帧：否`);
     // 本段出词骨架覆写（空＝跟随顶栏全局；__none＝本段显式不用骨架）：缺行＝跟随，旧文件天然兼容
     if (seg.skeleton) inject.push(`- 出词骨架：${String(seg.skeleton).trim()}`);
+    // 本段背景档覆写（空＝跟随顶栏全局）：缺行＝跟随，旧文件天然兼容
+    if (seg.bgTier) inject.push(`- 背景档：${String(seg.bgTier).trim()}`);
     if (!inject.length) return base;
     const at = lines.findIndex((l) => /^###\s/.test(l));
     const cut = at < 0 ? lines.length : at;
@@ -216,6 +218,7 @@
         apiNote: String(u.meta["出词附图说明"] || "").trim(),
         driveFrame: String(u.meta["驱动抽帧"] || "").trim() === "否" ? false : true,
         skeleton: String(u.meta["出词骨架"] || "").trim(),
+        bgTier: String(u.meta["背景档"] || "").trim(),
         prompt: u.prompt || "",
         contrast: u.contrast || "",
         truncated: !!u.truncated,

@@ -13,7 +13,7 @@
 | `studio.css` | `--rail-width:216px`；`.rail-item` 常驻 1px 边框（hover 加深、激活 `--primary`+底色），默认只显标题、激活才显 `.item-body small`，状态徽标靠右。**边界线别用 `transparent`**（只剩 hover 可见＝踩过的坑），靠颜色区分 |
 | `index.html` | 静态骨架（`#railList`/`#stageFrame`/工具条/`#soonTemplate`）+ 版本守卫自动重定向 |
 | `ensureFrame()`/`activate()` | 每工作区只建一次 iframe，切走隐藏不销毁（保留工作流与已载索引），「重载」才强刷；当前工作区写 studio 状态键（见 `docs/keys.md`），hash `#canvas`/`#assets` 深链 |
-| 根授权 | 导演台/数字人根授权唯一入口＝设置→常用五张卡（frame 内手势链直弹，见 `docs/story.md`）。`directory-changed` 收→转发 `notifyDirectoryChanged()`；目录代理 `request-directory` 在 |
+| 根授权 | 导演台/数字人根授权唯一入口＝设置→常用五张卡（frame 内手势链直弹，见 `docs/story.md`）。`directory-changed` 收→转发 `notifyDirectoryChanged()` |
 | `refreshDirChip()` | 只读回显授权态，从不覆盖已有授权 |
 | 设置页顶栏 `TOP_TABS` | 「API设置 / 常用 / SKILL 模板」＝分区切换器；后续设置项在设置页内加分区，不增左栏 tab |
 
@@ -32,7 +32,7 @@
 
 ## 数字人域（`motion/`）动作迁移分组
 - 一组＝标签＋图池；驱动随段（`- 驱动：` 唯一真源）。段卡头秒数默认＝驱动长可改（`- 出片秒数：`；改过出 ↺，01 区全清）；动作迁移段卡时长盖面板秒数。`段.md` 头组行 `> 组: id || 名 ||  || 池`；无组行按连续同驱动聚组。切段表/段卡同分块折叠（组头条，未归组红）；换一条/摘掉只动本段。`refs/` 平铺按名，同名 `-2` 不覆盖，池 × 只摘名单。取参失败标红。
-- 出词骨架：段卡「骨架出词」旁下拉，空＝回落顶栏全局，`__none`＝本段不用；落 `段.md - 出词骨架：`。入口 `skelTplFor(seg)`（素材包+出词共用），时间线重建 `s.skeleton=old.skeleton`。骨架 `{{BG_TIER}}`＝背景档下拉注入。
+- 段卡「骨架出词」旁两下拉（空＝回落顶栏全局；落 `段.md` meta 行，时间线重建 carry）：骨架 `__none`＝本段不用，入口 `skelTplFor(seg)` 素材包+出词共用；背景档仅本段骨架含 `{{BG_TIER}}` 时显，`injectBgTier(text, bgTierFor(seg))`。
 
 ## 任务队列域（`tasks/`）
 - 组成：`index.html` + `tasks.js`（视图）+ `task-jobs.js`（登记层）+ `tasks.css`。素材浏览归 media/ 独立页（属主与三源机制见 `docs/site.md`）；页只剩队列。
@@ -42,7 +42,7 @@
 - **真相源＝localStorage**，键分冷热：冷＝任务数组（任务行上限 120 先淘汰最老已结束；页面级日志行独立配额 `MAX_LOGS` 60）；热＝心跳（2s）、停止、重试、`prompt_id→{id,base}`。**不落 `jobs.json`**：登记要覆盖提交前失败行（那刻无目录句柄）+ 队列页零授权列历史 + 同源 LS 跨 frame 自带 `storage` 推送；代价＝换浏览器丢台账（产物在盘，可接受）。
 - 记录形状：`{id, module, work, segNo, label, status(queued/running/done/failed/stopped), stage, note, stages[], log[], startedAt, endedAt, error, meta}`；`meta` 固定 `backend/file/wf`。
 - **页面级报错并入**：`logError(module, text, ctx)` 写一条 `kind:"log"` 轻量行（非任务，`stalled` 恒 false，30s 同文案去重）；各模块 `toast(msg, bad)` 的 bad 分支调用（story 传 `state.projectName`、motion 传 `state.cur.name` 作 work）。
-  队列页「日志」筛选只看这些行；`list()` 里日志行只在 `status:"logs"` 出现，不混进任务/全部。story 页须先载 `task-jobs.js` 再载 `story.js`。
+  队列页「日志」筛选只看这些行；`list()` 里日志行只在 `status:"logs"` 出现，不混进任务/全部。
 - 阶段化进度取代假百分比：`STAGES.comfy`＝读工作流→上传素材→提交→排队→生成中→取回→落盘；`stage(id,name,note)` 同名只更新尾注，换名才追加。**别画按耗时线性涨封顶 99% 的假条。** motion 真信号经 `generateVideoComfy(args)` 的可选回调 `onStage`/`onSubmit`/`onBackend` 回传（不传＝零变化）。`.gen-live` 只在「本页 busy」或「心跳活」时渲染。
 - 「已中断」不落库：running/queued 且心跳超 20s＝`stalled`，读侧 `decorate()` 现算——不造假状态。
 - 跨页停止：队列页写 stop 位 → owner 页取走 abort 本段（批量中**只掐本段继续跑下一段**）；owner 不在线→直接落 `stopped`。信号与 abort 解耦，写侧不等网络。

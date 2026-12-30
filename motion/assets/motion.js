@@ -359,9 +359,10 @@
   // 动作迁移分支：没有音轨就没有气口可切、没有音频切片可喂，切段按秒、出片喂驱动视频。
   function isTransfer() { return !!(state.cur && state.cur.meta["分支"] === "动作迁移"); }
   function segOpts() { return { needsDrive: isTransfer() }; }
-  // 骨架模板里的 {{BG_TIER}} ＝ 当前背景档的 <Subject 2> 整段（无占位符＝原样返回）
-  function injectBgTier(text) {
-    const t = BG_TIERS[state.bgTier] || BG_TIERS[BG_TIER_DEFAULT];
+  // 骨架模板里的 {{BG_TIER}} ＝ 背景档的 <Subject 2> 整段（无占位符＝原样返回）。
+  // tier 传段级覆写；空/失效＝回落顶栏全局档。
+  function injectBgTier(text, tier) {
+    const t = BG_TIERS[tier] || BG_TIERS[state.bgTier] || BG_TIERS[BG_TIER_DEFAULT];
     return String(text || "").replace(/\{\{BG_TIER\}\}/g, t.text);
   }
   // 本段出词骨架：段没单独选（seg.skeleton 空）＝回落顶栏全局骨架；选了已失效的 id 也回落。
@@ -372,6 +373,8 @@
     return (own && GEN.templateById(own))
       || (state.skeletonId ? GEN.templateById(state.skeletonId) : null) || null;
   }
+  // 本段背景档：段选了合法档＝覆写，空/失效＝回落顶栏全局（injectBgTier 内做回落）。
+  function bgTierFor(seg) { return (seg && BG_TIERS[seg.bgTier]) ? seg.bgTier : ""; }
   // 骨架下拉选项集：内置按分支放行（剧本/图片骨架在这没意义）+ 自定义（同 story H3_TPL_IDS 口径）
   function skelTemplates() {
     const allow = new Set([isTransfer() ? "builtin-motion-transfer" : "builtin-lipsync"]);
@@ -2290,7 +2293,7 @@
     const rebuilt = MAP.segmentsFromPairs(pairs, effSubs(), TT);
     rebuilt.forEach((s, k) => {
       const old = segs[k];
-      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; s.driveFrame = old.driveFrame; s.skeleton = old.skeleton; }
+      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; s.driveFrame = old.driveFrame; s.skeleton = old.skeleton; s.bgTier = old.bgTier; }
     });
     state.cur.segs = rebuilt;
     markDirty();
@@ -2321,7 +2324,7 @@
       const segs = currentSegs();
       state.cur.segs = MAP.segmentsFromPairs(r.pairs, effSubs(), r.T).map((s, k) => {
         const old = segs[k];
-        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; s.driveFrame = old.driveFrame; s.skeleton = old.skeleton; }
+        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; s.driveFrame = old.driveFrame; s.skeleton = old.skeleton; s.bgTier = old.bgTier; }
         return s;
       });
       markDirty();
@@ -2976,16 +2979,34 @@
     skSel.addEventListener("click", (e) => e.stopPropagation());
     skSel.addEventListener("change", () => {
       if (skSel.value) seg.skeleton = skSel.value; else delete seg.skeleton;
-      markDirty(); flushSegs();
+      markDirty(); flushSegs(); render(); // 重渲＝背景档下拉显隐跟本段骨架走
     });
     arow.appendChild(skSel);
+    // 本段背景档：同骨架口径——不选＝跟随顶栏全局，选了＝本段覆写（落 段.md - 背景档：）。
+    // 只在本段实际命中的骨架含 {{BG_TIER}} 时显（没占位符它是死的，同顶栏逻辑）
+    const segTpl = skelTplFor(seg);
+    if (isTransfer() && segTpl && String(segTpl.content || "").includes("{{BG_TIER}}")) {
+      const btSel = document.createElement("select");
+      btSel.className = "seg-skel-sel";
+      btSel.appendChild(skOpt("背景档：跟随上方", ""));
+      for (const [k, v] of Object.entries(BG_TIERS)) btSel.appendChild(skOpt("背景档：" + v.label, k));
+      btSel.value = seg.bgTier || "";
+      if (btSel.value !== (seg.bgTier || "")) btSel.value = "";
+      btSel.title = "本段骨架 {{BG_TIER}} 注入哪一档 <Subject 2>；跟随上方＝顶栏全局背景档，段选了就用段自己的";
+      btSel.addEventListener("click", (e) => e.stopPropagation());
+      btSel.addEventListener("change", () => {
+        if (btSel.value) seg.bgTier = btSel.value; else delete seg.bgTier;
+        markDirty(); flushSegs();
+      });
+      arow.appendChild(btSel);
+    }
     arow.appendChild(btn("btn-ghost btn-mini", "复制本段素材包", async () => {
       const pack = DATA.buildSegmentPack({
         meta: { ...cur.meta, 总时长: state.T != null ? MAP.fmtSec(state.T) : "" },
         seg,
         segments: currentSegs(),
         subs: effSubs(),
-        skeletonText: (() => { const t = skelTplFor(seg); return t ? injectBgTier(t.content) : ""; })(),
+        skeletonText: (() => { const t = skelTplFor(seg); return t ? injectBgTier(t.content, bgTierFor(seg)) : ""; })(),
         refImages: segRefItems(seg),
         map: MAP,
       });
@@ -3533,7 +3554,7 @@
       seg,
       segments: currentSegs(),
       subs: effSubs(),
-      skeletonText: tpl ? injectBgTier(tpl.content) : "",
+      skeletonText: tpl ? injectBgTier(tpl.content, bgTierFor(seg)) : "",
       refImages: segRefItems(seg),
       map: MAP,
       driveFile: seg.drive ? `${DATA.DRIVE_DIR}/${seg.drive}` : "",
@@ -3544,7 +3565,7 @@
     note2(seg, "run", "读取参考图…");
     const { images: imgs, hasDrive } = await segPromptImages(seg);
     note2(seg, "run", imgs.length ? `文本 API 出词中（附 ${imgs.length} 图）…` : "文本 API 出词中…");
-    const sys = tpl ? injectBgTier(tpl.content) : (isTransfer()
+    const sys = tpl ? injectBgTier(tpl.content, bgTierFor(seg)) : (isTransfer()
       ? "你是数字人动作迁移提示词写手。本段有驱动视频提供动作与时长：按素材包输出 H3 动作迁移提示词正文（默认中文），只写该出现的角色/服装/场景/镜头，动作按驱动视频为准不要另编；只输出提示词正文这一块，不要解释。"
       : "你是数字人短视频提示词写手。按素材包输出 H3 六段式英文提示词正文（含 Timeline），另附中文对照块；只输出这两块，不要解释。");
     // 附图＝给文本模型看真图写外观/场景；输出里的 <Picture N> 仍按素材包「已挂」顺序编号，
