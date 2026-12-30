@@ -1644,7 +1644,7 @@
         const refSrc = keep && keep.refs ? keep : (byId && byId.refs ? byId : null);
         if (refSrc) { s.refs = refSrc.refs.slice(); s.refsOff = (refSrc.refsOff || []).slice(); }
         const apiSrc = keep && keep.apiRefs ? keep : (byId && byId.apiRefs ? byId : null);
-        if (apiSrc) { s.apiRefs = apiSrc.apiRefs.slice(); s.apiNote = apiSrc.apiNote || ""; }
+        if (apiSrc) { s.apiRefs = apiSrc.apiRefs.slice(); s.apiNote = apiSrc.apiNote || ""; s.driveFrame = apiSrc.driveFrame; }
       }
       state.cur.segs = r.segments;
       state.notes = r.notes;
@@ -2263,7 +2263,7 @@
     const rebuilt = MAP.segmentsFromPairs(pairs, effSubs(), TT);
     rebuilt.forEach((s, k) => {
       const old = segs[k];
-      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; }
+      if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; s.driveFrame = old.driveFrame; }
     });
     state.cur.segs = rebuilt;
     markDirty();
@@ -2294,7 +2294,7 @@
       const segs = currentSegs();
       state.cur.segs = MAP.segmentsFromPairs(r.pairs, effSubs(), r.T).map((s, k) => {
         const old = segs[k];
-        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; }
+        if (old) { s.prompt = old.prompt; s.contrast = old.contrast; s.words = old.words; s.title = old.title; s.alias = old.alias; s.drive = old.drive; s.refs = old.refs; s.refsOff = old.refsOff; s.apiRefs = old.apiRefs; s.apiNote = old.apiNote; s.driveFrame = old.driveFrame; }
         return s;
       });
       markDirty();
@@ -2979,9 +2979,10 @@
       const b = state.apiRefsList.find((x) => x.name === name);
       return b ? { r: b, th: apiThumbRef(b) } : null;
     };
+    const dfOn = seg.driveFrame !== false;
     aw.appendChild(el("span", "hint", apiUsed.length
-      ? `出词附图 ${apiUsed.length} 张（只给文本 API 看，不喂 ComfyUI；驱动视频自动另抽 1 帧）`
-      : "出词附图：未挑（从组池挑，或「导入出词附图」单独存 apirefs/——不进组池；不挑则只发驱动抽帧）"));
+      ? `出词附图 ${apiUsed.length} 张（只给文本 API 看，不喂 ComfyUI；驱动抽帧：${tr_ && seg.drive ? (dfOn ? "开" : "关") : "无驱动"}）`
+      : "出词附图：未挑（从组池挑，或「导入出词附图」单独存 apirefs/——不进组池）"));
     const aRow = el("div", "ref-strip");
     apiUsed.forEach((name, i) => {
       const hit = apiResolve(name);
@@ -3003,6 +3004,15 @@
       chip.appendChild(x);
       aRow.appendChild(chip);
     });
+    // 自动抽帧也占一个可见位（不是用户挑的，只展示不 ×）：让「实际发几张」一眼数清
+    if (tr_ && seg.drive && dfOn && apiUsed.length < 6) {
+      const dchip = el("span", "badge ref-pick is-on is-auto");
+      dchip.appendChild(el("i", "ref-no", String(apiUsed.length + 1)));
+      dchip.appendChild(el("span", "ref-nm", `驱动视频抽帧（自动·改不删）`));
+      dchip.title = "出词时自动从本段驱动视频中段抽 1 帧作为最后一张；用上面的「驱动抽帧」钮可关";
+      dchip.addEventListener("click", (e) => e.stopPropagation());
+      aRow.appendChild(dchip);
+    }
     aRow.appendChild(filePick("导入出词附图", "image/*", async (files) => {
       const names = await importApiRefFiles(files); // 只落 apirefs/，不进组池/refs
       seg.apiRefs = [...new Set([...(seg.apiRefs || []), ...names])];
@@ -3031,6 +3041,13 @@
       if (state.apiPick.has(seg.id)) state.apiPick.delete(seg.id); else state.apiPick.add(seg.id);
       render();
     }, "从本组图池挑现成的图给文本 API 看（只是选给谁看，不动组池与已挂）"));
+    if (tr_ && seg.drive) {
+      aRow.appendChild(btn("btn-ghost btn-mini" + (dfOn ? " is-on" : ""), dfOn ? "驱动抽帧：开" : "驱动抽帧：关", (e) => {
+        e.stopPropagation();
+        seg.driveFrame = !dfOn; // 开/关：出词是否自动抽驱动视频中段 1 帧
+        markDirty(); render(); flushSegs();
+      }, "骨架出词是否自动从本段驱动视频抽 1 帧（中段）发给文本 API 看真实场景；已手动挑了驱动画面图就关掉省一张"));
+    }
     aw.appendChild(aRow);
     // 附图用途说明：不写＝模型只能猜每张图是干嘛的（换脸？服装？场景？）
     if (apiUsed.length) {
@@ -3407,7 +3424,8 @@
       await push(async () => compressDataUrl(await blobToDataUrl(await FS.readBlob(state.token, r.path))));
     }
     let hasDrive = false;
-    if (isTransfer() && seg.drive && out.length < 6) {
+    // seg.driveFrame !== false（缺省＝开，兼容旧段）：段卡「驱动抽帧」钮可关掉
+    if (isTransfer() && seg.drive && seg.driveFrame !== false && out.length < 6) {
       const before = out.length;
       await push(async () => {
         const blob = await FS.readBlob(state.token, workRel(state.cur.name, `${DATA.DRIVE_DIR}/${seg.drive}`));

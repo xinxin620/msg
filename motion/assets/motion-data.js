@@ -168,6 +168,8 @@
     if (seg.apiRefs && seg.apiRefs.length) inject.push(`- 出词附图：${seg.apiRefs.join(" | ")}`);
     // 附图用途说明（给文本 API 的一句话：图1=换脸参考…）：有图没说明＝模型只能猜图是干嘛的
     if (String(seg.apiNote || "").trim()) inject.push(`- 出词附图说明：${String(seg.apiNote).replace(/\s+/g, " ").trim()}`);
+    // 骨架出词是否自动抽驱动视频 1 帧（动作迁移专用）：缺行＝抽（旧口径默认开）
+    if (seg.driveFrame === false) inject.push(`- 驱动抽帧：否`);
     if (!inject.length) return base;
     const at = lines.findIndex((l) => /^###\s/.test(l));
     const cut = at < 0 ? lines.length : at;
@@ -210,6 +212,7 @@
         refsOff: String(u.meta["参考图未选"] || "").split("|").map((s) => s.trim()).filter(Boolean),
         apiRefs: String(u.meta["出词附图"] || "").split("|").map((s) => s.trim()).filter(Boolean),
         apiNote: String(u.meta["出词附图说明"] || "").trim(),
+        driveFrame: String(u.meta["驱动抽帧"] || "").trim() === "否" ? false : true,
         prompt: u.prompt || "",
         contrast: u.contrast || "",
         truncated: !!u.truncated,

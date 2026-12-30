@@ -447,6 +447,8 @@ details summary:hover { color: var(--text); }
 .seg-refs .ref-pick:hover { border-color: var(--secondary); }
 .seg-refs .ref-pick.is-on { border-color: var(--secondary); background: rgba(33, 113, 204, 0.1); color: var(--secondary); }
 .seg-refs .ref-pick.is-on::before { background: var(--secondary); }
+/* 自动抽帧占位 chip（不是用户挑的，不可 ×）：虚线框弱化，只用来数清「实际发几张」 */
+.seg-refs .ref-pick.is-auto { cursor: default; border-style: dashed; }
 /* 已挂未选：仍留在「已挂」行，虚线框＋缩略图压灰＋左上角「未选」角标，出片不喂（× 才摘回图池） */
 .seg-refs .ref-pick.is-off { border-style: dashed; border-color: var(--muted-deep); }
 .seg-refs .ref-pick.is-off .ref-th { filter: grayscale(0.9); opacity: 0.5; }
