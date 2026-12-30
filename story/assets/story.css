@@ -262,17 +262,6 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .import-tab.is-active { background: var(--primary); color: #fff; }
 .import-source { margin: 2px 0 10px; }
 .import-source .task-extra { margin: 0; }
-/* 顶栏「导入稿件」弹框：复用 .confirm-manu-* 骨架，这里只补独有件 */
-.import-modal .confirm-manu-box { width: min(560px, 94vw); }
-.import-epwrap { display: flex; flex-direction: column; gap: 6px; }
-.import-modes { display: inline-flex; gap: 6px; }
-.import-mode-btn { padding: 6px 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--muted); font: 600 12px/1 var(--font-body); }
-.import-mode-btn:hover { color: var(--primary); }
-.import-mode-btn.is-active { background: var(--primary); border-color: var(--primary); color: #fff; }
-.import-modal .import-ta { font: 12.5px/1.6 var(--font-mono); resize: vertical; }
-.import-check { margin: 0; font-size: 12.5px; color: var(--muted); min-height: 18px; }
-.import-check.is-ok { color: var(--success); }
-.import-check.is-bad { color: var(--danger); }
 
 /* 按章拆分：开关胶囊 + 拆分预览 */
 .import-split-toggle {
