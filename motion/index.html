@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>数字人视频 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261209-1" sizes="any" />
-    <link rel="stylesheet" href="assets/motion.css?v=20261228-25" />
+    <link rel="stylesheet" href="assets/motion.css?v=20261228-26" />
     <script>
       (() => {
-        const currentVersion = "20261228-25";
+        const currentVersion = "20261228-26";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -32,6 +32,10 @@
           <button type="button" data-view="work" id="tabWork" disabled>切段与出片</button>
         </nav>
         <div class="top-tools">
+          <button type="button" class="api-chip" id="apiChip" title="生成复用画布的文本 API 配置，点击查看「设置 · API设置」">
+            <span class="api-dot" aria-hidden="true"></span>
+            <span id="apiLabel">文本 API 检查中…</span>
+          </button>
           <button type="button" class="top-btn" id="refreshBtn" title="重新扫描作品">
             <svg class="icon" aria-hidden="true"><use href="#s-icon-refresh"></use></svg>
           </button>
@@ -93,6 +97,6 @@
     <script src="assets/motion-data.js?v=20261229-3"></script>
     <!-- 共享任务登记层（与 tasks 页同文件同 localStorage 键，纯逻辑无 DOM） -->
     <script src="../tasks/assets/task-jobs.js?v=20261225-2"></script>
-    <script src="assets/motion.js?v=20261228-25" defer></script>
+    <script src="assets/motion.js?v=20261228-26" defer></script>
   </body>
 </html>

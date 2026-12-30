@@ -63,7 +63,19 @@ button { color: inherit; }
 .top-tabs button:hover:not(:disabled) { color: var(--text); }
 .top-tabs button.is-active { background: var(--primary); color: #fff; }
 .top-tabs button:disabled { color: var(--muted-deep); font-weight: 500; cursor: not-allowed; }
-.top-tools { display: flex; gap: 8px; margin-left: auto; }
+.top-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+/* 文本 API 徽标（同 story 顶栏口径）：显当前配置名 + 模型 + 就绪点 */
+.api-chip {
+  display: inline-flex; align-items: center; gap: 7px; max-width: 280px;
+  padding: 7px 12px; border: 1px solid transparent; border-radius: 999px;
+  background: var(--surface); color: var(--text-soft);
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.api-chip:hover { border-color: var(--primary); color: var(--primary); }
+.api-chip .api-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-deep); flex: 0 0 auto; }
+.api-chip.is-ready .api-dot { background: var(--success, #168a5b); }
+.api-chip.is-error .api-dot { background: var(--danger); }
 .top-btn {
   width: 38px; height: 38px; display: grid; place-items: center;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);

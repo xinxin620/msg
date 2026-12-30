@@ -22,6 +22,8 @@
   const toastEl = document.getElementById("motionToast");
   const tabsEl = document.getElementById("tabs");
   const refreshBtn = document.getElementById("refreshBtn");
+  const apiChip = document.getElementById("apiChip");
+  const apiLabel = document.getElementById("apiLabel");
   const tabWork = document.getElementById("tabWork");
   const wfModal = document.getElementById("wfModal");
   const wfBody = document.getElementById("wfBody");
@@ -3739,11 +3741,27 @@
   }
 
   /* ================= 启动 ================= */
+  // 顶栏文本 API 徽标（同 story 页 refreshApiChip 口径）：显配置名 + 模型 + 就绪点
+  function refreshApiChip() {
+    if (!apiChip || !apiLabel) return;
+    if (!GEN || typeof GEN.previewConfig !== "function") {
+      apiChip.className = "api-chip is-error";
+      apiLabel.textContent = "生成层未加载";
+      return;
+    }
+    const info = GEN.previewConfig();
+    apiChip.className = "api-chip " + (info.ready ? "is-ready" : "is-error");
+    apiLabel.textContent = info.ready
+      ? `文本 API：${info.name}${info.model ? " · " + info.model : ""}`
+      : "文本 API 未就绪：" + (info.missing[0] || "请到设置·API设置配置");
+  }
+
   async function boot() {
     if (!MAP || !DATA || !AUD || !RENDER || !FS) {
       body.replaceChildren(el("p", "err", "依赖模块没加载全（motion-map/motion-data/motion-audio/story-fs/story-render），刷新试试"));
       return;
     }
+    refreshApiChip();
     try { state.skeletonId = localStorage.getItem(LS.skeleton) || ""; } catch (_) {}
     try { const bt = localStorage.getItem(LS.bgtier); state.bgTier = BG_TIERS[bt] ? bt : BG_TIER_DEFAULT; } catch (_) {}
 
@@ -3769,6 +3787,13 @@
       if (state.view === "work" && state.cur) consumeRetries();
     });
   }
+
+  apiChip?.addEventListener("click", () => {
+    window.open("../canvas/settings.html", "_blank", "noopener");
+  });
+  window.addEventListener("storage", (e) => {
+    if (e.key === "manshiguang:canvas-text-api-profiles") refreshApiChip();
+  });
 
   window.addEventListener("beforeunload", (e) => {
     if (state.dirty || state.busy.size) { e.preventDefault(); e.returnValue = ""; }
