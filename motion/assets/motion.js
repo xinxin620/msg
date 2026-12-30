@@ -2914,7 +2914,7 @@
     // 左列：编辑
     const left = el("div");
     const pw = el("div", "field");
-    pw.appendChild(el("label", null, "提示词正文（六段式英文。复制素材包去出词，或直接粘/改）"));
+    pw.appendChild(el("label", null, tr_ ? "提示词正文（复制素材包去出词，或直接粘/改）" : "提示词正文（六段式英文。复制素材包去出词，或直接粘/改）"));
     const ta = document.createElement("textarea");
     ta.className = "seg-ta";
     ta.rows = 10;
@@ -2923,16 +2923,18 @@
     ta.addEventListener("blur", () => { clearTimeout(segFlushTimer); flushSegs(); });
     pw.appendChild(ta);
     left.appendChild(pw);
-    const cw = el("div", "field");
-    cw.appendChild(el("label", null, "中文对照（可选）"));
-    const ta2 = document.createElement("textarea");
-    ta2.className = "seg-ta small";
-    ta2.rows = 4;
-    ta2.value = seg.contrast || "";
-    ta2.addEventListener("input", () => { seg.contrast = ta2.value; markDirty(); scheduleFlushSegs(); });
-    ta2.addEventListener("blur", () => { clearTimeout(segFlushTimer); flushSegs(); });
-    cw.appendChild(ta2);
-    left.appendChild(cw);
+    if (!tr_) {
+      const cw = el("div", "field");
+      cw.appendChild(el("label", null, "中文对照（可选）"));
+      const ta2 = document.createElement("textarea");
+      ta2.className = "seg-ta small";
+      ta2.rows = 4;
+      ta2.value = seg.contrast || "";
+      ta2.addEventListener("input", () => { seg.contrast = ta2.value; markDirty(); scheduleFlushSegs(); });
+      ta2.addEventListener("blur", () => { clearTimeout(segFlushTimer); flushSegs(); });
+      cw.appendChild(ta2);
+      left.appendChild(cw);
+    }
     const arow = el("div", "row");
     arow.appendChild(btn("btn-ghost btn-mini", "复制本段素材包", async () => {
       const pack = DATA.buildSegmentPack({
@@ -3482,7 +3484,7 @@
     const { images: imgs, hasDrive } = await segPromptImages(seg);
     note2(seg, "run", imgs.length ? `文本 API 出词中（附 ${imgs.length} 图）…` : "文本 API 出词中…");
     const sys = tpl ? injectBgTier(tpl.content) : (isTransfer()
-      ? "你是数字人动作迁移提示词写手。本段有驱动视频提供动作与时长：按素材包输出 H3 六段式英文提示词正文，只写该出现的角色/服装/场景/镜头，动作按驱动视频为准不要另编，另附中文对照块；只输出这两块，不要解释。"
+      ? "你是数字人动作迁移提示词写手。本段有驱动视频提供动作与时长：按素材包输出 H3 动作迁移提示词正文（默认中文），只写该出现的角色/服装/场景/镜头，动作按驱动视频为准不要另编；只输出提示词正文这一块，不要解释。"
       : "你是数字人短视频提示词写手。按素材包输出 H3 六段式英文提示词正文（含 Timeline），另附中文对照块；只输出这两块，不要解释。");
     // 附图＝给文本模型看真图写外观/场景；输出里的 <Picture N> 仍按素材包「已挂」顺序编号，
     // 与附图不是一一对应（附图只是视觉参考，末张若是驱动抽帧＝真实场景，供写 <Subject 2>）。
@@ -3505,10 +3507,14 @@
         note2(seg, "run", "纯文本重试中…");
         r = await GEN.generate({ system: sys, user: pack, maxTokens: 8192, signal: ctrl.signal });
       }
-      // 英文进 prompt（喂工作流）、中文对照进 contrast——整坨塞 prompt 会把汉字对照喂进视频模型
-      const split = RENDER && RENDER.splitBilingualBody ? RENDER.splitBilingualBody(r.content) : null;
-      seg.prompt = (split && split.en) ? split.en : String(r.content || "").trim();
-      if (split && split.zh) seg.contrast = split.zh;
+      // 动作迁移＝整块中文正文，不切双语（没有中文对照框）；对口型仍是英 en 进 prompt、中 zh 进 contrast
+      if (isTransfer()) {
+        seg.prompt = String(r.content || "").trim();
+      } else {
+        const split = RENDER && RENDER.splitBilingualBody ? RENDER.splitBilingualBody(r.content) : null;
+        seg.prompt = (split && split.en) ? split.en : String(r.content || "").trim();
+        if (split && split.zh) seg.contrast = split.zh;
+      }
       markDirty();
       note2(seg, "ok", "出词完成——检查后点「保存作品与段.md」");
       render();
