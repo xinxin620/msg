@@ -665,6 +665,46 @@
     return lines.join("\n");
   }
 
+  // 追加一条手动 IMG 条目（导演台「手动模式 · ＋ 新增条目」写盘用）：
+  // 产出必须能被 parseAssetPrompts 原样读回——`# <heading>` 段（缺则文末新建）→
+  // `## ID · 名` → `### 可复制提示词` → `> ` 引用正文行。已有同段则插到该段末尾。
+  function appendPromptItem(text, entry) {
+    const id = String(entry.id || "").trim();
+    if (!id) throw new Error("条目 ID 不能为空");
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const heading = String(entry.heading || "").trim();
+    const block = ["## " + id + (entry.name ? " · " + entry.name : "")];
+    if (entry.body) {
+      block.push("", "### 可复制提示词", "",
+        ...String(entry.body).replace(/\r\n?/g, "\n").split("\n").map((l) => (l.length ? "> " + l : ">")));
+    }
+    // 定位 heading 段（顶格 `# X`）：段尾＝下一个顶格 # 行或文末；无段则文末新建。
+    let secStart = -1;
+    if (heading) {
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (/^#\s/.test(lines[i]) && lines[i].trim().replace(/^#\s+/, "").trim() === heading) { secStart = i; break; }
+      }
+    }
+    const out = [];
+    if (secStart < 0) {
+      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      if (lines.length) lines.push("");
+      if (heading) out.push("# " + heading, "");
+      out.push(...block, "");
+      return lines.concat(out).join("\n");
+    }
+    let secEnd = lines.length;
+    for (let j = secStart + 1; j < lines.length; j++) {
+      if (/^#\s/.test(lines[j])) { secEnd = j; break; }
+    }
+    let insertAt = secEnd;
+    while (insertAt > secStart + 1 && !lines[insertAt - 1].trim()) insertAt--;
+    const tail = lines.slice(insertAt);
+    while (tail.length && !tail[0].trim()) tail.shift(); // 段尾空行已被 block 自带的 "" 接管
+    out.push(...lines.slice(0, insertAt), "", ...block, "", ...tail);
+    return out.join("\n");
+  }
+
   // 改条目的中文名（ID 不动，两份资产文件同用）：`##/###/#### ID · 名` 标题行只换 · 后段
   // （无 · 则补），「资产出项总表」同 ID 行的中文名格一并改。正文/引用块里的旧名措辞不碰
   // （改名以标题为准，正文是 AI 生成文）。找不到该 ID 抛中文；调用方传最新读到的全文。
@@ -860,5 +900,5 @@
     return (src.slice(0, idx) + src.slice(blockEnd)).replace(/\n+$/, "\n");
   }
 
-  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, filterPromptDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, renameItemName, mergePromptSections, splitBilingualBody, buildAdoptedManifest, formatAdoptedManifest, pickImgIds, imgTypeOf, parsePictureSlots, injectVoiceLines, replaceH3UnitBody, serializeH3Unit, removeH3UnitBlock, TAGS };
+  window.__MS_STORY_RENDER__ = { parseScreenplay, speakerColors, countStats, parseH3, parseVisualAssets, filterVisualDisabled, filterPromptDisabled, replaceVisualBody, parseAssetPrompts, replacePromptCopyBody, appendPromptItem, renameItemName, mergePromptSections, splitBilingualBody, buildAdoptedManifest, formatAdoptedManifest, pickImgIds, imgTypeOf, parsePictureSlots, injectVoiceLines, replaceH3UnitBody, serializeH3Unit, removeH3UnitBlock, TAGS };
 })();

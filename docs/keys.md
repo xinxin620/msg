@@ -57,7 +57,7 @@
 | 键 | 属主源文件 | 用途 |
 | --- | --- | --- |
 | `manshiguang:studio` | `studio.js` | 工作台 UI 状态 |
-| `story:projects`（**无 `manshiguang:` 前缀**） | `story-fs.js` | 项目注册表，存于下述 IndexedDB store（非 localStorage） |
+| `story:projects`（**无 `manshiguang:` 前缀**） | `story-fs.js` | 项目注册表 `[{token,name,createdAt,lastOpened,mode?}]`，存于下述 IndexedDB store（非 localStorage）；`mode`＝`flow`（一站式，缺省）/`manual`（手动模式），只切界面不动文件 |
 | `canvas-api-settings`（无前缀） | `api-profiles-patch.js` | bundle 旧版图片 API 配置兼容键 |
 | `ms_video_model` | bundle 内部 | 只读键，勿动 |
 | `manshiguang:task-jobs` | `task-jobs.js` | 任务冷数据 |

@@ -158,6 +158,16 @@
     await idbDelete(token);
   }
 
+  // 注册表条目补丁（现只用于 mode）：找不到 token 抛中文，静默成功＝界面以为切了。
+  async function updateProject(token, patch) {
+    const list = await listProjects();
+    const hit = list.find((item) => item.token === token);
+    if (!hit) throw new Error("项目不在注册表，无法更新");
+    Object.assign(hit, patch);
+    await saveProjects(list);
+    return hit;
+  }
+
   // 重命名：注册表与 token 记录里的 name 都要改，缺一边都会下次读回旧名。
   // 根 token（root:/mroot:）没有独立记录（句柄在对应 ROOT_KEYS 记录），只改注册表。
   async function renameProject(token, name) {
@@ -856,6 +866,7 @@
   window.__MS_STORY_FS__ = {
     listProjects,
     addProject,
+    updateProject,
     removeProject,
     renameProject,
     duplicateProject,

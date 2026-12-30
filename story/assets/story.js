@@ -27,6 +27,31 @@
     { id: "board", num: "03", label: "分镜制作与出片", desc: "H3 分镜工作台" },
   ];
 
+  /* ===== 项目模式（flow＝一站式默认，manual＝手动模式：自备剧本/图，只走手动路径）=====
+     mode 存项目注册表条目（story:projects）；缺省（老卡 / 扫盘新建）＝"flow"。
+     只切界面显示哪些阶段/视图/生成卡，磁盘文件一个不动，建好后可随时切。 */
+  const PROJECT_MODES = [
+    { id: "flow",   badge: "一站式", title: "一站式",   desc: "三阶段全流程：导入小说 → AI 提资产与出图 → 剧本转分镜出片" },
+    { id: "manual", badge: "手动",   title: "手动模式", desc: "自备剧本与图：只留生图提示词 · 资产确认台（手动上传）· 手动出片" },
+  ];
+  function projectMode(project) {
+    return project?.mode === "manual" ? "manual" : "flow";
+  }
+  function currentMode() {
+    return projectMode(state.projects.find((p) => p.token === state.token));
+  }
+  const isManualMode = () => currentMode() === "manual";
+  // 手动模式各阶段保留的视图 render 键（缺省＝全保留）。
+  const MANUAL_VIEWS = { assets: ["prompts", "confirm"], board: ["videoManual"] };
+  function activePhases() {
+    return isManualMode() ? PHASES.filter((p) => p.id !== "script") : PHASES;
+  }
+  function activeViews(phaseId) {
+    const all = PHASE_VIEWS[phaseId] || [];
+    const keep = isManualMode() ? MANUAL_VIEWS[phaseId] : null;
+    return keep ? all.filter((v) => keep.includes(v.render)) : all;
+  }
+
   // 单次输出上限默认值：网关不传 max_tokens 时常见只给 1~4K，整集剧本必被截断。
   const GEN_MAX_TOKENS_DEFAULT = 32000;
   // 03 剧本转分镜单独 64K：整集 9 单元实测 ≈23K token，思考模型再吃 2~5K，
@@ -500,8 +525,9 @@
     state.projects.forEach((p) => {
       const dir = dirNameOf(p.token);
       const label = p.name || "未命名项目";
-      // 卡片显示名与磁盘文件夹名不一致（改过名/复制过）时，括号补出实际指向。
-      items.push({ value: p.token, label: dir && dir !== label ? `${label}（指向 ${dir}）` : label, title: dir ? `磁盘文件夹：${dir}` : "" });
+      // 卡片显示名与磁盘文件夹名不一致（改过名/复制过）时，括号补出实际指向；手动模式补标。
+      const suffix = (dir && dir !== label ? `（指向 ${dir}）` : "") + (projectMode(p) === "manual" ? " · 手动" : "");
+      items.push({ value: p.token, label: label + suffix, title: dir ? `磁盘文件夹：${dir}` : "" });
     });
     const combo = comboSelect(items);
     combo.value = state.token || "__none";
@@ -530,6 +556,30 @@
     });
     bar.appendChild(el("span", "db-label", "项目"));
     bar.appendChild(sel.el);
+
+    // 模式徽标（当前项目）＝切换入口：点开弹框（预选当前值），只切界面不动文件。
+    const mode = currentMode();
+    const modeBtn = el("button", "db-mode-chip is-" + mode);
+    modeBtn.type = "button";
+    modeBtn.hidden = !state.token;
+    modeBtn.innerHTML = (PROJECT_MODES.find((m) => m.id === mode) || PROJECT_MODES[0]).badge;
+    modeBtn.title = "项目模式：" + (PROJECT_MODES.find((m) => m.id === mode) || PROJECT_MODES[0]).title
+      + "（点击切换，只影响页面显示，不动磁盘文件）";
+    modeBtn.addEventListener("click", async () => {
+      const project = state.projects.find((p) => p.token === state.token);
+      if (!project) return;
+      const picked = await openProjectModeModal({ title: "切换项目模式", subtitle: "只切换页面显示哪些阶段与卡片，本项目的文件一个不动", mode: projectMode(project) });
+      if (!picked || picked.mode === projectMode(project)) return;
+      try {
+        await FS.updateProject(project.token, { mode: picked.mode });
+        await loadProjects();
+        toast("已切换到「" + (PROJECT_MODES.find((m) => m.id === picked.mode) || {}).title + "」");
+        renderDesk();
+      } catch (error) {
+        toast("切换失败：" + (error?.message || error), true);
+      }
+    });
+    bar.appendChild(modeBtn);
     bar.appendChild(el("span", "db-spacer"));
 
     const refreshBtn = el("button", "btn-ghost db-btn", "刷新");
@@ -721,9 +771,11 @@
       });
       const dirName = dirNameOf(project.token);
       const isRootCard = FS.domainOfToken(project.token) === "story";
+      const pMode = PROJECT_MODES.find((m) => m.id === projectMode(project)) || PROJECT_MODES[0];
       card.innerHTML =
         '<div class="pc-top"><span class="pc-icon"><svg class="icon" aria-hidden="true"><use href="#s-icon-folder"></use></svg></span>' +
         `<span class="pc-name">${escapeHtml(project.name || "未命名项目")}</span>` +
+        `<span class="pc-mode-badge is-${pMode.id}" title="项目模式：${escapeHtml(pMode.title)}">${escapeHtml(pMode.badge)}</span>` +
         '<span class="pc-actions">' +
         `<button type="button" class="pc-act pc-edit" title="${isRootCard ? "重命名（含磁盘文件夹）" : "重命名卡片（不改磁盘目录名）"}"><svg class="icon" aria-hidden="true"><use href="#s-icon-edit"></use></svg></button>` +
         (isRootCard ? "" : '<button type="button" class="pc-act pc-dup" title="复制项目卡（同一目录，不复制剧情文件）"><svg class="icon" aria-hidden="true"><use href="#s-icon-copy"></use></svg></button>') +
@@ -880,6 +932,75 @@
     return name.slice(0, 60);
   }
 
+  /* ---- 项目模式弹框：新建（名称+二选一）与切换（只二选一）共用。
+     resolve({name?, mode})；取消/遮罩/Esc → null。遮罩模式仿 openManuDialog。 ---- */
+  function openProjectModeModal(opts) {
+    return new Promise((resolve) => {
+      document.querySelectorAll(".confirm-manu-modal").forEach((m) => m.remove());
+      let settled = false;
+      const finish = (val) => { if (!settled) { settled = true; resolve(val); } };
+      const overlay = el("div", "confirm-manu-modal");
+      const box = el("div", "confirm-manu-box np-modal");
+      box.innerHTML = `<strong style="display:block;margin:0 0 4px;font-size:15px;">${escapeHtml(opts.title)}</strong>`
+        + (opts.subtitle ? `<p class="np-sub">${escapeHtml(opts.subtitle)}</p>` : "");
+      let nameInp = null;
+      if (opts.withName) {
+        const row = el("div", "confirm-manu-row");
+        row.appendChild(el("label", "confirm-manu-label", "项目名（＝根目录下的文件夹名）"));
+        nameInp = el("input", "confirm-manu-input np-name");
+        nameInp.type = "text"; nameInp.autocomplete = "off"; nameInp.placeholder = "例：长夜将明";
+        row.appendChild(nameInp);
+        box.appendChild(row);
+      }
+      const cards = el("div", "np-cards");
+      let picked = opts.mode || "flow";
+      const chips = [];
+      PROJECT_MODES.forEach((m) => {
+        const chip = el("button", "np-card" + (m.id === picked ? " is-active" : ""));
+        chip.type = "button";
+        chip.innerHTML = `<span class="np-card-head"><b>${escapeHtml(m.title)}</b><span class="np-card-badge">${escapeHtml(m.badge)}</span></span><small>${escapeHtml(m.desc)}</small>`;
+        chip.addEventListener("click", () => {
+          picked = m.id;
+          chips.forEach((c) => c.classList.toggle("is-active", c === chip));
+        });
+        chips.push(chip);
+        cards.appendChild(chip);
+      });
+      box.appendChild(cards);
+      const actionsRow = el("div", "confirm-manu-actions");
+      const okBtn = el("button", "btn-primary np-ok", opts.withName ? "创建项目" : "保存");
+      okBtn.type = "button";
+      const cancelBtn = el("button", "btn-ghost confirm-manu-cancel", "取消");
+      cancelBtn.type = "button";
+      actionsRow.append(okBtn, cancelBtn);
+      box.append(actionsRow);
+      overlay.appendChild(box);
+      document.body.appendChild(overlay);
+      (nameInp || chips[0]).focus();
+      const close = () => {
+        overlay.remove();
+        document.removeEventListener("keydown", onKey);
+        finish(null);
+      };
+      const onKey = (e) => {
+        if (e.key === "Escape" && !openCombo) close();
+        else if (e.key === "Enter" && (!nameInp || e.target === nameInp)) okBtn.click();
+      };
+      overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+      document.addEventListener("keydown", onKey);
+      cancelBtn.addEventListener("click", close);
+      okBtn.addEventListener("click", () => {
+        if (nameInp) {
+          const name = safeProjectName(nameInp.value);
+          if (!name) { toast("项目名不能为空或只含非法字符", true); nameInp.focus(); return; }
+          finish({ name, mode: picked });
+        } else finish({ mode: picked });
+        overlay.remove();
+        document.removeEventListener("keydown", onKey);
+      });
+    });
+  }
+
   async function addProject() {
     // 未授权根：本次点击直接引导授权（picker 必须是 handler 里首个 await——
     // 前置 confirm/prompt 会消耗用户手势激活，之后弹框会被浏览器拒绝）。
@@ -895,26 +1016,31 @@
       }
       return null;
     }
-    // 本分支无系统弹框（授权走上分支），await 不消耗手势激活
+    // 本分支无系统弹框（授权走上分支），自制 modal 不消耗手势激活
     const sub = await FS.effectiveSubdir("story");
-    const input = window.prompt(sub ? `新项目名（将在 根目录\\${sub}\\ 下建同名文件夹）：` : "新项目名（将在根目录下建同名文件夹）：", "");
-    if (input == null) return null;
-    const name = safeProjectName(input);
-    if (!name) { toast("项目名不能为空或只含非法字符", true); return null; }
+    const picked = await openProjectModeModal({
+      withName: true,
+      title: "新建项目",
+      subtitle: sub ? `将在根目录「${sub}」下建同名文件夹` : "将在根目录下建同名文件夹",
+      mode: "flow",
+    });
+    if (!picked) return null;
+    const name = picked.name;
+    const mode = picked.mode;
     const rel = sub ? `${sub}/${name}` : name;
     try {
-      // 已有同名卡 → 复用（对齐旧「重复添加同一目录不产生第二张卡」）
+      // 已有同名卡 → 复用（对齐旧「重复添加同一目录不产生第二张卡」）；不改它已有的模式。
       const existing = (await FS.listProjects()).find((p) => p.token === FS.rootRelToken(rel));
       if (existing) {
         await FS.touchProject(existing.token);
         await loadProjects();
-        toast("项目「" + name + "」已存在，已定位");
+        toast("项目「" + name + "」已存在，已定位（模式不变）");
         return existing;
       }
       const token = await FS.ensureRootSubdir(rel); // 根下建文件夹，不弹系统框
-      await FS.addProject({ token, name, createdAt: Date.now(), lastOpened: Date.now() });
+      await FS.addProject({ token, name, createdAt: Date.now(), lastOpened: Date.now(), mode });
       await loadProjects();
-      toast("已添加项目「" + name + "」");
+      toast("已添加项目「" + name + "」（" + (PROJECT_MODES.find((m) => m.id === mode)?.title || mode) + "）");
       return { token, name };
     } catch (error) {
       // 缓存假阳性（根句柄在别处失效）：清缓存，引导下次点击走授权
@@ -988,15 +1114,21 @@
   }
 
   /* ===== 阶段 tab（大卡） ===== */
+  // 手动模式各阶段的「就绪」判据：视图 tab 是数据源的（确认台/手动出片非文件），改看底层文件。
+  const MANUAL_READY_FILES = { assets: ["资产生图提示词.md", "手动资产.md"], board: ["手动分镜.md"] };
   function phaseReady(phaseId) {
     const ep = currentEpisode();
     if (!ep) return false;
-    return PHASE_VIEWS[phaseId].some((v) => ep.files.has(v.name));
+    if (activeViews(phaseId).some((v) => ep.files.has(v.name))) return true;
+    return isManualMode() && (MANUAL_READY_FILES[phaseId] || []).some((f) => ep.files.has(f));
   }
 
   function renderPhaseCards() {
-    const row = el("div", "phase-cards");
-    PHASES.forEach((phase) => {
+    const phases = activePhases();
+    // 切项目/切模式后当前阶段可能不在列表里（如手动模式没有 01）：回落到第一项。
+    if (!phases.some((p) => p.id === state.phase)) { state.phase = phases[0].id; state.activeView = ""; }
+    const row = el("div", "phase-cards" + (isManualMode() ? " is-manual" : ""));
+    phases.forEach((phase) => {
       const card = el("button", "phase-card" + (phase.id === state.phase ? " is-active" : ""));
       card.type = "button";
       const ready = phaseReady(phase.id);
@@ -1014,12 +1146,40 @@
     body.appendChild(row);
   }
 
+  // 手动模式建集唯一入口（一站式走 01 导入卡建集）：写 手动分镜.md 占位头建夹
+  // （FS.writeText 自动逐级建目录），扫描后即出现在下拉并切为该集。
+  function newEpBtn() {
+    const btn = el("button", "btn-ghost db-btn db-add-ep", '<svg class="icon" aria-hidden="true"><use href="#s-icon-plus"></use></svg>新建一集');
+    btn.type = "button";
+    btn.title = "在 剧集/ 下新建 EPxxx 文件夹（放一个 手动分镜.md 占位），建好自动切到该集";
+    btn.addEventListener("click", async () => {
+      const name = nextEpName();
+      btn.disabled = true;
+      try {
+        await FS.writeText(state.token, `剧集/${name}/${MANUAL_BOARD_FILE}`,
+          `# 手动分镜 · ${name}\n\n> 本文件由「03 手动出片」的单元卡维护：每张「＋ 新增单元」在此追加一个 H3-UNIT-M 块。\n> 手改本文件刷新即生效（格式同 H3 分镜：## 单元ID · 标题 ＋ - 模式：/- 时长： ＋ ### H3 提示词 代码块）。\n`);
+        await scanEpisodes();
+        state.activeEp = name;
+        rememberActiveEp(name);
+        state.activeView = "";
+        toast(`已新建 ${name}`);
+        renderDesk();
+      } catch (error) {
+        toast("新建失败：" + (error?.message || error), true);
+        btn.disabled = false;
+      }
+    });
+    return btn;
+  }
+
   function renderEpRow() {
     const row = el("div", "ep-row");
     row.appendChild(el("span", "db-label", "本集"));
+    // 手动模式：01 导入卡（唯一建集入口）不存在，本行补「＋ 新建一集」。
+    if (isManualMode()) row.appendChild(newEpBtn());
     const items = state.episodes.length
       ? state.episodes.map((ep) => ({ value: ep.name, label: ep.name }))
-      : [{ value: "", label: "（还没有剧集，去 01 导入小说）" }];
+      : [{ value: "", label: isManualMode() ? "（还没有剧集，点右侧「＋ 新建一集」）" : "（还没有剧集，去 01 导入小说）" }];
     const combo = comboSelect(items);
     combo.value = state.episodes.length ? state.activeEp : "";
     combo.onChange(() => {
@@ -1069,10 +1229,23 @@
   /* ===== 阶段面板 ===== */
   function renderPhasePanel(panel) {
     panel.replaceChildren();
-    if (state.phase === "script") panel.appendChild(importCard());
-    if (state.phase === "assets") panel.appendChild(assetsMergedCard());
-    else GEN_TASKS[state.phase].forEach((task) => panel.appendChild(genCard(task)));
+    if (isManualMode()) panel.appendChild(manualHintCard(state.phase));
+    else {
+      if (state.phase === "script") panel.appendChild(importCard());
+      if (state.phase === "assets") panel.appendChild(assetsMergedCard());
+      else GEN_TASKS[state.phase].forEach((task) => panel.appendChild(genCard(task)));
+    }
     panel.appendChild(viewSection());
+  }
+
+  // 手动模式替代 AI 动作卡的说明卡：讲清这一页怎么手动喂料。
+  function manualHintCard(phaseId) {
+    const card = el("div", "task-card manual-hint-card");
+    const txt = phaseId === "assets"
+      ? '<strong>手动模式 · 资产</strong>不跑 AI 生成：在下方「生图提示词」点「＋ 新增条目」粘贴你在第三方工具得到的提示词；「资产确认台」用「＋ 新增卡片 / 上传并采用」把自己的图挂到资产上。出片时 03 按 ID 自动匹配这些图。'
+      : '<strong>手动模式 · 出片</strong>不跑「剧本转分镜」：下方「手动出片」用「＋ 新增单元」逐幕自建 H3 提示词，参考图从 02 已采用资产挑或传本地图，再逐单元出片。';
+    card.appendChild(el("div", "task-row manual-hint", txt));
+    return card;
   }
 
   /* ---- 导入小说（选择文件 / 粘贴文本，可勾选按章拆分多集） ---- */
@@ -2118,11 +2291,16 @@
   }
 
   /* ---- 阶段查看区（复用专用渲染器） ---- */
+  function noEpHint() {
+    return isManualMode()
+      ? "<strong>还没有剧集</strong>点上方「＋ 新建一集」先建一集。"
+      : "<strong>还没有剧集</strong>先在上方导入小说。";
+  }
   function viewSection() {
-    const views = PHASE_VIEWS[state.phase];
+    const views = activeViews(state.phase);
     const wrap = el("div", "view-section");
     if (!currentEpisode()) {
-      wrap.appendChild(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。"));
+      wrap.appendChild(el("div", "file-note", noEpHint()));
       return wrap;
     }
     if (!state.activeView || !views.some((v) => v.name === state.activeView)) {
@@ -2157,35 +2335,39 @@
   }
 
   async function loadView(host) {
-    const def = PHASE_VIEWS[state.phase].find((v) => v.name === state.activeView) || PHASE_VIEWS[state.phase][0];
+    const views = activeViews(state.phase);
+    const def = views.find((v) => v.name === state.activeView) || views[0];
     const ep = currentEpisode();
 
     // 确认台：非文件 tab，读同集的 资产生图提示词.md 当数据源，不走「缺文件」拦截。
     if (def.render === "confirm") {
       if (!ep) {
-        host.replaceChildren(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。"));
+        host.replaceChildren(el("div", "file-note", noEpHint()));
         return;
       }
-      if (!ep.files.has("资产生图提示词.md")) {
+      // 手动模式：缺文件也进空态（「＋ 新增卡片」可手动建），不硬拦。
+      if (!ep.files.has("资产生图提示词.md") && !isManualMode()) {
         host.replaceChildren(el("div", "file-note", `<strong>本集还没有 资产生图提示词.md</strong>资产生成卡切到「生图提示词」模式跑一次生成 IMG 条目后，这里就能出图与采用。`));
         return;
       }
-      host.replaceChildren(el("div", "file-note", "正在读取 资产生图提示词.md …"));
-      let data;
-      try {
-        data = await FS.readText(state.token, `剧集/${ep.name}/资产生图提示词.md`);
-      } catch (error) {
-        host.replaceChildren(el("div", "file-note", `<strong>读取失败</strong>${escapeHtml(error.message || error)}`));
-        return;
+      host.replaceChildren(el("div", "file-note", "正在整理资产…"));
+      let text = "";
+      if (ep.files.has("资产生图提示词.md")) {
+        try {
+          text = (await FS.readText(state.token, `剧集/${ep.name}/资产生图提示词.md`)).text;
+        } catch (error) {
+          host.replaceChildren(el("div", "file-note", `<strong>读取失败</strong>${escapeHtml(error.message || error)}`));
+          return;
+        }
       }
-      renderConfirm(host, data.text);
+      renderConfirm(host, text);
       return;
     }
 
     // 出片：非文件 tab，数据源是本集 H3分镜.md 的单元；H3分镜.md 没就绪时先提示去分镜。
     if (def.render === "video") {
       if (!ep) {
-        host.replaceChildren(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。"));
+        host.replaceChildren(el("div", "file-note", noEpHint()));
         return;
       }
       if (!ep.files.has("H3分镜.md")) {
@@ -2209,7 +2391,7 @@
     // 读不到就传空文，让渲染器显示空态 +「＋ 新增单元」。
     if (def.render === "videoManual") {
       if (!ep) {
-        host.replaceChildren(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。"));
+        host.replaceChildren(el("div", "file-note", noEpHint()));
         return;
       }
       let manualText = "";
@@ -2227,18 +2409,22 @@
     }
 
     host.replaceChildren(el("div", "file-note", "正在读取 " + escapeHtml(def.name) + "…"));
-    if (!ep?.files.has(def.name)) {
+    // 手动模式生图提示词视图：缺文件不拦，传空文进 renderPrompts（那里给「＋ 新增条目」出口）。
+    const manualPrompts = isManualMode() && def.render === "prompts";
+    if (!ep?.files.has(def.name) && !manualPrompts) {
       host.replaceChildren(
         el("div", "file-note", `<strong>本集还没有 ${escapeHtml(def.name)}</strong>${missingHint(def.render)}`),
       );
       return;
     }
-    let data;
-    try {
-      data = await FS.readText(state.token, `剧集/${ep.name}/${def.name}`);
-    } catch (error) {
-      host.replaceChildren(el("div", "file-note", `<strong>读取失败</strong>${escapeHtml(error.message || error)}`));
-      return;
+    let data = { text: "", lastModified: 0 };
+    if (ep?.files.has(def.name)) {
+      try {
+        data = await FS.readText(state.token, `剧集/${ep.name}/${def.name}`);
+      } catch (error) {
+        host.replaceChildren(el("div", "file-note", `<strong>读取失败</strong>${escapeHtml(error.message || error)}`));
+        return;
+      }
     }
     if (def.render === "screenplay") renderScreenplay(host, data.text);
     else if (def.render === "h3") renderH3(host, data.text);
@@ -2264,7 +2450,9 @@
     if (kind === "screenplay") return "在上方「小说转剧本」生成，确认后可保存到本集。";
     if (kind === "h3") return "在「分镜制作与出片」跑「剧本转分镜」，产出后自动按 H3-UNIT 渲染。";
     if (kind === "visual") return "在「资产提炼与出图」把资产生成卡切到「视觉设定」模式跑一次，产出后按人物/场景/道具分组显示。";
-    if (kind === "prompts") return "「资产提炼与出图」把资产生成卡切到「生图提示词」模式跑一次（输入选 视觉设定.md，规格下拉选完直接生成），产出 IMG 项与可复制正文。";
+    if (kind === "prompts") return isManualMode()
+      ? "点「＋ 新增条目」把第三方 AI 出的生图提示词粘贴进来（ID 建议按 IMG-CHAR/CREA/LOC/PROP 前缀，自动归类）。"
+      : "「资产提炼与出图」把资产生成卡切到「生图提示词」模式跑一次（输入选 视觉设定.md，规格下拉选完直接生成），产出 IMG 项与可复制正文。";
     return "把文件放进本集目录后点上方刷新。";
   }
 
@@ -2841,7 +3029,24 @@
       (disabledCount ? `<span class="sp-stat is-warn"><b>${disabledCount}</b>已禁用</span>` : "");
     content.appendChild(statBar);
 
+    // 手动模式：常驻「＋ 新增条目」——粘贴第三方 AI 的生图提示词，写回 资产生图提示词.md。
+    if (isManualMode()) {
+      const addBar = el("div", "pi-addbar");
+      const addBtn = el("button", "btn-primary pi-add-entry", "＋ 新增条目");
+      addBtn.type = "button";
+      addBtn.title = "手动登记一条 IMG 资产与可复制提示词（ID 需 IMG- 开头，按 IMG-CHAR/LOOK/CREA/LOC/PROP 前缀自动归类）";
+      // 存完走 refreshViewMissing：既重读查看区，也把 tab 上的「· 缺」标撤掉。
+      addBtn.addEventListener("click", () => openPromptAddDialog(ep, () => refreshViewMissing()));
+      addBar.appendChild(addBtn);
+      addBar.appendChild(el("span", "task-hint", "把第三方工具出的提示词贴进来，资产确认台即可挂图采用；不需要 AI 生成。"));
+      content.appendChild(addBar);
+    }
+
     if (!parsed.items.length) {
+      if (isManualMode()) {
+        content.appendChild(el("div", "file-note", "<strong>还没有条目</strong>点上方「＋ 新增条目」粘贴第三方生图提示词；或到「资产确认台」直接新增卡片并上传图。"));
+        return;
+      }
       content.appendChild(el("div", "file-note", "<strong>没解析出 IMG- 条目</strong>用上方资产生成卡的「生图提示词」模式，按人物/生物/场景/道具页签分别生成。原文预览："));
       content.appendChild(el("div", "file-raw", escapeHtml(text)));
       return;
@@ -2865,6 +3070,7 @@
       genBtn.type = "button";
       genBtn.title = "用当前出图后端（图片 API / ComfyUI，配置在「资产确认台」顶部）按这条正文生成一张图并采用；结果缩略显示在本行，可点开预览";
       if (!has || off) genBtn.disabled = true;
+      if (isManualMode()) genBtn.hidden = true; // 手动模式不在这里出图（图到确认台上传采用）
       const editBtn = el("button", "pi-act pi-edit", "编辑");
       editBtn.type = "button";
       editBtn.title = "改这条的可复制提示词正文（保存写回 资产生图提示词.md，确认台出图即用新正文）";
@@ -3032,6 +3238,95 @@
       group.list.forEach((item) => renderOne(item, groupHost));
       block.appendChild(groupHost);
       content.appendChild(block);
+    });
+  }
+
+  // 手动模式「＋ 新增条目」弹框：填 ID/名/类型 + 贴第三方提示词正文，写回 资产生图提示词.md。
+  // ID 归一化：大写、缺 IMG- 前缀自动补；类型下拉只作归类提示，最终以 ID 前缀为准（classifyAssetItem 同口径）。
+  function openPromptAddDialog(ep, reload) {
+    document.querySelectorAll(".confirm-manu-modal").forEach((m) => m.remove());
+    const overlay = el("div", "confirm-manu-modal");
+    const box = el("div", "confirm-manu-box np-modal");
+    box.innerHTML = "<strong style='display:block;margin:0 0 14px;font-size:15px;'>新增生图提示词条目</strong>";
+    const field = (label) => {
+      const row = el("div", "confirm-manu-row");
+      row.appendChild(el("label", "confirm-manu-label", label));
+      const inp = el("input", "confirm-manu-input");
+      inp.type = "text"; inp.autocomplete = "off";
+      row.appendChild(inp);
+      box.appendChild(row);
+      return inp;
+    };
+    const idInp = field("ID（必填，IMG- 开头，例：IMG-CHAR-001）");
+    const nameInp = field("名称（可选）");
+    const typeRow = el("div", "confirm-manu-row");
+    typeRow.appendChild(el("label", "confirm-manu-label", "类型（按 ID 前缀自动认，认不出按这里归段）"));
+    const typeCombo = comboSelect([
+      { value: "auto", label: "（自动按 ID 前缀）" },
+      ...ASSET_TYPES.map((t) => ({ value: t.id, label: t.label })),
+    ]);
+    typeCombo.value = "auto";
+    typeCombo.el.classList.add("confirm-manu-tag");
+    typeRow.appendChild(typeCombo.el);
+    box.appendChild(typeRow);
+    const taRow = el("div", "confirm-manu-row confirm-manu-tarow");
+    taRow.appendChild(el("label", "confirm-manu-label", "可复制提示词正文（整段粘进来；中英对照＝英文段空一行中文段，出图喂英文段）"));
+    const ta = document.createElement("textarea");
+    ta.className = "confirm-manu-textarea";
+    ta.rows = 7;
+    ta.placeholder = "例：A young woman with long black hair, wearing a red hanfu, full body, front view, white background…";
+    taRow.appendChild(ta);
+    box.appendChild(taRow);
+    const actionsRow = el("div", "confirm-manu-actions");
+    const saveBtn = el("button", "btn-primary confirm-manu-save", "保存");
+    saveBtn.type = "button";
+    const cancelBtn = el("button", "btn-ghost confirm-manu-cancel", "取消");
+    cancelBtn.type = "button";
+    actionsRow.append(saveBtn, cancelBtn);
+    box.appendChild(actionsRow);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    idInp.focus();
+    const close = () => {
+      overlay.remove();
+      document.removeEventListener("keydown", onKey);
+    };
+    const onKey = (e) => { if (e.key === "Escape" && !openCombo) close(); };
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+    document.addEventListener("keydown", onKey);
+    cancelBtn.addEventListener("click", close);
+    saveBtn.addEventListener("click", async () => {
+      let id = idInp.value.trim().toUpperCase().replace(/[^A-Z0-9\-_/]/g, "");
+      if (!id) { toast("ID 不能为空", true); idInp.focus(); return; }
+      if (!id.startsWith("IMG-")) id = "IMG-" + id;
+      const body = ta.value.trim();
+      const typeId = typeCombo.value === "auto"
+        ? (ASSET_TYPES.find((t) => t.idRe.test(id)) || {}).id
+        : typeCombo.value;
+      const heading = (ASSET_TYPES.find((t) => t.id === typeId) || {}).heading || "未分类";
+      saveBtn.disabled = true;
+      try {
+        const rel = `剧集/${ep.name}/资产生图提示词.md`;
+        let cur = "";
+        try { cur = (await FS.readText(state.token, rel)).text; } catch (error) {
+          if (error?.name !== "NotFoundError") throw error;
+          cur = "# 手动生图提示词\n\n> 由 02「生图提示词 · ＋ 新增条目」维护：`# 类型类` 分段，条目 `## IMG-ID · 名` ＋ `### 可复制提示词` 引用正文。\n";
+        }
+        if (RENDER.parseAssetPrompts(cur).items.some((i) => i.id === id)) {
+          toast(`条目 ${id} 已存在，直接编辑那条或换个 ID`, true);
+          saveBtn.disabled = false;
+          return;
+        }
+        const next = RENDER.appendPromptItem(cur, { id, name: nameInp.value.trim().slice(0, 100), heading, body });
+        await FS.writeText(state.token, rel, next);
+        await rescanEpisodeFiles(ep.name);
+        toast(`已新增 ${id}`);
+        close();
+        reload();
+      } catch (error) {
+        toast("保存失败：" + (error?.message || error), true);
+        saveBtn.disabled = false;
+      }
     });
   }
 
@@ -4105,11 +4400,12 @@
   }
 
   async function renderConfirm(host, text) {
+    const manualMode = isManualMode(); // 手动模式不出图：批量栏撤掉、状态文案改「待上传」（statBar 先于 batch 构建，声明必须在这里）
     // 轻量加载态：一行居中小字，不用 .file-note 那种 40px 虚线大框（读已采用图期间一闪，大框很突兀）。
     host.replaceChildren(el("div", "confirm-loading", "正在整理资产…"));
     const ep = currentEpisode();
     if (!ep) {
-      host.replaceChildren(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。"));
+      host.replaceChildren(el("div", "file-note", noEpHint()));
       return;
     }
     const parsed = RENDER.parseAssetPrompts(text);
@@ -4131,7 +4427,9 @@
       const empty = el("div", "confirm-empty-manual");
       empty.appendChild(el("div", "file-note",
         "<strong>还没有 IMG- 条目</strong>" +
-        "先用资产生成卡「生图提示词」模式生成 <b>资产生图提示词.md</b>，或点下方按钮手动新增卡片。"
+        (isManualMode()
+          ? "到「生图提示词」页签点「＋ 新增条目」粘贴第三方提示词，或点下方按钮直接建卡并上传图。"
+          : "先用资产生成卡「生图提示词」模式生成 <b>资产生图提示词.md</b>，或点下方按钮手动新增卡片。")
       ));
       const emptyAdd = el("button", "btn-primary confirm-add-manu", "＋ 新增卡片");
       emptyAdd.type = "button";
@@ -4169,7 +4467,7 @@
     statBar.innerHTML =
       `<span class="sp-stat"><b>${items.length}</b>IMG 项</span>` +
       `<span class="sp-stat"><b>${adoptedCount}</b>已采用</span>` +
-      `<span class="sp-stat${adoptedCount < items.length ? " is-warn" : ""}"><b>${items.length - adoptedCount}</b>待出图</span>`;
+      `<span class="sp-stat${adoptedCount < items.length ? " is-warn" : ""}"><b>${items.length - adoptedCount}</b>${manualMode ? "待上传" : "待出图"}</span>`;
 
     const abortBtn = el("button", "btn-ghost btn-danger confirm-abort", "停止生成");
     abortBtn.type = "button";
@@ -4188,7 +4486,8 @@
     host.appendChild(statBar);
 
     // 批量栏：出图后端切换（图片 API / ComfyUI）+ ComfyUI 工作流下拉 + 生成已勾缺图 / 全勾 / 全不勾 / 停止。
-    const batch = el("div", "confirm-batch");
+    // 手动模式＝纯手动：出图后端与批量生成整段撤掉，只留「＋ 新增卡片」（图靠各卡「上传并采用」）。
+    const batch = el("div", "confirm-batch" + (manualMode ? " is-manual" : ""));
 
     const backRow = el("div", "confirm-backrow");
     backRow.appendChild(el("span", "task-label", "出图后端"));
@@ -4321,7 +4620,7 @@
     addManuBtn.addEventListener("click", () => {
       if (!state.token) { toast("先选择一个项目", true); return; }
       const curEp = currentEpisode();
-      if (!curEp) { toast("还没有剧集，请先导入小说", true); return; }
+      if (!curEp) { toast(isManualMode() ? "还没有剧集，先点上方「＋ 新建一集」" : "还没有剧集，请先导入小说", true); return; }
       openManuDialog(curEp.name);
     });
 
@@ -4459,7 +4758,8 @@
       imgWfParams.reload();
       loadComfyWorkflows();
     });
-    if (confirmBackend === "comfy") { try { loadComfyWorkflows(); } catch (e) { wfNote.textContent = "读工作流失败：" + (e?.message || e); } }
+    if (manualMode) { /* 手动模式不出图：后端清单不加载（批量栏已整段隐藏） */ }
+    else if (confirmBackend === "comfy") { try { loadComfyWorkflows(); } catch (e) { wfNote.textContent = "读工作流失败：" + (e?.message || e); } }
     else { try { loadApiTransits(); } catch (e) { toast("读图片 API 中转失败：" + (e?.message || e), true); } }
 
     const grid = el("div", "confirm-grid");
@@ -4863,10 +5163,12 @@
 
     const meta = el("div", "confirm-meta");
     // 批量勾选：勾上=参与「生成已勾缺图」，不勾=批量跳过这张。默认给「有正文且没采用」打勾。
-    // 手动卡（isManual）不参与批量生成，隐藏复选框。
+    // 手动卡（isManual）不参与批量生成，隐藏复选框；手动模式项目整板不出图（noGen），
+    // 但条目卡仍是 资产生图提示词.md 的 IMG 项——编辑/删除语义照旧，别混进 isManu。
     const isManu = !!item.isManual;
+    const noGen = isManu || isManualMode();
     let check = null;
-    if (!isManu) {
+    if (!noGen) {
       check = el("input", "confirm-check");
       check.type = "checkbox";
       check.checked = !!item.body && !adopted[item.id];
@@ -4882,7 +5184,8 @@
       if (t) meta.appendChild(el("span", "confirm-tag", escapeHtml(t.heading || t.label)));
     }
     meta.appendChild(el("span", "ai-name", escapeHtml(item.name || "")));
-    meta.appendChild(el("span", "confirm-status", adopted[item.id] ? "已采用" : item.body ? "待出图" : "缺正文"));
+    meta.appendChild(el("span", "confirm-status", adopted[item.id] ? "已采用"
+      : isManualMode() ? (item.body ? "待上传图" : "缺提示词") : item.body ? "待出图" : "缺正文"));
     // 「已禁用出片」徽标：常建、hidden 控显——切换时就地翻转,不重渲整板。
     const exportBadge = el("span", "confirm-tag confirm-tag-export", "已禁用出片");
     exportBadge.title = "该资产已禁用出片：不进「03 出片」的参考图/挂图（不影响本卡在 02 的出图）。点「启用出片」恢复。";
@@ -4911,8 +5214,8 @@
     const actions = el("div", "confirm-actions");
     const genBtn = el("button", "btn-primary confirm-gen", "生成");
     genBtn.type = "button";
-    if (!isManu && !item.body) { genBtn.disabled = true; genBtn.textContent = "缺正文"; genBtn.title = "该条没有可复制提示词正文，去资产生成卡「生图提示词」模式补一条"; }
-    else if (isManu) { genBtn.style.display = "none"; } // 手动卡：已有图直接采用，不需要再生成
+    if (noGen) { genBtn.style.display = "none"; } // 手动卡/手动模式项目：不出图，图靠「上传并采用」
+    else if (!item.body) { genBtn.disabled = true; genBtn.textContent = "缺正文"; genBtn.title = "该条没有可复制提示词正文，去资产生成卡「生图提示词」模式补一条"; }
     const upBtn = el("button", "btn-ghost confirm-upload", "上传并采用");
     upBtn.type = "button";
     upBtn.title = "不想让 AI 生成？选一张本地图直接采用为该资产";
@@ -5647,7 +5950,7 @@
     const manual = !!opts.manual;
     host.replaceChildren(el("div", "confirm-loading", "正在整理分镜单元…"));
     const ep = currentEpisode();
-    if (!ep) { host.replaceChildren(el("div", "file-note", "<strong>还没有剧集</strong>先在上方导入小说。")); return; }
+    if (!ep) { host.replaceChildren(el("div", "file-note", noEpHint())); return; }
     const parsed = RENDER.parseH3(text);
     const seen = new Set();
     const units = parsed.units.filter((u) => (seen.has(u.id) ? false : (seen.add(u.id), true)));
