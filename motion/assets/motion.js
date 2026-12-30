@@ -2374,9 +2374,12 @@
 
     const fields = el("div", "fields");
     const wfF = el("div", "field");
-    wfF.appendChild(el("label", null, "视频工作流（模板置顶；原始＝画布 ComfyUI 设置里勾选过的）"));
+    const wfLabel = el("label", null, "视频工作流（模板置顶）");
+    wfLabel.title = "原始＝画布 ComfyUI 设置里勾选过的工作流";
+    wfF.appendChild(wfLabel);
     const SEL = window.__MS_WF_SELECT__;
     const wfSel = document.createElement("select");
+    wfSel.className = "wf-sel";
     const ph = el("option", null, state.wfList.length || state.wfTpls.length ? "（选工作流）" : "（画布里没勾选任何出视频的工作流）");
     ph.value = "";
     wfSel.appendChild(ph);
@@ -2439,7 +2442,10 @@
         : `文本 API 未就绪：${pc.name || "—"}（缺 ${pc.missing.join("、")}，去 设置→API设置）`;
       skF.appendChild(el("span", "hint" + (pc.ready ? "" : " warn"), bit));
     }
-    fields.appendChild(skF);
+    // 骨架＋背景档绑成一组：工作流栏名长时整组换行，背景档不会单独掉到下一行
+    const skPair = el("div", "field-pair");
+    skPair.appendChild(skF);
+    fields.appendChild(skPair);
     // 动作迁移专属：背景档下拉（决定骨架 {{BG_TIER}} 注入哪一档 <Subject 2>）。
     // 只在选中骨架真含占位符时显——没选骨架时它是死的，摆出来会被当成「没选却被固定」
     const skTplText = state.skeletonId && GEN ? (GEN.templateById(state.skeletonId) || {}).content || "" : "";
@@ -2459,7 +2465,7 @@
         try { localStorage.setItem(LS.bgtier, state.bgTier); } catch (_) {}
       });
       btF.appendChild(btSel);
-      fields.appendChild(btF);
+      skPair.appendChild(btF);
     }
     box.appendChild(fields);
 
