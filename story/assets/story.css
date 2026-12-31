@@ -725,6 +725,13 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .wf-note { margin: 0; font-size: 12px; color: var(--muted); flex: 1 1 240px; }
 .wf-actions { display: flex; gap: 8px; align-items: center; margin-left: auto; }
 .wf-body { display: flex; flex-direction: column; align-items: stretch; gap: 10px; overflow: auto; padding: 2px; }
+/* 弹层滚动条：去浏览器默认粗灰 track，改细窄透明轨道 + 深色圆角滑块（对齐数字人观感） */
+.wf-body, .wf-sheet { scrollbar-width: thin; scrollbar-color: rgba(26, 26, 26, 0.28) transparent; }
+.wf-body::-webkit-scrollbar, .wf-sheet::-webkit-scrollbar { width: 10px; height: 10px; }
+.wf-body::-webkit-scrollbar-track, .wf-sheet::-webkit-scrollbar-track { background: transparent; }
+.wf-body::-webkit-scrollbar-thumb, .wf-sheet::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 99px; background: rgba(26, 26, 26, 0.28); background-clip: padding-box; }
+.wf-body::-webkit-scrollbar-thumb:hover, .wf-sheet::-webkit-scrollbar-thumb:hover { background: rgba(26, 26, 26, 0.45); background-clip: padding-box; }
+.wf-body::-webkit-scrollbar-corner, .wf-sheet::-webkit-scrollbar-corner { background: transparent; }
 .wf-conc-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .wf-conc-row .task-hint { font-size: 12px; color: var(--muted); }
 .wf-params-note { font-size: 12px; color: var(--muted); }
@@ -753,7 +760,9 @@ button { color: inherit; font: inherit; cursor: pointer; }
 :is(.wf-sheet, .wf-body) .wp-all[open] > summary, :is(.wf-sheet, .wf-body) .wp-pins[open] > summary { margin-bottom: 8px; }
 /* 分组开关 + 以连线为准（面板顶部两行）：标题独占一行，按钮在下面 flex-wrap（画布同款），长组名不顶歪标题 */
 :is(.wf-sheet, .wf-body) .wp-groups { display: flex; flex-direction: column; gap: 6px; }
-:is(.wf-sheet, .wf-body) .wp-group-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+:is(.wf-sheet, .wf-body) .wp-group-pills { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* 03 弹层胶囊容器 story.js 用 el("div","row")，story.css 无全局 .row → 补 flex+gap（对齐数字人 .row gap:10px） */
+:is(.wf-sheet, .wf-body) .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 /* 分组胶囊对齐数字人 .chip：启用＝深色实心（黑底白字），非浅蓝描边；覆盖 .btn-ghost/.confirm-back */
 :is(.wf-sheet, .wf-body) .wp-group {
   border: 1px solid var(--border-strong); border-radius: 999px; padding: 5px 14px;
