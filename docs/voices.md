@@ -47,6 +47,9 @@
   `chat/completions` 挂 TTS 是歧途（voice 一律 invalid）。映射：speed→rate(0.5~2)、vol×50→volume、半音 pitch→倍率 `1+p/24`、emotion→`instruction`。
 - **instruction＝千问的语气/角色/方言自由指令**（卡上「指令」框，`card.instruction`）：自然语言一句（实测「缓慢低沉老年男声」同句 output_tokens 34→83）。
   上限 100 字符（汉字计 2，voice-tts 按权重截断）；填了它就不套 emotion 枚举。仅 Qwen 协议读它。
+- **造新音色 ID 在 Token Plan 上不可行**（文档称 qwen-audio 支持复刻/设计，实为百炼按量的 `qwen-voice-enrollment`）：
+  套餐 key `/compatible-mode/v1/models` 仅 25 个模型（音频＝tts-plus/realtime-plus/asr-flash，无注册类）；create_voice 9 模型名×6 路径全 404，百炼网关 `dashscope.aliyuncs.com` 拿 sk-sp＝401。
+  真造需按量 sk- key（北京地域）。文本内嵌 `[gasp]` 类标签：token 数随标签浮动但同标签复跑方差更大（66/56），**不可复现，不接**。
 - CORS 失败回退本机 `/__textapi/proxy?url=`；两条路都败 throw 中文。裸 PCM 补 WAV 头（24k 单声道）；返回内存 Blob（无远端 url）。
 - `synthesize()` 带 `signal`：卡上停止＝ctrl.abort＋台账 `requestStop`；心跳 2s 仅本页 running 时跑。
 

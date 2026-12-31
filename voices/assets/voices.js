@@ -871,7 +871,7 @@
     if (voiceSrc === "design") {
       const prof = profileForCard(voiceCard);
       if (isQwenProfile(prof)) {
-        tabNotice(host, "千问平台有音色设计 API，但 Token Plan 套餐网关未开放 voice-enrollment 模型（实测 Model not exist），造不了新音色 ID。想换语气/年龄感/方言，用卡上「指令」框写自然语言（走 input.instruction，实测生效）；要挑音色去「预设」表的 599 条现成音色。", true);
+        tabNotice(host, "官方文档说 qwen-audio 支持音色复刻/设计——那是「百炼按量」的 qwen-voice-enrollment 模型。你这把 Token Plan key 的模型清单（实测 25 个）里没有注册类模型，create_voice 各路径全 404，造不了新音色 ID。要真造：在 设置→API 设置 加一把百炼按量 sk- key（北京地域）。本套餐下换语气/年龄/方言用卡上「指令」框（实测生效），挑现成音色去「预设」599 条。", true);
         return;
       }
       if (!isMiniMaxProfile(prof)) {
