@@ -730,33 +730,38 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .wf-params-note { font-size: 12px; color: var(--muted); }
 .wf-panel .btn-mini { padding: 6px 12px; font-size: 12px; border-radius: 9px; }
 .wf-params-clear { margin-left: auto; }
-/* ComfyUI 工作流参数面板（照画布 comfy-node：常用参数 + 全部参数 + ☆置顶） */
-.wf-sheet { width: 100%; display: flex; flex-direction: column; gap: 10px; }
-.wf-sheet .wp-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; }
-.wf-sheet .wp-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.wf-sheet .wp-cap { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.wf-sheet .wp-label { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wf-sheet .wp-cap-act { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
-.wf-sheet .wp-param { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.wf-sheet .wp-input { flex: 1 1 auto; width: 100%; min-width: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12px; }
-.wf-sheet select.wp-input { width: 100%; max-width: 100%; }
-.wf-sheet .wp-num { flex: 0 0 62px; width: 62px; }
-.wf-sheet .wp-rng { flex: 1 1 auto; min-width: 0; accent-color: var(--primary); }
-.wf-sheet input[type="checkbox"].wp-check { width: 16px; height: 16px; accent-color: var(--primary); }
-.wf-sheet .wp-pin { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 8px; padding: 2px 6px; font-size: 11px; cursor: pointer; white-space: nowrap; }
-.wf-sheet .wp-pin.is-on { border-color: var(--primary); color: var(--primary); background: rgba(33, 113, 204, 0.1); font-weight: 600; }
-.wf-sheet .wp-move { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 6px; padding: 2px 5px; font-size: 11px; cursor: pointer; }
-.wf-sheet .wp-move:disabled { opacity: 0.35; cursor: default; }
-.wf-sheet .wp-all > summary, .wf-sheet .wp-pins > summary { display: inline-block; width: fit-content; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); }
-.wf-sheet .wp-all[open] > summary, .wf-sheet .wp-pins[open] > summary { margin-bottom: 8px; }
+/* ComfyUI 工作流参数面板（照画布 comfy-node：常用参数 + 全部参数 + ☆置顶）——
+   同一套规则服务两处：02 行内 .wf-sheet 与 03 弹层 #wfBody，选择器统一用 :is 双覆盖 */
+:is(.wf-sheet, .wf-body) .wp-pins, :is(.wf-sheet, .wf-body) .wp-all { width: 100%; }
+:is(.wf-sheet, .wf-body) .hint { color: var(--muted); font-size: 12px; }
+:is(.wf-sheet, .wf-body) .wp-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; }
+:is(.wf-sheet, .wf-body) .wp-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+:is(.wf-sheet, .wf-body) .wp-cap { display: flex; align-items: center; gap: 6px; min-width: 0; }
+:is(.wf-sheet, .wf-body) .wp-label { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:is(.wf-sheet, .wf-body) .wp-cap-act { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
+:is(.wf-sheet, .wf-body) .wp-param { display: flex; align-items: center; gap: 6px; min-width: 0; }
+:is(.wf-sheet, .wf-body) .wp-input { flex: 1 1 auto; width: 100%; min-width: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px; }
+:is(.wf-sheet, .wf-body) select.wp-input { width: 100%; max-width: 100%; }
+:is(.wf-sheet, .wf-body) .wp-num { flex: 0 0 62px; width: 62px; }
+:is(.wf-sheet, .wf-body) .wp-rng { flex: 1 1 auto; min-width: 0; accent-color: var(--primary); }
+:is(.wf-sheet, .wf-body) input[type="checkbox"].wp-check { width: 16px; height: 16px; accent-color: var(--primary); }
+:is(.wf-sheet, .wf-body) .wp-pin { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 8px; padding: 2px 6px; font-size: 11px; cursor: pointer; white-space: nowrap; }
+:is(.wf-sheet, .wf-body) .wp-pin.is-on { border-color: var(--primary); color: var(--primary); background: rgba(33, 113, 204, 0.1); font-weight: 600; }
+:is(.wf-sheet, .wf-body) .wp-move { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 6px; padding: 2px 5px; font-size: 11px; cursor: pointer; }
+:is(.wf-sheet, .wf-body) .wp-move:disabled { opacity: 0.35; cursor: default; }
+:is(.wf-sheet, .wf-body) .wp-all > summary, :is(.wf-sheet, .wf-body) .wp-pins > summary { display: inline-block; width: fit-content; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); }
+:is(.wf-sheet, .wf-body) .wp-all[open] > summary, :is(.wf-sheet, .wf-body) .wp-pins[open] > summary { margin-bottom: 8px; }
 /* 分组开关 + 以连线为准（面板顶部两行）：标题独占一行，按钮在下面 flex-wrap（画布同款），长组名不顶歪标题 */
-.wf-sheet .wp-groups { display: flex; flex-direction: column; gap: 6px; }
-.wf-sheet .wp-group-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.wf-sheet .wp-group-reset { padding: 4px 10px; font-size: 11px; opacity: 0.75; }
-.wf-sheet .wp-auth { display: inline-flex; align-items: center; gap: 6px; width: fit-content; cursor: pointer; }
-@media (max-width: 1100px) { .wf-sheet .wp-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 860px) { .wf-sheet .wp-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .wf-sheet .wp-row { grid-template-columns: 1fr; } }
+:is(.wf-sheet, .wf-body) .wp-groups { display: flex; flex-direction: column; gap: 6px; }
+:is(.wf-sheet, .wf-body) .wp-group-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+:is(.wf-sheet, .wf-body) .wp-group-reset { padding: 4px 10px; font-size: 11px; opacity: 0.75; }
+:is(.wf-sheet, .wf-body) .wp-auth { display: inline-flex; align-items: center; gap: 6px; width: fit-content; cursor: pointer; }
+@media (max-width: 1100px) { :is(.wf-sheet, .wf-body) .wp-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 860px) { :is(.wf-sheet, .wf-body) .wp-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { :is(.wf-sheet, .wf-body) .wp-row { grid-template-columns: 1fr; } }
+/* 03 弹层顶部：模板名 / 模式下拉 / 编辑本模板（照数字人 wf 弹层） */
+.wf-tpl-row { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.wf-tpl-row .wp-input { flex: 0 0 auto; width: 240px; max-width: 100%; }
 .confirm-transit-combo { min-width: 220px; }
 /* 模型下拉别撑满整行（用户：太宽）：定宽 288px，够放「nano-banana-pro-4k-vip（0.9元/次 · 4K）」
    这类最长选中值不被省略号截掉；面板 min-width 由 JS 跟按钮宽，再给上限，长名走 .co-label 省略号 */

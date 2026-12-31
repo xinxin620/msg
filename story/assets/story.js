@@ -6234,8 +6234,7 @@
       curE[f.nodeId] = curE[f.nodeId] || {};
       if (v === "" || v == null) delete curE[f.nodeId][f.key];
       else curE[f.nodeId][f.key] = v;
-      persistWfParams(WF_VIDEO_PARAMS_KEY, wfParamsVideo);
-      paintVideoWfSheet();
+      persistWfParams(WF_VIDEO_PARAMS_KEY, wfParamsVideo); // 不重绘：控件已是新值；重绘会丢焦点与滚动位置
     };
     const vgSavedWfVal = (f) => (vgCurWfEdits()[f.nodeId] && f.key in vgCurWfEdits()[f.nodeId] ? vgCurWfEdits()[f.nodeId][f.key] : f.value);
 
@@ -6298,7 +6297,11 @@
         if (f.seed) {
           const rnd = el("button", "btn-ghost confirm-back wp-rand", "随机");
           rnd.type = "button";
-          rnd.addEventListener("click", () => vgSetWfVal(f, Math.floor(Math.random() * 2 ** 31)));
+          rnd.addEventListener("click", () => {
+            const nv = Math.floor(Math.random() * 2 ** 31);
+            num.value = String(nv);
+            vgSetWfVal(f, nv);
+          });
           box.appendChild(rnd);
         }
       }
@@ -6356,6 +6359,37 @@
       if (!path) {
         wfBody.appendChild(el("span", "hint", "先选工作流。"));
         return;
+      }
+      const tplHit0 = wfSelHit(videoComfyWorkflow);
+      if (tplHit0) {
+        const trow = el("div", "wf-tpl-row");
+        trow.appendChild(el("span", "hint", `模板「${tplHit0.tpl.name}」`));
+        const mSel = document.createElement("select");
+        mSel.className = "wp-input";
+        tplHit0.tpl.modes.forEach((m, i) => {
+          const o = document.createElement("option");
+          o.value = String(i);
+          o.textContent = m.label || `模式${i + 1}`;
+          mSel.appendChild(o);
+        });
+        mSel.value = String(tplHit0.modeIdx);
+        mSel.addEventListener("change", () => {
+          const T = WF_TPL();
+          const tok = T ? T.token(tplHit0.tpl.id, Number(mSel.value)) : `tpl:${tplHit0.tpl.id}@${mSel.value}`;
+          if (wfCombo.hasOption(tok)) wfCombo.value = tok; // 经 wfCombo.onChange 落选 + 重播种 + 重取字段
+          else { persistVideoComfyWorkflow(tok); applyTplOnSelChange(tok, wfOffVideo, WF_VIDEO_OFF_KEY, (v) => { videoComfyAuth = v; persistComfyAuth(VIDEO_AUTH_KEY, v); }); void reloadVideoWfFields(); }
+          paintVideoWfSheet();
+        });
+        trow.appendChild(mSel);
+        const editBtn = el("button", "btn-ghost btn-mini", "编辑本模板");
+        editBtn.type = "button";
+        editBtn.title = "打开工作流模板配置页（白名单/模式）";
+        editBtn.addEventListener("click", () => {
+          const wfPath = tplHit0.path || path;
+          window.open(`../templates/index.html?tpl=${encodeURIComponent(tplHit0.tpl.id)}&wf=${encodeURIComponent(wfPath)}`, "_blank");
+        });
+        trow.appendChild(editBtn);
+        wfBody.appendChild(trow);
       }
       wfBody.appendChild(vgConcurrencyRow());
       const tplHit = wfSelHit(videoComfyWorkflow);
@@ -6424,6 +6458,7 @@
       const bodyEl = el("div", "wp-row");
       wfFields.forEach((f) => bodyEl.appendChild(vgWfCell(f, null, ids.includes(f.id))));
       det.append(bodyEl);
+      det.open = true; // 弹层里全部参数默认展开（行内 02 那份仍收起）
       wfBody.appendChild(det);
     }
 

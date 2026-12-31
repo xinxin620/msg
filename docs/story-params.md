@@ -5,7 +5,7 @@
 ## 03 出片设置（对齐数字人，但保留视频 API）
 - 区块＝`.confirm-batch.vg-panel`（分区标题→说明→后端切换→ComfyUI 行或视频 API 行→提示词骨架行）；两后端行互斥显隐。
 - **操作按钮只挂一处**：切后端用 `moveActions(host)` 把同一批节点搬进当前行（两处各建＝事件/文案分叉）。
-- 参数改弹层 `#wfModal`（`story/index.html`）：分组开关/以传入素材为准/☆置顶/全部参数/批量并发；02 出图仍用行内 `comfyParamsRow`。弹层按钮模块级只绑一次，清除闭包由 `videoWfModalCtl` 承接。
+- 参数改弹层 `#wfModal`（`story/index.html`）：模板名＋模式下拉＋编辑本模板 / 批量并发 / 分组开关 / 以传入素材为准 / ☆置顶 / 全部参数（弹层默认展开）；02 出图仍用行内 `comfyParamsRow`（收起）。`wp-*` 规则用 `:is(.wf-sheet, .wf-body)` 双覆盖，**别只写 `.wf-sheet`**（弹层 `.wf-body` 不命中＝控件无样式，已踩）；改参数不重绘弹层；模式切换走 `wfCombo` 设值。
 - 提示词骨架全局一个（`VIDEO_SKELETON_KEY`），出片弹窗重新推理默认跟随；手动出片弹窗可单独选。
 - 末尾 `host.appendChild(batch)` 别漏（漏＝卡片在、控制区整块消失，已踩）。
 
