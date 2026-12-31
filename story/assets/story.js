@@ -6850,7 +6850,7 @@
       else unitTakeover[unit.id] = toChk.checked ? 1 : 0;
       persistUnitTakeover();
     });
-    toLabel.append(toChk, el("span", null, "存后删"));
+    toLabel.append(toChk, el("span", null, "存后删除原文件"));
     toLabel.title = "开：本镜视频成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
     acts.append(genBtn, promptBtn, prevBtn, delBtn, toLabel);
     card.appendChild(acts);
