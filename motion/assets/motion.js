@@ -2409,11 +2409,24 @@
       render();
     });
     wfF.appendChild(wfSel);
-    // 工作流栏＋参数＋生成/全勾/全不勾同一行（底对齐到下拉），骨架/背景档紧随其后
+    // 第一行：工作流栏＋参数＋生成/全勾/全不勾（底对齐下拉）；骨架/背景档在第二行
     const wfPair = el("div", "wf-actions");
     wfPair.appendChild(wfF);
     fields.appendChild(wfPair);
+    // 工作流参数常驻（没选流＝禁用，先选流才可调参）
+    const paramBtn = btn("btn-ghost btn-mini", "工作流参数…", openWfModal, "分组开关 / 常用参数置顶 / 参数覆写（图片工坊同款）");
+    if (!state.wf) { paramBtn.disabled = true; paramBtn.title = "先选工作流再调参数"; }
+    wfPair.appendChild(paramBtn);
+    wfPair.appendChild(btn("btn-primary", state.abort ? "停止生成" : "生成已勾段（串行）", () => {
+      if (state.abort) { state.abort.abort(); toast("正在停止…"); return; }
+      batchGen().catch((e) => { if (e && e.name !== "AbortError") toast(errText(e), true); });
+    }));
+    wfPair.appendChild(btn("btn-ghost btn-mini", "全勾", () => { state.pick = new Set(currentSegs().map((s) => s.id)); render(); }));
+    wfPair.appendChild(btn("btn-ghost btn-mini", "全不勾", () => { state.pick = new Set(); render(); }));
+    box.appendChild(fields);
 
+    // 提示词骨架＋背景档独立一行（与操作行分开，不再被工作流栏挤到同行）
+    const fields2 = el("div", "fields");
     const skF = el("div", "field");
     skF.appendChild(el("label", null, "提示词骨架（可选，配合「骨架出词」）"));
     const skSel = document.createElement("select");
@@ -2444,10 +2457,10 @@
         : `文本 API 未就绪：${pc.name || "—"}（缺 ${pc.missing.join("、")}，去 设置→API设置）`;
       skF.appendChild(el("span", "hint" + (pc.ready ? "" : " warn"), bit));
     }
-    // 骨架＋背景档绑成一组：工作流栏名长时整组换行，背景档不会单独掉到下一行
+    // 骨架＋背景档绑成一组（同属第二行，背景档不单独掉行）
     const skPair = el("div", "field-pair");
     skPair.appendChild(skF);
-    fields.appendChild(skPair);
+    fields2.appendChild(skPair);
     // 动作迁移专属：背景档下拉（决定骨架 {{BG_TIER}} 注入哪一档 <Subject 2>）。
     // 只在选中骨架真含占位符时显——没选骨架时它是死的，摆出来会被当成「没选却被固定」
     const skTplText = state.skeletonId && GEN ? (GEN.templateById(state.skeletonId) || {}).content || "" : "";
@@ -2469,15 +2482,8 @@
       btF.appendChild(btSel);
       skPair.appendChild(btF);
     }
-    box.appendChild(fields);
+    box.appendChild(fields2);
 
-    if (state.wf) wfPair.appendChild(btn("btn-ghost btn-mini", "工作流参数…", openWfModal, "分组开关 / 常用参数置顶 / 参数覆写（图片工坊同款）"));
-    wfPair.appendChild(btn("btn-primary", state.abort ? "停止生成" : "生成已勾段（串行）", () => {
-      if (state.abort) { state.abort.abort(); toast("正在停止…"); return; }
-      batchGen().catch((e) => { if (e && e.name !== "AbortError") toast(errText(e), true); });
-    }));
-    wfPair.appendChild(btn("btn-ghost btn-mini", "全勾", () => { state.pick = new Set(currentSegs().map((s) => s.id)); render(); }));
-    wfPair.appendChild(btn("btn-ghost btn-mini", "全不勾", () => { state.pick = new Set(); render(); }));
     const pickHint = el("div", "row");
     if (state.wfErr) pickHint.appendChild(el("span", "err wf-err", "读工作流参数失败：" + state.wfErr));
     if (state.wf && state.offGroups.length) pickHint.appendChild(el("span", "hint", `已关 ${state.offGroups.length} 组；`));
