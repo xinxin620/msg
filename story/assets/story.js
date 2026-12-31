@@ -6803,6 +6803,7 @@
     };
     // 卡面状态在建卡时算死，弹窗里补/改正文后必须就地重算（缺正文↔待出片、出片按钮、勾选态）。
     // 不能 loadView 整板：会重建其它正在出片的卡（同 02 编辑弹框那个坑）。
+    let hadPrompt = !!String(unit.prompt || "").trim();
     const syncState = () => {
       const has = !!String(unit.prompt || "").trim();
       if (!adoptedVideo[unit.id]) setStatus(has ? "待出片" : "缺正文", "");
@@ -6812,8 +6813,10 @@
         ? "该单元还没填提示词正文，点「提示词」写一段（英文段就是出片投喂的内容）"
         : "该单元没有 H3 提示词正文，去「剧本转分镜」补";
       if (!manual) promptBtn.disabled = !has;
+      // 只在「缺正文→有正文」时补勾（新幕该参与批量）；已有正文的微调不碰勾选（尊重用户取消）。
       skippable = has && !adoptedVideo[unit.id];
-      check.checked = skippable;
+      if (skippable && !hadPrompt) check.checked = true;
+      hadPrompt = has;
       card.classList.toggle("is-unchecked", skippable && !check.checked);
     };
     card._syncState = syncState;
