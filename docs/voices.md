@@ -29,7 +29,8 @@
 - 预设 tab 按网关切表：MiniMax＝画布 inspector 同款 18 条（`PRESET_VOICES` 硬编码，两处要同步）；千问＝`assets/qwen-voices.json`
   （平台文档同源：各模型系统音色 + 3.0 系列 597 条基础音色，ID＝`<模型名>-<后缀>`；生成脚本思路见 git log）。
 - **AI 设计**＝`designVoice()`（MiniMax `/voice_design`）：文字描述→新 voice_id+预览音，卡上标 `design`＋「AI 定制」徽。台账 `segNo:-1, backend:"voice_design"`。
-- 端点列表＝`listRemoteVoices()`：只覆盖 elevenlabs/OpenAI 风格 `/voices`（**MiniMax 无列点端点**，探不到静默空表回落预设）。
+- 端点列表＝`listRemoteVoices()`：只覆盖 elevenlabs/OpenAI 风格 `/voices`（**MiniMax 无列点端点**，探不到静默空表回落预设；实测 openlux 网关亦无 `/voices` 路由＝云雾上 ElevenLabs 只能手输）。
+- 云雾（openlux）造音色：`MiniMax-Voice-Design` 路由已通、令牌未勾选时 403（控制台勾上即用，页面零改动）；`kling-custom-voices` 无可见路由，未接。
 - 手输＝任意 ID 原样送当前协议；协议间音色名互不通用，voice-tts 按协议格式校验、不合规则回落该协议默认音色（Gemini `Kore`/OpenAI `alloy`）。
 
 ## ComfyUI 后端（card.backend="comfy"）
