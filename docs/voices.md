@@ -39,7 +39,9 @@
 
 ## 合成（voice-tts.js，API 后端）
 - 配置读画布语音 profile 键的 `{activeId,profiles[]}`（键位见 keys.md）；云雾卡 Key 留空回退图片 API 云雾 Key（两级 localStorage 兜底，拿不到 bundle 运行时 store——独立 frame 无 `window.Jh`）。
-- 协议序按模型名：gemini→`[Gemini,MiniMax,OpenAI]`、eleven→`[OpenAI,…]`、minimax/speech-/hailuo→`[MiniMax,OpenAI]`、其余全试。MiniMax＝`POST <root>/t2a_v2`（hex，openlux 网关走 `/minimax/v1/t2a_v2` 候选）；Gemini＝`<origin>/v1beta/models/<m>:generateContent`（inlineData/base64，兼容网关信封）；OpenAI＝`POST <root>/audio/speech`（二进制）。
+- 协议序按模型名：gemini→`[Gemini,MiniMax,OpenAI]`、eleven→`[OpenAI,…]`、minimax/speech-/hailuo→`[MiniMax,OpenAI]`、qwen-audio/qwen-tts/cosyvoice→`[Qwen,OpenAI]`、其余全试。
+- MiniMax＝`POST <root>/t2a_v2`（hex，openlux 网关走 `/minimax/v1/t2a_v2` 候选）；Gemini＝`<origin>/v1beta/models/<m>:generateContent`（inlineData/base64，兼容网关信封）；OpenAI＝`POST <root>/audio/speech`（二进制）。
+- Qwen（千问 compatible-mode 网关实测 2026-12-31）：TTS 只挂 `/chat/completions`（`/audio/speech`、DashScope services 路径一律 `url error`）；音色名＝网关私有白名单，猜的一律「Request voice is invalid」，须用控制台音色名手输；响应未实测→多字段兜底。
 - CORS 失败回退本机 `/__textapi/proxy?url=`；两条路都败 throw 中文。裸 PCM 补 WAV 头（24k 单声道）；返回内存 Blob（无远端 url）。
 - `synthesize()` 带 `signal`：卡上停止＝ctrl.abort＋台账 `requestStop`；心跳 2s 仅本页 running 时跑。
 

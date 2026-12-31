@@ -249,6 +249,62 @@
     return { ok: false, error: lastError || "Gemini 生成失败。" };
   }
 
+  /* ---------- 协议四：Qwen 语音（千问 compatible-mode 网关，实测 2026-12-31） ----------
+     TTS 只挂 /chat/completions（/audio/speech 与 DashScope 原生 services 路径一律 url error）；
+     音色名是网关私有白名单，任意猜测都回「Request voice is invalid!」——须用供应商给的音色名手输。 */
+  const QWEN_DEFAULT_VOICE = "Cherry";
+  function isQwenModel(model) {
+    const m = String(model || "").toLowerCase();
+    return m.includes("qwen-audio") || m.includes("qwen-tts") || m.includes("cosyvoice");
+  }
+  function qwenVoice(v) { const t = String(v || "").trim(); return t || QWEN_DEFAULT_VOICE; }
+  async function tryQwen(ctx) {
+    const base = apiRoot(effectiveBase(ctx.profile));
+    if (!base) return { ok: false, error: "缺少接口地址。" };
+    const body = {
+      model: ctx.model,
+      messages: [{ role: "user", content: ctx.text }],
+      modalities: ["audio"],
+      audio: { voice: qwenVoice(ctx.voice), format: "wav" },
+    };
+    const response = await requestUpstream(base + "/chat/completions", { method: "POST", headers: jsonHeaders(ctx.key), body: JSON.stringify(body), credentials: "omit" });
+    const ctype = response.headers.get("Content-Type") || "";
+    if (!response.ok) {
+      const t = await failureText(response);
+      if (/voice is invalid/i.test(t)) return { ok: false, error: `Qwen 网关不认识音色「${qwenVoice(ctx.voice)}」（Request voice is invalid）——到千问控制台/文档确认该模型的可用音色名，在「手输」里填入后重试。` };
+      return { ok: false, error: "Qwen " + t };
+    }
+    if (!/json/i.test(ctype)) {
+      const buf = await response.arrayBuffer();
+      if (!buf.byteLength) return { ok: false, error: "Qwen 语音没有返回音频数据。" };
+      const bytes = new Uint8Array(buf);
+      const fmt = sniffFormat(bytes);
+      return { ok: true, bytes: fmt ? bytes : wrapPcmToWav(bytes, 24000, 1), format: fmt || "wav" };
+    }
+    let data = null;
+    try { data = await response.json(); } catch (_) { return { ok: false, error: "Qwen 返回内容不是 JSON，也不是音频。" }; }
+    // 多形状兜底：chat 风格 message.audio（base64/url）、MiniMax 风格 data.audio、通用信封
+    const cands = [];
+    const msgAudio = data?.choices?.[0]?.message?.audio;
+    if (msgAudio?.data) cands.push({ base64: msgAudio.data, mime: msgAudio.format });
+    if (msgAudio?.url) cands.push({ url: msgAudio.url });
+    if (typeof data?.output?.audio === "string") cands.push({ url: data.output.audio });
+    const env = pickAudioFromEnvelope(data);
+    if (env) cands.push(env);
+    for (const c of cands) {
+      try {
+        if (c.base64) {
+          const raw = String(c.base64).trim();
+          const b = /^[0-9a-f\s]+$/i.test(raw.slice(0, 32)) && raw.length % 2 === 0 ? hexToBytes(raw) : base64ToBytes(raw);
+          const f = sniffFormat(b);
+          return { ok: true, bytes: f ? b : wrapPcmToWav(b, 24000, 1), format: f || "wav" };
+        }
+        if (c.url) { const fetched = await fetchAudioBytes(c.url, ctx.key); return { ok: true, bytes: fetched.bytes, format: fetched.format }; }
+      } catch (_) { /* 换下一种形状 */ }
+    }
+    return { ok: false, error: "Qwen 没有返回音频数据（200 但响应里找不到音频字段）。" };
+  }
+
   /* ---------- 协议三：OpenAI /v1/audio/speech（响应即二进制） ---------- */
   async function tryOpenAi(ctx) {
     const base = apiRoot(effectiveBase(ctx.profile));
@@ -282,9 +338,10 @@
     if (m.includes("gemini")) return ["gemini", "minimax", "openai"];
     if (m.includes("eleven")) return ["openai", "minimax", "gemini"];
     if (m.includes("minimax") || m.includes("speech-") || m.includes("hailuo")) return ["minimax", "openai"];
+    if (isQwenModel(m)) return ["qwen", "openai"]; // qwen TTS 只走 chat/completions，OpenAI 兼容口兜底
     return ["minimax", "gemini", "openai"];
   }
-  const runners = { minimax: tryMiniMax, gemini: tryGemini, openai: tryOpenAi };
+  const runners = { minimax: tryMiniMax, gemini: tryGemini, openai: tryOpenAi, qwen: tryQwen };
 
   /**
    * 合成一段语音。args = { profileId?, model?, voice?, text, speed=1, vol=1, pitch=0, sampleRate=24000, signal? }
@@ -344,6 +401,10 @@
     if (prompt.length < 10) throw new Error("音色描述太短——写清性别、年龄、音色气质（≥10 字），如「二十五六岁女性，清冷疏离，带书卷气」。");
     const profile = (args.profileId && profileFor(args.profileId)) || activeProfile();
     if (!profile) throw new Error("没有可用的语音 API 配置，先到 设置→API 设置 添加并启用一张。");
+    // voice_design 是 MiniMax 专属端点：非 MiniMax/openlux 网关直接指路，不白跑一次请求
+    if (!/minimax|openlux/i.test(String(profile.baseUrl || ""))) {
+      throw new Error(`「AI 设计」仅 MiniMax（含 openlux 类网关）支持；当前配置「${profile.name || profile.id}」没有该端点。音色请改用 预设/手输。`);
+    }
     const key = voiceKey(profile);
     if (!key) throw new Error(`语音配置「${profile.name || profile.id}」没有可用密钥。`);
     const root = apiRoot(effectiveBase(profile));
@@ -423,6 +484,6 @@
   window.__MS_VOICE_TTS__ = {
     VOICE_PROFILES_KEY, BUILTIN_ID,
     readProfiles, profileFor, activeProfile, voiceKey, effectiveBase, apiRoot,
-    synthesize, designVoice, listRemoteVoices, formatMime,
+    synthesize, designVoice, listRemoteVoices, formatMime, isQwenModel,
   };
 })();

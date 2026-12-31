@@ -701,12 +701,31 @@
     paintVoiceBody();
   }
   voiceModal.querySelectorAll("#voiceSource button").forEach((b) => b.addEventListener("click", () => setVoiceSrc(b.dataset.src)));
+  // 卡→生效配置（空 profileId＝跟随启用卡，同合成侧口径）
+  function profileForCard(card) {
+    return state.profiles.find((p) => p.id === ((card && card.profileId) || state.activeId)) || null;
+  }
+  const isMiniMaxProfile = (p) => !!p && /minimax|openlux/i.test(String(p.baseUrl || ""));
+  const isQwenProfile = (p) => !!p && /qianwenaiapi|dashscope|aliyuncs/i.test(String(p.baseUrl || ""));
+  // tab 不适配当前配置时的说明 + 一键切「手输」
+  function tabNotice(host, text, goManual) {
+    host.appendChild(el("p", "voice-empty", text));
+    if (goManual) {
+      const b = el("button", "ghost-btn", "去「手输」填音色 ID");
+      b.type = "button";
+      b.addEventListener("click", () => setVoiceSrc("manual"));
+      host.appendChild(b);
+    }
+  }
   function openVoiceModal(card) {
     voiceCard = card;
     if (design.cardId !== card.id) resetDesign();
     $("#voiceTitle").textContent = "选择音色 · " + (card.title || D().autoTitle(card));
     voiceModal.hidden = false;
-    setVoiceSrc(card.voiceId && !PRESET_VOICES.some((v) => v.value === card.voiceId) ? "manual" : "preset");
+    const prof = profileForCard(card);
+    const manual = card.voiceId && !PRESET_VOICES.some((v) => v.value === card.voiceId);
+    // 非 MiniMax 网关：MiniMax 预设音色多半无效，默认落「手输」
+    setVoiceSrc(manual || (!isMiniMaxProfile(prof) && !isQwenProfile(prof)) ? "manual" : "preset");
   }
   function paintVoiceBody() {
     const host = $("#voiceBody");
@@ -716,7 +735,7 @@
       const row = el("div", "manual-row");
       const inp = el("input");
       inp.type = "text"; inp.value = voiceCard.voiceId || "";
-      inp.placeholder = "TTS 音色 ID（如 male-qn-qingse / alloy / ElevenLabs voice_id）";
+      inp.placeholder = "TTS 音色 ID（MiniMax male-qn-qingse / OpenAI alloy / 千问以控制台音色名为准）";
       const ok = el("button", "ghost-btn", "应用");
       ok.type = "button";
       const apply = () => {
@@ -749,7 +768,26 @@
       host.appendChild(grid);
       return;
     }
-    if (voiceSrc === "design") { paintDesignBody(host); return; }
+    if (voiceSrc === "design") {
+      const prof = profileForCard(voiceCard);
+      if (!isMiniMaxProfile(prof)) {
+        tabNotice(host, `「AI 设计」走 MiniMax voice_design 端点，当前配置「${(prof && (prof.name || prof.id)) || "未配置"}」不支持。音色请改用 手输。`, true);
+        return;
+      }
+      paintDesignBody(host);
+      return;
+    }
+    if (voiceSrc === "preset") {
+      const prof = profileForCard(voiceCard);
+      if (isQwenProfile(prof)) {
+        tabNotice(host, "当前是千问网关：下列 MiniMax 预设音色多半不被识别（Request voice is invalid）。请先到千问控制台/文档确认该模型的可用音色名，再在「手输」填入。", true);
+        return;
+      }
+      if (!isMiniMaxProfile(prof)) {
+        tabNotice(host, "预设音色表是 MiniMax 系统音色，当前配置不是 MiniMax 网关，多半无效；请改用 手输/端点列表。", true);
+        return;
+      }
+    }
     // preset：搜索 + 分组（男/女/英）
     const search = el("input", "voice-search");
     search.type = "search"; search.placeholder = "搜预设音色…";
