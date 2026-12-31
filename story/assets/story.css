@@ -821,13 +821,13 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .confirm-card.is-failed .confirm-status { color: var(--danger); background: rgba(229, 77, 66, 0.08); }
 .confirm-card.is-generating .confirm-status { color: var(--secondary); background: rgba(33, 113, 204, 0.1); }
 .confirm-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-/* 卡内「存后删除原文件」：按钮排（出片/提示词/预览/删除本幕）之下独占末行，不参与 wrap 挤按钮；注记随卡宽换行 */
-.confirm-actions .video-takeover-box {
+/* 「存后删除原文件」勾选行（03 卡末行 / 02 批量栏共用）：flex-wrap 行内独占一行、靠左；注记随宽换行 */
+.video-takeover-box {
   flex: 1 1 100%; display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
   font-size: 12px; color: var(--muted); padding: 2px 4px;
 }
-.confirm-actions .video-takeover-box input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--primary); cursor: pointer; }
-.confirm-actions .video-takeover-hint { color: var(--muted); opacity: 0.75; }
+.video-takeover-box input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--primary); cursor: pointer; }
+.video-takeover-hint { color: var(--muted); opacity: 0.75; }
 .confirm-actions .btn-primary, .confirm-actions .btn-ghost { padding: 6px 11px; font-size: 12px; border-radius: 9px; }
 /* 缩略图可点开预览（有图时手型） */
 .confirm-card .confirm-img:has(> img) { cursor: zoom-in; }
