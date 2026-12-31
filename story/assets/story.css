@@ -750,8 +750,9 @@ button { color: inherit; font: inherit; cursor: pointer; }
 :is(.wf-sheet, .wf-body) .wp-input { flex: 1 1 auto; width: 100%; min-width: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px; }
 :is(.wf-sheet, .wf-body) select.wp-input { width: 100%; max-width: 100%; }
 :is(.wf-sheet, .wf-body) .wp-num { flex: 0 0 62px; width: 62px; }
-:is(.wf-sheet, .wf-body) .wp-rng { flex: 1 1 auto; min-width: 0; accent-color: var(--primary); }
-:is(.wf-sheet, .wf-body) input[type="checkbox"].wp-check { width: 16px; height: 16px; accent-color: var(--primary); }
+/* 滑块/勾选配色对齐数字人 .wp-rng/.wp-check：蓝 --secondary（非本页黑 --primary） */
+:is(.wf-sheet, .wf-body) .wp-rng { flex: 1 1 auto; min-width: 0; accent-color: var(--secondary); }
+:is(.wf-sheet, .wf-body) input[type="checkbox"].wp-check { width: 16px; height: 16px; accent-color: var(--secondary); }
 :is(.wf-sheet, .wf-body) .wp-pin { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 8px; padding: 2px 6px; font-size: 11px; cursor: pointer; white-space: nowrap; }
 :is(.wf-sheet, .wf-body) .wp-pin.is-on { border-color: var(--primary); color: var(--primary); background: rgba(33, 113, 204, 0.1); font-weight: 600; }
 :is(.wf-sheet, .wf-body) .wp-move { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 6px; padding: 2px 5px; font-size: 11px; cursor: pointer; }
