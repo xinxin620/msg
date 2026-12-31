@@ -23,7 +23,7 @@
 | 导演台存储根模型 | story-root.md | 19a0、19a0b、19a0c |
 | 导演台生成卡（资产 / 分镜模式 / 参考图过滤） | story-generate.md | 19c、19d、19e、19g、19h |
 | 导演台 03 出片 / 定稿 / 音色 / 禁用态 | story-video.md | 19f、19j-19n |
-| 看背影识人 | game.md | 24-31 |
+| 游戏中心 | game.md | 24-31 |
 | 视频发布（备稿 / 草稿 / 历史 / 日历 / 账号） | publish.md | P1-P10 |
 | 其他 | misc.md | 7 |
 

@@ -188,6 +188,72 @@ body {
 }
 .intro-note strong { color: var(--gold); }
 
+/* ---------- 游戏中心 ---------- */
+.game-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 18px;
+}
+.game-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 26px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  color: var(--text);
+  overflow: hidden;
+  transition: 0.22s;
+}
+.game-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 85% 0%, var(--lv, var(--primary)), transparent 60%);
+  opacity: 0.16;
+  pointer-events: none;
+}
+.game-card:hover { transform: translateY(-3px); border-color: var(--border-strong); box-shadow: var(--shadow-lg); }
+.game-card-top { display: flex; align-items: center; gap: 12px; }
+.game-icon {
+  width: 44px; height: 44px; flex: none;
+  display: grid; place-items: center;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--lv, var(--primary));
+}
+.game-icon .icon { width: 22px; height: 22px; }
+.game-kicker { font-family: var(--font-latin); font-size: 10px; letter-spacing: 0.3em; color: var(--muted); }
+.game-name { margin: 4px 0 0; font-family: var(--font-display); font-size: 24px; font-weight: 600; }
+.game-tag { margin: 0; font-size: 14px; color: var(--secondary); }
+.game-desc { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.75; }
+.game-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.game-stats span {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+.game-stats b { font-family: var(--font-latin); font-weight: 600; color: var(--text); }
+.game-go {
+  display: inline-flex; align-items: center; gap: 7px;
+  margin-top: 8px; align-self: flex-start;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: linear-gradient(120deg, var(--primary), #5b8cff);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.game-card:hover .game-go { filter: brightness(1.1); }
+
 /* ---------- 难度卡 ---------- */
 .level-grid {
   display: grid;

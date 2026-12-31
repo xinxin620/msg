@@ -3,9 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="漫时光小游戏：看背影识人。按难度抽卡、限时辨认、计分排行。" />
+    <meta name="description" content="漫时光游戏中心：看背影识人等小游戏，按难度抽卡、限时辨认、计分排行。" />
     <meta name="theme-color" content="#eeecea" />
-    <title>看背影识人 · 漫时光</title>
+    <title>游戏中心 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261117-1" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32x32.png?v=20261117-1" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -14,8 +14,8 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&family=Outfit:wght@400;600;700;900&family=Zen+Maru+Gothic:wght@500;700;900&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="assets/game.css?v=20261204-32" />
-    <script src="assets/game.js?v=20261204-32" defer></script>
+    <link rel="stylesheet" href="assets/game.css?v=20261231-1" />
+    <script src="assets/game.js?v=20261231-1" defer></script>
   </head>
   <body>
     <div class="aurora aurora-one" aria-hidden="true"></div>
@@ -28,6 +28,8 @@
       <symbol id="icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
       <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" /></symbol>
       <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></symbol>
+      <symbol id="icon-game" viewBox="0 0 24 24"><path d="M7.5 8h9a4.6 4.6 0 0 1 4.5 5.5l-.6 2.9a3 3 0 0 1-5.3 1.1L14 16h-4l-1.1 1.5a3 3 0 0 1-5.3-1.1l-.6-2.9A4.6 4.6 0 0 1 7.5 8Z" /><path d="M8 10.5v3M6.5 12h3M15.5 11h.01M17.5 13h.01" /></symbol>
+      <symbol id="icon-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5Z" /></symbol>
     </svg>
 
     <div class="game-shell">
@@ -36,11 +38,15 @@
           <svg class="icon"><use href="#icon-back"></use></svg>
           <span>返回首页</span>
         </a>
+        <button class="bar-back" type="button" id="backHub" hidden>
+          <svg class="icon"><use href="#icon-back"></use></svg>
+          <span>返回大厅</span>
+        </button>
         <div class="bar-title">
-          <p class="bar-kicker">BACK VIEW QUIZ</p>
-          <h1>看背影识人</h1>
+          <p class="bar-kicker" id="barKicker">GAME CENTER</p>
+          <h1 id="barTitle">游戏中心</h1>
         </div>
-        <div class="bar-actions">
+        <div class="bar-actions" id="barActions" hidden>
           <button class="ghost-btn" type="button" id="openSourceBtn">
             <svg class="icon"><use href="#icon-image"></use></svg>
             <span>素材库</span>
@@ -54,7 +60,11 @@
       </header>
 
       <main class="game-main">
-        <section class="screen is-active" data-screen="select">
+        <section class="screen is-active" data-screen="hub">
+          <div class="game-grid" id="gameGrid"></div>
+        </section>
+
+        <section class="screen" data-screen="select">
           <p class="intro-note" id="introNote"></p>
           <div class="level-grid" id="levelGrid"></div>
           <div class="select-foot">

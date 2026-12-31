@@ -15,7 +15,7 @@
 | 工作台 / studio / 目录授权 / 工作区 / 任务队列 / 图片工坊 / 数字人动作迁移分组 / 视频发布（备稿·草稿·日历·账号） | `docs/studio.md`、`docs/publish.md` | `studio/assets/studio.js`、`publish/assets/*.js`、`workshop/assets/*.js`、`tasks/assets/task-jobs.js` |
 | 音色库 / 音色卡 / 试听 / TTS 合成 | `docs/voices.md` | `voices/assets/voice-*.js`、`voices/assets/voices.js` |
 | 剧情导演台 / 项目管理 / 制作流水线（导入小说·小说转剧本·资产提取·剧本转分镜）/ 剧集树 / 剧本查看渲染 | `docs/story.md` | `story/assets/story*.js`、`story/index.html` |
-| 看背影识人 / 小游戏 / 背影素材 / 战绩榜 | `docs/game.md` | `game/assets/game.js`、`game/data/roster.json` |
+| 游戏中心 / 看背影识人 / 小游戏 / 背影素材 / 战绩榜 | `docs/game.md` | `game/assets/game.js`、`game/data/roster.json` |
 | 股票分析 / 自选 / K线 / 行情 / 技术指标 | `docs/stocks.md` | `stocks/assets/stocks*.js` |
 | 主站 / 首页 / 番剧 / 收藏 / 排播 / 网站大全 / 素材管理（media/ 独立页，主站与工作台共用）/ 番剧海报 | `docs/site.md` | `index.html` + `assets/app.js`、`media/`、`assets/media-fsa.js`、枚举端点 `server.py` `__media_index` |
 | 回归验收项 | `docs/accept/<域>.md`（索引 `docs/accept/index.md`） | — |

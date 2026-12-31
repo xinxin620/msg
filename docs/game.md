@@ -1,13 +1,14 @@
-# 看背影识人（game/）
+# 游戏中心（game/）
 
 > 域记忆：机制、坑、契约。AGENTS.md 路由到这里；改动前先读本文件，再进 `game/assets/game.js` 头注释。
 > 独立静态子应用，与 `gallery/` 同构：可整页打开，也可被 `studio/` 用 iframe 嵌入。无构建、无依赖、无后端。
+> 首屏是「游戏中心」hub（`GAMES` 列表卡片，现仅「看背影识人」），点卡进 `select` 屏；顶栏标题/返回态随屏切换（hub→返回首页，游戏内→返回大厅，Esc 同）。新游戏＝往 `GAMES` 加一项 + 对应屏，`showScreen("hub")` 为默认屏。
 
 ## 组成
 
 | 文件 | 职责 | 关键坑 / 边界 |
 | --- | --- | --- |
-| `index.html` | 三屏骨架（选难度 / 答题 / 结算）+ 素材库、排行榜两个抽屉 + 自带 icon sprite | URL 版本参数与 `game.js` 的 `VERSION` 必须同步；字体链接与主站/gallery 同一套 |
+| `index.html` | 四屏骨架（游戏中心 hub / 选难度 / 答题 / 结算）+ 素材库、排行榜两个抽屉 + 自带 icon sprite | URL 版本参数与 `game.js` 的 `VERSION` 必须同步；字体链接与主站/gallery 同一套 |
 | `assets/game.js` | 全部逻辑：素材归一化、出题、计分、榜单、战绩图、目录授权 | 见下表「出题与计分」「素材三来源」 |
 | `assets/game.css` | 深色玻璃风格 | 变量名与 `assets/styles.css` **逐字对齐**（`--bg/--surface/--primary/--gold`…），改主站配色这里要一起看 |
 | `data/roster.json` | 人物清单，**按人组织**，不是按图 | `people[].id` 是文件夹名与去重键；改名只影响显示，改 id 才影响素材 |
@@ -46,9 +47,9 @@
 
 ## 与主站 / studio 的接线
 
-- 主站导航**无**本游戏入口（桌面 `<nav>` 与 `.mobile-menu` 外链已移除）；唯一外层入口＝工作台侧栏 frame 项。
-- studio `WORKSPACES` 加 `id:"game"`、`type:"frame"`、`url: "../game/index.html?v=" + VERSION + "&host=studio"`，并在 `studio/index.html` 补 `icon-trophy` symbol。
-- 页面读 `?host=studio` 隐藏「返回首页」链接，避免 iframe 内套壳回跳。
+- 主站导航**无**本域入口（桌面 `<nav>` 与 `.mobile-menu` 外链已移除）；唯一外层入口＝工作台侧栏「游戏中心」frame 项。
+- studio `WORKSPACES` 加 `id:"game"`、`label:"游戏中心"`、`type:"frame"`、`url: "../game/index.html?v=<game版本>&host=studio"`（版本串随 `game/index.html` 自身、同 publish/stocks 口径，不绑 studio `VERSION`），并在 `studio/index.html` 补 `icon-trophy` symbol。game 改动发新版时，`index.html` 的 `?v=` 与 `studio.js` 这条 URL 一起跟。
+- 页面读 `?host=studio` 隐藏「返回首页」链接（hub 与游戏屏皆隐藏，游戏内改用「返回大厅」回 hub），避免 iframe 内套壳回跳。
 - studio 版本串一处改动要跟着 5 处走：`studio.js` 的 `VERSION`、`index.html` 内联 `currentVersion` 守卫、css/js 引用、以及主站两处 `studio/index.html?v=`。
 
 ## 已知边界

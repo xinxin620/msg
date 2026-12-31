@@ -77,12 +77,13 @@
     },
     {
       id: "game",
-      label: "看背影识人",
-      tagline: "背影片段限时辨认小游戏",
-      kicker: "BACK VIEW QUIZ",
+      label: "游戏中心",
+      tagline: "看背影识人等小游戏",
+      kicker: "GAME CENTER",
       icon: "icon-trophy",
       type: "frame",
-      url: "../game/index.html?v=" + VERSION + "&host=studio",
+      // 版本串随 game/index.html 自身（同 publish/stocks 口径），不绑 studio VERSION，避免 game 改动因外层 URL 未变而读到旧 iframe 缓存
+      url: "../game/index.html?v=20261231-1&host=studio",
       state: "在线",
     },
     {

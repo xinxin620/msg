@@ -1,11 +1,11 @@
-/* 看背影识人 —— 独立子应用（与 gallery/ 同构，可被 studio iframe 复用）。
+/* 游戏中心 —— 独立子应用（与 gallery/ 同构，可被 studio iframe 复用）。hub 屏列游戏卡，现仅「看背影识人」。
  * 出题：抽 1 个有素材的人 → 从其图片里随机抽 1 张 → 按难度配干扰项。
  * 难度不是「背景图越多越难」，而是四维一起拧：干扰项数量 / 干扰项相似度 / 可辨识度(裁剪) / 时限。
  * 素材按「人」组织：roster.json 手工登记，或 backview/index.json 自动登记，或授权外部目录。 */
 (() => {
   "use strict";
 
-  const VERSION = "20261117-1";
+  const VERSION = "20261231-1";
   const ASSET_ROOT = "assets/backview/";
   const KEY_BOARD = "manshiguang:game-backview-leaderboard";
   const KEY_BEST = "manshiguang:game-backview-best";
@@ -13,6 +13,14 @@
   const DB_NAME = "manshiguang-game-bridge";
   const DB_STORE = "directoryHandles";
   const DIR_TOKEN = "backview:dir";
+
+  const GAMES = [
+    {
+      id: "backview", name: "看背影识人", kicker: "BACK VIEW QUIZ", color: "#2171cc", icon: "#icon-game",
+      tagline: "背影一现，限时认人",
+      desc: "按难度抽人出题：候选越多、干扰越像、取景越局部、时限越短。本地战绩榜，最高分随时可比。",
+    },
+  ];
 
   const LEVELS = [
     {
@@ -67,6 +75,8 @@
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => [...document.querySelectorAll(sel)];
   const el = {
+    gameGrid: $("#gameGrid"), backHub: $("#backHub"), barKicker: $("#barKicker"),
+    barTitle: $("#barTitle"), barActions: $("#barActions"),
     introNote: $("#introNote"), levelGrid: $("#levelGrid"), miniStats: $("#miniStats"),
     playerName: $("#playerName"), rosterBadge: $("#rosterBadge"),
     screens: [...document.querySelectorAll(".screen")],
@@ -245,6 +255,7 @@
     el.rosterBadge.textContent = String(state.people.length);
     renderSheet();
     renderSelect();
+    renderHub();
   }
 
   async function scanDirectory(root) {
@@ -262,6 +273,48 @@
   }
 
   /* ---------------- 首页 ---------------- */
+  function renderHub() {
+    el.gameGrid.replaceChildren();
+    const board = boardOf();
+    GAMES.forEach((game) => {
+      const playable = state.people.length;
+      const best = Math.max(0, ...board.map((row) => row.score));
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "game-card";
+      card.style.setProperty("--lv", game.color);
+      card.innerHTML =
+        '<div class="game-card-top">' +
+        '<span class="game-icon"><svg class="icon"><use href="' + game.icon + '"></use></svg></span>' +
+        '<span class="game-kicker">' + game.kicker + "</span></div>" +
+        '<p class="game-name">' + game.name + "</p>" +
+        '<p class="game-tag">' + game.tagline + "</p>" +
+        '<p class="game-desc">' + game.desc + "</p>" +
+        '<div class="game-stats">' +
+        "<span>可出题人物 <b>" + playable + "</b></span>" +
+        "<span>本地最高分 <b>" + (best || "-") + "</b></span>" +
+        "<span>战绩 <b>" + board.length + "</b> 条</span>" +
+        "</div>" +
+        '<span class="game-go"><svg class="icon"><use href="#icon-play"></use></svg>开始挑战</span>';
+      card.addEventListener("click", () => enterGame(game));
+      el.gameGrid.appendChild(card);
+    });
+  }
+
+  function enterGame(game) {
+    el.barKicker.textContent = game.kicker;
+    el.barTitle.textContent = game.name;
+    renderSelect();
+    showScreen("select");
+  }
+
+  function backToHub() {
+    el.barKicker.textContent = "GAME CENTER";
+    el.barTitle.textContent = "游戏中心";
+    renderHub();
+    showScreen("hub");
+  }
+
   function bestOf(levelId) {
     return readJson(KEY_BEST, {})[levelId] || null;
   }
@@ -630,6 +683,10 @@
   /* ---------------- 交互壳 ---------------- */
   function showScreen(name) {
     el.screens.forEach((screen) => screen.classList.toggle("is-active", screen.dataset.screen === name));
+    const inHub = name === "hub";
+    el.backHome.hidden = isInStudio || !inHub;   // 大厅（非嵌入）→ 返回首页；游戏内 → 返回大厅
+    el.backHub.hidden = inHub;
+    el.barActions.hidden = inHub;
     stopTimer();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -653,7 +710,10 @@
       if (event.key === "Escape") sheet.hidden = true;
       return;
     }
-    if (event.key === "Escape") return;
+    if (event.key === "Escape") {
+      if (!document.querySelector('.screen[data-screen="hub"].is-active')) backToHub();
+      return;
+    }
     if (!document.querySelector('.screen[data-screen="play"].is-active')) return;
     if (!/^[1-9]$/.test(event.key)) return;
     const btn = el.options.children[Number(event.key) - 1];
@@ -661,6 +721,7 @@
   });
 
   $("#openSourceBtn").addEventListener("click", () => openSheet($("#sourceSheet")));
+  el.backHub.addEventListener("click", backToHub);
   $("#closeSourceBtn").addEventListener("click", () => ($("#sourceSheet").hidden = true));
   $("#openBoardBtn").addEventListener("click", () => openSheet($("#boardSheet"), renderBoard));
   $("#closeBoardBtn").addEventListener("click", () => ($("#boardSheet").hidden = true));
@@ -703,7 +764,7 @@
   el.playerName.addEventListener("change", () => writeJson(KEY_SELF, el.playerName.value.trim()));
 
   (async function init() {
-    renderSelect();
+    renderHub();
     await loadRoster();
   })();
 })();
