@@ -3554,7 +3554,9 @@
     const clearBtn = el("button", "btn-ghost confirm-back wf-params-clear", "清除覆写");
     clearBtn.type = "button";
     const sheet = el("div", "wf-sheet");
-    wrap.append(label, note, clearBtn, sheet);
+    // 表头控件（标签/说明/清除覆写/批量并发）先排一行，参数面板 .wf-sheet 追加在末尾另起整行
+    // （见 CSS .confirm-wfrow .wf-sheet：block 列布局）。旧版 sheet 与并发按钮同挤一条 wrap 行＝乱版。
+    wrap.append(label, note, clearBtn);
     // 批量并发：一行分段按钮（1..4），上限再被任务池机器数夹住。
     // 出图/出片两条参数行共用同一 comfyConcurrency；任一处改动即时同步另一处。
     const concSegs = [];
@@ -3575,6 +3577,7 @@
     }
     const concNote = el("span", "task-hint", "");
     wrap.appendChild(concNote);
+    wrap.appendChild(sheet); // 参数面板排在并发按钮之后，靠 CSS 另起整行
     function paintConcNote() {
       const pool = comfyPoolSize();
       concNote.textContent = pool > 1 ? `（池内 ${pool} 台可用）` : "（任务池只有 1 台，先在「ComfyUI 设置」把机器勾进池才能并行）";
