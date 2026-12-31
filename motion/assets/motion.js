@@ -2410,13 +2410,11 @@
     });
     wfF.appendChild(wfSel);
     // 第一行：工作流栏＋参数＋生成/全勾/全不勾（底对齐下拉）；骨架/背景档在第二行
-    const wfPair = el("div", "wf-actions");
+    const wfPair = el("div", "gen-actions");
     wfPair.appendChild(wfF);
     fields.appendChild(wfPair);
-    // 工作流参数常驻（没选流＝禁用，先选流才可调参）
-    const paramBtn = btn("btn-ghost btn-mini", "工作流参数…", openWfModal, "分组开关 / 常用参数置顶 / 参数覆写（图片工坊同款）");
-    if (!state.wf) { paramBtn.disabled = true; paramBtn.title = "先选工作流再调参数"; }
-    wfPair.appendChild(paramBtn);
+    // 工作流参数常驻可点（未选流时弹层内自提示「先选工作流」）
+    wfPair.appendChild(btn("btn-ghost btn-mini", "工作流参数…", openWfModal, "分组开关 / 常用参数置顶 / 参数覆写（图片工坊同款）"));
     wfPair.appendChild(btn("btn-primary", state.abort ? "停止生成" : "生成已勾段（串行）", () => {
       if (state.abort) { state.abort.abort(); toast("正在停止…"); return; }
       batchGen().catch((e) => { if (e && e.name !== "AbortError") toast(errText(e), true); });
