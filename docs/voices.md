@@ -45,6 +45,8 @@
 - Qwen（千问AI平台 Token Plan，实测 2026-12-31 出音）：正门＝`POST <origin>/api/v1/services/audio/tts/SpeechSynthesizer`
   （body `{model, input:{text,voice,format,sample_rate,rate,pitch,volume,instruction}}`，响应 `output.audio.url`＝OSS 时效链接，跨域走本机转发下载）；
   `chat/completions` 挂 TTS 是歧途（voice 一律 invalid）。映射：speed→rate(0.5~2)、vol×50→volume、半音 pitch→倍率 `1+p/24`、emotion→`instruction`。
+- **instruction＝千问的语气/角色/方言自由指令**（卡上「指令」框，`card.instruction`）：自然语言一句（实测「缓慢低沉老年男声」同句 output_tokens 34→83）。
+  上限 100 字符（汉字计 2，voice-tts 按权重截断）；填了它就不套 emotion 枚举。仅 Qwen 协议读它。
 - CORS 失败回退本机 `/__textapi/proxy?url=`；两条路都败 throw 中文。裸 PCM 补 WAV 头（24k 单声道）；返回内存 Blob（无远端 url）。
 - `synthesize()` 带 `signal`：卡上停止＝ctrl.abort＋台账 `requestStop`；心跳 2s 仅本页 running 时跑。
 

@@ -275,8 +275,14 @@
     // MiniMax 的 pitch 是半音（±12 档），Qwen 是倍率 0.5~2.0：0＝默认，其余折算倍率
     const pitch = Number(ctx.pitch) || 0;
     if (pitch) input.pitch = clamp(1 + pitch / 24, 0.5, 2);
-    const instr = QWEN_EMOTION_INSTR[String(ctx.emotion || "").trim()];
-    if (instr) input.instruction = instr;
+    // 千问 instruction 上限 100 字符（汉字计 2）：按权重截断，别把超限部分交给网关静默丢
+    const wt = (s) => [...s].reduce((n, ch) => n + (/[㐀-䶿一-鿿぀-ヿ가-힯]/.test(ch) ? 2 : 1), 0);
+    const rawInstr = String(ctx.instruction || "").trim() || QWEN_EMOTION_INSTR[String(ctx.emotion || "").trim()] || "";
+    if (rawInstr) {
+      let cut = "";
+      for (const ch of rawInstr) { if (wt(cut + ch) > 100) break; cut += ch; }
+      input.instruction = cut;
+    }
     const response = await requestUpstream(origin + "/api/v1/services/audio/tts/SpeechSynthesizer", { method: "POST", headers: jsonHeaders(ctx.key), body: JSON.stringify({ model: ctx.model, input }), credentials: "omit" });
     if (!response.ok) {
       const t = await failureText(response);
@@ -358,6 +364,7 @@
       voice: String(args.voice || "").trim(),
       minimaxVoice: String(args.voice || profile.voiceName || "").trim(),
       emotion: String(args.emotion || "").trim(),
+      instruction: String(args.instruction || "").trim(),
       speed: Number(args.speed) || 1, vol: Number(args.vol) || 1, pitch: Number(args.pitch) || 0,
       sampleRate: Number(args.sampleRate) || 24000,
     };

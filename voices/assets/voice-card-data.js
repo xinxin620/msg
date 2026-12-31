@@ -77,6 +77,7 @@
       designPrompt: "",     // AI 设计 tab 手输描述（持久，优先于 persona 拼接）
       designPreview: "",    // AI 设计 tab 手输预览台词（持久，优先于 sampleText）
       emotion: "",          // 默认语气（MiniMax voice_setting.emotion；空＝协议默认）
+      instruction: "",      // 千问自由指令（语气/角色/方言/风格，走 input.instruction）
       refs: [],             // 参考音频 [{name, rid, size}]（blob 在 IndexedDB）
       clips: [],            // [{file, status(pending|done|failed|stopped), saved, error, params快照, starred}]
       starred: "",          // 正式样本：clips 里某条 file（story/画布取音口径）
@@ -106,6 +107,7 @@
     c.designPrompt = String(c.designPrompt || "").slice(0, 500);
     c.designPreview = String(c.designPreview || "").slice(0, 200);
     c.emotion = EMOTIONS.includes(P0(c.emotion)) ? P0(c.emotion) : "";
+    c.instruction = String(c.instruction || "").slice(0, 120);
     c.backend = c.backend === "comfy" ? "comfy" : "api";
     c.workflowPath = String(c.workflowPath || "");
     c.edits = c.edits && typeof c.edits === "object" && !Array.isArray(c.edits) ? c.edits : {};

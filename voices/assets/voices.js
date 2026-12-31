@@ -472,6 +472,17 @@
       emo.title = "语气（仅 MiniMax t2a 生效，其他协议自动忽略）";
       emo.addEventListener("change", () => { card.emotion = emo.value; touch(card); });
       opts.appendChild(emo);
+
+      // 千问自由指令：语气/角色/方言/风格一句话（input.instruction，实测生效）
+      if (isQwenProfile(profile)) {
+        const ins = el("input");
+        ins.type = "text"; ins.value = card.instruction || "";
+        ins.placeholder = "指令：请用河南话说／焦急地带哭腔…";
+        ins.title = "千问「指令控制」：自然语言写语气、角色、方言、风格（≤100 字符，汉字算 2）。填了它就不再套上面的语气枚举。";
+        ins.style.cssText = "font:inherit;font-size:12.5px;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:5px 8px;min-width:0;flex:1 1 150px";
+        ins.addEventListener("change", () => { card.instruction = ins.value.trim().slice(0, 120); touch(card); });
+        opts.appendChild(ins);
+      }
       if (!state.profiles.length) opts.appendChild(el("span", "opt-label", "先到 设置→API 设置 配语音"));
     }
     root.appendChild(opts);
@@ -569,7 +580,7 @@
   }
   function paramsText(p) {
     if (p.backend === "comfy") return [`工作流 ${p.wf || "?"}`, p.machine && `机器 ${p.machine}`, p.noSlot && "无音频槽（参考未注入）", p.promptOff && "无文本槽（按流原样）", `覆写 ${p.edits || 0} 项`, `格式 ${p.format || "?"}`].filter(Boolean).join(" · ");
-    return [`模型 ${p.model || "默认"}`, `语速 ${p.speed || 1}`, `音调 ${p.pitch || 0}`, `音量 ${p.vol || 1}`, p.emotion && `语气 ${EMOTION_LABELS[p.emotion] || p.emotion}`, `格式 ${p.format || "?"}`].filter(Boolean).join(" · ");
+    return [`模型 ${p.model || "默认"}`, `语速 ${p.speed || 1}`, `音调 ${p.pitch || 0}`, `音量 ${p.vol || 1}`, p.instruction && `指令「${p.instruction}」`, p.emotion && `语气 ${EMOTION_LABELS[p.emotion] || p.emotion}`, `格式 ${p.format || "?"}`].filter(Boolean).join(" · ");
   }
 
   /* ===== 播放（卡上钮 = 单曲互斥；详情内原生 <audio>） ===== */
@@ -860,7 +871,7 @@
     if (voiceSrc === "design") {
       const prof = profileForCard(voiceCard);
       if (isQwenProfile(prof)) {
-        tabNotice(host, "千问平台有音色设计 API，但 Token Plan 套餐网关未开放 voice-enrollment 模型（实测 Model not exist）。音色请直接用「预设」表里的 599 条现成音色。", true);
+        tabNotice(host, "千问平台有音色设计 API，但 Token Plan 套餐网关未开放 voice-enrollment 模型（实测 Model not exist），造不了新音色 ID。想换语气/年龄感/方言，用卡上「指令」框写自然语言（走 input.instruction，实测生效）；要挑音色去「预设」表的 599 条现成音色。", true);
         return;
       }
       if (!isMiniMaxProfile(prof)) {
@@ -1166,7 +1177,7 @@
           noSlot: !!res.refNoSlot, promptOff: res.promptInjected === false,
           edits: Object.keys(card.edits || {}).reduce((n, k) => n + Object.keys(card.edits[k] || {}).length, 0), format: res.format };
       } else {
-        im.params = { model: card.model || (profile && profile.voiceModel) || "默认", voice: card.voiceId, speed: card.speed || "1", vol: card.vol || "1", pitch: card.pitch || "0", emotion: card.emotion || "", format: res.format };
+        im.params = { model: card.model || (profile && profile.voiceModel) || "默认", voice: card.voiceId, speed: card.speed || "1", vol: card.vol || "1", pitch: card.pitch || "0", emotion: card.emotion || "", instruction: card.instruction || "", format: res.format };
       }
       if (!card.starred) card.starred = im.file; // 首版默认转正样本，后续手动换
       if (state.root.granted) {
@@ -1217,6 +1228,7 @@
       vol: card.vol === "" ? 1 : Number(card.vol),
       pitch: card.pitch === "" ? 0 : Number(card.pitch),
       emotion: card.emotion || "",
+      instruction: card.instruction || "",
       sampleRate: card.sampleRate === "" ? 24000 : Number(card.sampleRate),
       signal,
     });
