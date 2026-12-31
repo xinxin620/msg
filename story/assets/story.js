@@ -6209,6 +6209,7 @@
       skFields.appendChild(el("span", "vg-hint" + (pc.ready ? "" : " is-warn"), bit));
     }
     batch.appendChild(skFields);
+    host.appendChild(batch);
 
     // ComfyUI 工作流参数弹层：分组开关 / 常驻参数 / 参数覆写 / 批量并发（参考数字人 #wfModal）。
     let wfFields = [];
