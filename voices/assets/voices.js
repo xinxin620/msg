@@ -784,7 +784,8 @@
       add("系统音色", sys);
       const btn = el("button", "ghost-btn", showBasic ? "收起基础音色" : `浏览 ${basic.length} 条基础音色`);
       btn.type = "button";
-      btn.addEventListener("click", () => { basicOn = !showBasic; basicShown = CAP; paint(); });
+      btn.addEventListener("click", () => { basicOn = !showBasic; basicShown = CAP; paint(); list.scrollIntoView({ block: "nearest" }); });
+      if (basic.length) list.appendChild(btn);
       if (showBasic) {
         add(`基础音色（已显 ${bas.length} / 命中 ${basAll.length}）`, bas);
         if (bas.length < basAll.length) {
@@ -794,7 +795,6 @@
           list.appendChild(more);
         }
       }
-      if (basic.length) list.appendChild(btn);
       if (!sys.length && !bas.length) list.appendChild(el("p", "voice-empty", "没有匹配的千问音色。"));
     };
     search.addEventListener("input", () => { basicOn = null; basicShown = CAP; paint(); });
