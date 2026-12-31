@@ -5595,8 +5595,12 @@
     persistWfParams(storeKey, store);
   }
   // start(hint)：出图传步数（决定 key 与折算），出片不传。t0 在 await 前定，估时查表不占进度时间。
-  function timeProgress(card, keyFn, store, storeKey, estFn) {
+  // opts.textOnly：后端拿不到真实进度（出片＝视频 API 只有排队/生成/完成三态、Comfy 走 history 轮询无 step）
+  //   → 不显示进度条本体，遮罩上只留「正在生成中…」文字。出图仍走时间折算百分比。
+  function timeProgress(card, keyFn, store, storeKey, estFn, opts) {
+    const textOnly = !!opts?.textOnly;
     const bar = card?.querySelector(".video-progress");
+    const track = bar?.querySelector(".vp-track");
     const fill = bar?.querySelector(".vp-fill");
     const txt = bar?.querySelector(".vp-txt");
     let timer = null, t0 = 0, k = "";
@@ -5606,6 +5610,11 @@
         t0 = Date.now();
         k = keyFn(hint);
         bar.classList.add("is-on");
+        if (textOnly) {
+          if (track) track.style.display = "none";
+          if (txt) txt.textContent = "正在生成中…";
+          return;
+        }
         const est = estFn(k, hint);
         timer = setInterval(() => {
           const el = (Date.now() - t0) / 1000;
@@ -5618,13 +5627,14 @@
         if (timer) clearInterval(timer); timer = null;
         if (ok) bumpElapsed(store, storeKey, k, (Date.now() - t0) / 1000);
         if (bar) bar.classList.remove("is-on");
+        if (track) track.style.display = "";
         if (fill) { fill.style.width = "0"; fill.classList.remove("is-indet"); }
         if (txt) txt.textContent = "0%";
       },
     };
   }
   const videoProgress = (card) => timeProgress(card, elapsedKey, wfElapsed, WF_ELAPSED_KEY,
-    (k) => Number(wfElapsed[k]) || WF_ELAPSED_DEFAULT);
+    (k) => Number(wfElapsed[k]) || WF_ELAPSED_DEFAULT, { textOnly: true });
   const imageProgress = (card) => timeProgress(card, imgElapsedKey, imgElapsed, IMG_ELAPSED_KEY, imgEstSec);
 
   // 出一段视频 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
