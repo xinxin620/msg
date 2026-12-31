@@ -671,6 +671,64 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .confirm-apirow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .confirm-apirow.is-hidden { display: none; }
 .confirm-apirow .task-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+/* ===== 03 出片设置（对齐数字人 出片设置结构；保留视频 API 后端） ===== */
+.vg-panel { gap: 10px; }
+.vg-panel .is-hidden { display: none; }
+.vg-panel [hidden] { display: none !important; }
+.vg-sec { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.vg-sec-num { font: 600 11px/1 var(--font-latin); letter-spacing: 0.1em; color: var(--muted-deep); }
+.vg-sec-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.vg-sec-note { font-size: 12.5px; color: var(--muted); }
+.vg-note {
+  border-left: 3px solid var(--gold); background: rgba(178, 107, 0, 0.07);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding: 11px 15px; font-size: 13px; line-height: 1.7; color: var(--text);
+}
+.vg-note p { margin: 0; }
+.vg-note b { color: var(--gold); font-weight: 600; }
+.vg-actions { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.vg-actions .btn-ghost.btn-mini { padding: 7px 12px; font-size: 12px; border-radius: 9px; }
+.vg-actions > .btn-primary, .vg-actions > .btn-ghost { padding: 9px 16px; font-size: 13px; }
+.vg-comfy-fields { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.vg-api-fields { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.vg-field { display: flex; flex-direction: column; gap: 5px; min-width: 170px; }
+.vg-field > label { font-size: 12px; font-weight: 600; color: var(--text-soft); }
+.vg-field .combo-btn { padding: 8px 11px; border-radius: 10px; font-size: 13px; font-weight: 500; }
+.vg-wf-combo { min-width: 300px; max-width: 380px; }
+.vg-transit-combo { min-width: 180px; max-width: 260px; }
+.vg-model-combo { min-width: 180px; max-width: 280px; }
+.vg-skel-combo { min-width: 300px; max-width: 380px; }
+.vg-fields { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.vg-seg { display: flex; gap: 4px; flex-wrap: wrap; }
+.vg-subrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vg-subrow .confirm-wf-note { flex: 1 1 auto; }
+.vg-subrow .wp-auth { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; }
+.vg-subrow input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary); }
+.vg-hint { font-size: 12px; color: var(--muted); }
+.vg-hint.is-warn { color: var(--gold); }
+.vg-pickhint { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.vg-pickhint .err { color: var(--danger); }
+/* 工作流参数弹层（参考数字人 #wfModal）：分组胶囊 / 常用置顶 / 参数覆写 / 批量并发 */
+.wf-modal {
+  position: fixed; inset: 0; z-index: 99990; display: grid; place-items: center;
+  background: rgba(16, 14, 20, 0.5); backdrop-filter: blur(2px); padding: 24px;
+}
+.wf-modal[hidden] { display: none; }
+.wf-panel {
+  width: min(760px, 96vw); max-height: 90vh; display: flex; flex-direction: column; gap: 12px;
+  background: var(--surface); border-radius: var(--radius-lg); padding: 18px 22px;
+  box-shadow: 0 18px 60px rgba(16, 14, 20, 0.35); overflow: hidden;
+}
+.wf-panel > * { min-height: 0; }
+.wf-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.wf-head strong { font-size: 16px; }
+.wf-note { margin: 0; font-size: 12px; color: var(--muted); flex: 1 1 240px; }
+.wf-actions { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+.wf-body { display: flex; flex-direction: column; align-items: stretch; gap: 10px; overflow: auto; padding: 2px; }
+.wf-conc-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wf-conc-row .task-hint { font-size: 12px; color: var(--muted); }
+.wf-params-note { font-size: 12px; color: var(--muted); }
+.wf-panel .btn-mini { padding: 6px 12px; font-size: 12px; border-radius: 9px; }
 .wf-params-clear { margin-left: auto; }
 /* ComfyUI 工作流参数面板（照画布 comfy-node：常用参数 + 全部参数 + ☆置顶） */
 .wf-sheet { width: 100%; display: flex; flex-direction: column; gap: 10px; }

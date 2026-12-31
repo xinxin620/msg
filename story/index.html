@@ -8,10 +8,10 @@
     <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
     <title>剧情导演台 · 漫时光</title>
     <link rel="icon" href="../assets/favicon.ico?v=20261204-83" sizes="any" />
-    <link rel="stylesheet" href="assets/story.css?v=20261222-1" />
+    <link rel="stylesheet" href="assets/story.css?v=20261231-2" />
     <script>
       (() => {
-        const currentVersion = "20261227-1";
+        const currentVersion = "20261231-2";
         const url = new URL(window.location.href);
         if (url.searchParams.get("v") === currentVersion) return;
         url.searchParams.set("v", currentVersion);
@@ -46,6 +46,21 @@
       <div class="story-toast" id="storyToast" hidden></div>
     </div>
 
+    <!-- ComfyUI 工作流参数弹层（参考数字人 #wfModal）：分组开关 / 常用置顶 / 参数覆写 -->
+    <div class="wf-modal" id="wfModal" hidden>
+      <div class="wf-panel">
+        <div class="wf-head">
+          <strong>工作流参数</strong>
+          <p class="wf-note" id="wfNote">分组开关与参数覆写按工作流保存；对这一页后续提交生效。</p>
+          <div class="wf-actions">
+            <button type="button" class="btn-ghost btn-mini" id="wfClear">清除覆写</button>
+            <button type="button" class="btn-ghost btn-mini" id="wfClose">关闭</button>
+          </div>
+        </div>
+        <div class="wf-body" id="wfBody"></div>
+      </div>
+    </div>
+
     <svg class="sprite" aria-hidden="true">
       <symbol id="s-icon-back" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6" /></symbol>
       <symbol id="s-icon-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></symbol>
@@ -77,6 +92,6 @@
     <script src="../canvas/yunwu-pricing.js?v=20261211-18"></script>
     <script src="assets/story-img.js?v=20261224-4"></script>
     <script src="assets/story-video.js?v=20261224-4"></script>
-    <script src="assets/story.js?v=20261227-1" defer></script>
+    <script src="assets/story.js?v=20261231-2" defer></script>
   </body>
 </html>

@@ -20,6 +20,10 @@
   const toastEl = document.getElementById("storyToast");
   const apiChip = document.getElementById("apiChip");
   const apiLabel = document.getElementById("apiLabel");
+  const wfModal = document.getElementById("wfModal");
+  const wfBody = document.getElementById("wfBody");
+  const wfCloseBtn = document.getElementById("wfClose");
+  const wfClearBtn = document.getElementById("wfClear");
 
   const PHASES = [
     { id: "script", num: "01", label: "剧本创作与规范", desc: "导入原文 · 小说转剧本" },
@@ -5448,6 +5452,11 @@
   const MANUAL_BOARD_FILE = "手动分镜.md";
   const MANUAL_UNIT_PREFIX = "H3-UNIT-M-"; // 手动单元 ID 前缀：-M- 段规避 videos 正则「前缀吞并」串片
   let videoAbort = null;
+  let videoWfModalCtl = null; // 03 工作流参数弹层当前渲染的「清除覆写」闭包（模块级，按钮只绑一次）
+  if (wfCloseBtn) wfCloseBtn.addEventListener("click", () => { if (wfModal) wfModal.hidden = true; });
+  if (wfModal) wfModal.addEventListener("click", (e) => { if (e.target === wfModal) wfModal.hidden = true; });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && wfModal && !wfModal.hidden) wfModal.hidden = true; });
+  if (wfClearBtn) wfClearBtn.addEventListener("click", () => { try { videoWfModalCtl?.clear?.(); } catch (_) {} });
 
   const VIDEO_BACKEND_KEY = "manshiguang:story:video-backend";
   let videoBackend = "api";
@@ -5455,6 +5464,11 @@
   function persistVideoBackend() { try { localStorage.setItem(VIDEO_BACKEND_KEY, videoBackend); } catch (_) {} }
 
   const VIDEO_COMFY_WF_KEY = "manshiguang:story:video-comfy-workflow";
+  // 03 出片弹窗「重新推理」用的提示词骨架（默认续写版；内置只列 H3 两张 + 自定义）。
+  const VIDEO_SKELETON_KEY = "manshiguang:story:video-skeleton";
+  let videoSkeletonId = "builtin-h3-continue";
+  try { const s = localStorage.getItem(VIDEO_SKELETON_KEY); if (s) videoSkeletonId = s; } catch (_) {}
+  function persistVideoSkeleton(id) { videoSkeletonId = id; try { localStorage.setItem(VIDEO_SKELETON_KEY, id); } catch (_) {} }
   let videoComfyWorkflow = "";
   try { videoComfyWorkflow = localStorage.getItem(VIDEO_COMFY_WF_KEY) || ""; } catch (_) {}
   function persistVideoComfyWorkflow(p) { videoComfyWorkflow = p; try { localStorage.setItem(VIDEO_COMFY_WF_KEY, p); } catch (_) {} }
@@ -6039,8 +6053,25 @@
     let genCount = 0;
     const setVideoActive = (on) => { genCount = Math.max(0, genCount + (on ? 1 : -1)); abortBtn.hidden = genCount === 0; };
 
-    // 批量栏：出片后端切换 + ComfyUI 视频工作流 / 视频 API 中转+模型+分辨率 + 生成已勾缺片 / 全勾 / 全不勾 / 停止。
-    const batch = el("div", "confirm-batch");
+    // 出片设置（对齐数字人 出片设置结构：「出片设置」分区＋后端说明＋工作流/操作一排＋提示词骨架行），
+    // 但保留剧情导演台原有的视频 API 后端（说明块据此分流）。
+    const batch = el("div", "confirm-batch vg-panel");
+    const secBar = el("div", "vg-sec");
+    secBar.appendChild(el("span", "vg-sec-num", "03"));
+    secBar.appendChild(el("span", "vg-sec-title", "出片设置"));
+    secBar.appendChild(el("span", "vg-sec-note", "工作流 / 分组 / 出片操作（参考图与音色在每张出片卡里设）"));
+    batch.appendChild(secBar);
+
+    const lockBox = el("div", "vg-note");
+    const lockP = el("p");
+    lockP.appendChild(el("b", null, "ComfyUI 走工作流，视频 API 走中转。"));
+    lockP.appendChild(document.createTextNode(
+      "参考音色只喂 ComfyUI 的工作流音频槽（LoadAudio / DT_MediaLoader）；视频 API 后端没有音频入参，出片不带音色。"
+      + "参考图两条后端都吃：ComfyUI 走参考图槽（上限 9 张），视频 API 只截前 3 张。",
+    ));
+    lockBox.appendChild(lockP);
+    batch.appendChild(lockBox);
+
     const backRow = el("div", "confirm-backrow");
     backRow.appendChild(el("span", "task-label", "出片后端"));
     const apiBtn = el("button", "btn-ghost confirm-back" + (videoBackend === "api" ? " is-active" : ""), "视频 API");
@@ -6050,28 +6081,57 @@
     backRow.append(apiBtn, comfyBtn);
     batch.appendChild(backRow);
 
-    const wfRow = el("div", "confirm-wfrow" + (videoBackend === "comfy" ? "" : " is-hidden"));
-    wfRow.appendChild(el("span", "task-label", "ComfyUI 工作流"));
+    const wfRow = el("div", "vg-comfy-fields" + (videoBackend === "comfy" ? "" : " is-hidden"));
+    const wfField = el("div", "vg-field");
+    wfField.appendChild(el("label", null, "视频工作流（模板置顶）"));
     const wfCombo = comboSelect([]);
-    wfRow.appendChild(wfCombo.el);
+    wfCombo.el.classList.add("vg-wf-combo");
+    wfField.appendChild(wfCombo.el);
+    wfRow.appendChild(wfField);
+    const wfParamBtn = el("button", "btn-ghost btn-mini", "工作流参数…");
+    wfParamBtn.type = "button";
+    wfParamBtn.title = "分组开关 / 常用参数置顶 / 参数覆写";
+    wfParamBtn.addEventListener("click", () => openVideoWfModal());
+    wfRow.appendChild(wfParamBtn);
+    const vgWfInfo = el("div", "vg-subrow");
     const wfNote = el("span", "task-hint confirm-wf-note", "");
-    wfRow.appendChild(wfNote);
-    const toLabel = el("label", "wp-auth");
-    const toChk = el("input", "wp-check"); toChk.type = "checkbox"; toChk.checked = comfyTakeoverVideo;
-    toChk.addEventListener("change", () => { comfyTakeoverVideo = toChk.checked; persistComfyTakeover(VIDEO_TAKEOVER_KEY, toChk.checked); });
-    toLabel.append(toChk, el("span", "task-label", "存后删除原文件"), el("span", "task-hint", "（删输出目录原件·不可还原）"));
-    toLabel.title = "开：视频成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
-    wfRow.appendChild(toLabel);
-    batch.appendChild(wfRow);
+    vgWfInfo.appendChild(wfNote);
+    // 后端切换不重建卡片，卡面上的「音色仅 ComfyUI 生效」注记要手动跟着显隐。
+    const syncVoiceNotes = () => {
+      document.querySelectorAll(".video-voice-api-note").forEach((n) => { n.hidden = videoBackend === "comfy"; });
+    };
+    const all = el("button", "btn-primary confirm-all", "生成已勾缺片");
+    all.type = "button";
+    all.title = "只出下方打勾、且还没出片的单元；不想出哪段就叉掉那张的勾。出片进行中＝点一下停止整批。";
+    const selectAll = el("button", "btn-ghost btn-mini confirm-check-all", "全勾");
+    selectAll.type = "button";
+    const selectNone = el("button", "btn-ghost btn-mini confirm-check-none", "全不勾");
+    selectNone.type = "button";
+    const actionBtns = [all, selectAll, selectNone, abortBtn];
+    if (manual) {
+      // 「＋ 新增单元」常驻批量栏（空态也要有，否则新 tab 加不了第一张卡）。
+      const addBtn = el("button", "btn-primary confirm-add-unit", "＋ 新增单元");
+      addBtn.type = "button";
+      addBtn.title = "自建一幕：填标题/时长/模式/提示词，存进 手动分镜.md（与 H3分镜.md 互不干扰），出片链路与上方卡片完全相同。";
+      addBtn.addEventListener("click", () => openManualUnitDialog(ep, () => loadView(host)));
+      actionBtns.unshift(addBtn);
+    }
 
-    const apiRow = el("div", "confirm-apirow" + (videoBackend === "api" ? "" : " is-hidden"));
-    apiRow.appendChild(el("span", "task-label", "视频 API"));
+    // 视频 API 行：中转 + 模型 + 分辨率 + 比例/时长（仅 api 后端）。
+    const apiRow = el("div", "vg-api-fields" + (videoBackend === "api" ? "" : " is-hidden"));
+    const trField = el("div", "vg-field");
+    trField.appendChild(el("label", null, "视频 API 中转"));
     const transitCombo = comboSelect([]);
+    transitCombo.el.classList.add("vg-transit-combo");
+    trField.appendChild(transitCombo.el);
+    const mdField = el("div", "vg-field");
+    mdField.appendChild(el("label", null, "模型"));
     const modelCombo = comboSelect([]);
-    apiRow.appendChild(transitCombo.el);
-    apiRow.appendChild(el("span", "task-label", "模型"));
-    apiRow.appendChild(modelCombo.el);
-    apiRow.appendChild(el("span", "task-label", "分辨率"));
+    modelCombo.el.classList.add("vg-model-combo");
+    mdField.appendChild(modelCombo.el);
+    const resField = el("div", "vg-field");
+    resField.appendChild(el("label", null, "分辨率"));
+    const resSeg = el("div", "vg-seg");
     const RES_OPTS = [["480P", "480P"], ["720P", "720P"], ["1080P", "1080P"], ["4K", "4K"]];
     const resBtns = RES_OPTS.map(([value, text]) => {
       const b = el("button", "btn-ghost confirm-back" + (videoResolution === value ? " is-active" : ""), text);
@@ -6081,47 +6141,335 @@
         resBtns.forEach((x) => x.classList.remove("is-active"));
         b.classList.add("is-active");
       });
-      apiRow.appendChild(b);
+      resSeg.appendChild(b);
       return b;
     });
-    batch.appendChild(apiRow);
-
-    // 视频 API 参数：比例 / 时长（固定档会盖过分镜「时长」），仅 api 后端。
-    const vidParamRow = el("div", "confirm-apirow" + (videoBackend === "api" ? "" : " is-hidden"));
-    segmentInto(vidParamRow, "比例",
+    resField.appendChild(resSeg);
+    apiRow.append(trField, mdField, resField);
+    const ratioField = el("div", "vg-field");
+    ratioField.appendChild(el("label", null, "比例"));
+    const ratioSeg = el("div", "vg-seg");
+    ratioField.appendChild(ratioSeg);
+    segmentInto(ratioSeg, " ",
       [["", "16:9"], ["9:16", "9:16"], ["1:1", "1:1"], ["3:2", "3:2"], ["2:3", "2:3"], ["4:3", "4:3"], ["3:4", "3:4"], ["21:9", "21:9"]],
       () => videoRatio, (v) => { videoRatio = v; persistVideoParams(); });
-    segmentInto(vidParamRow, "时长",
+    if (ratioSeg.firstChild) ratioSeg.removeChild(ratioSeg.firstChild); // segmentInto 会塞一个空 label
+    const durField = el("div", "vg-field");
+    durField.appendChild(el("label", null, "时长"));
+    const durSeg = el("div", "vg-seg");
+    durField.appendChild(durSeg);
+    segmentInto(durSeg, " ",
       [["", "跟分镜"], ["4", "4s"], ["5", "5s"], ["6", "6s"], ["8", "8s"], ["10", "10s"], ["12", "12s"], ["15", "15s"], ["30", "30s"]],
       () => videoDurationFixed, (v) => { videoDurationFixed = v; persistVideoParams(); });
-    vidParamRow.appendChild(el("span", "task-hint", "固定时长会盖过分镜秒数；每镜可在出片卡上单独改秒数"));
-    batch.appendChild(vidParamRow);
+    if (durSeg.firstChild) durSeg.removeChild(durSeg.firstChild);
+    apiRow.append(ratioField, durField);
+    const toLabel = el("label", "wp-auth");
+    const toChk = el("input", "wp-check"); toChk.type = "checkbox"; toChk.checked = comfyTakeoverVideo;
+    toChk.addEventListener("change", () => { comfyTakeoverVideo = toChk.checked; persistComfyTakeover(VIDEO_TAKEOVER_KEY, toChk.checked); });
+    toLabel.append(toChk, el("span", "task-label", "存后删除原文件"), el("span", "task-hint", "（删输出目录原件·不可还原）"));
+    toLabel.title = "开：视频成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
+    vgWfInfo.appendChild(toLabel);
 
-    // ComfyUI 工作流参数覆写，仅 comfy 后端 + 选了工作流时显示。选择项＝token，同出图口径。
-    const vidWfParams = comfyParamsRow(VID, wfParamsVideo, WF_VIDEO_PARAMS_KEY, () => wfSelPath(videoComfyWorkflow),
-      { offStore: wfOffVideo, offKey: WF_VIDEO_OFF_KEY, authGet: () => videoComfyAuth, authSet: (v) => { videoComfyAuth = v; persistComfyAuth(VIDEO_AUTH_KEY, v); }, tplHit: () => wfSelHit(videoComfyWorkflow) });
-    if (videoBackend === "comfy") vidWfParams.classList.remove("is-hidden");
-    batch.appendChild(vidWfParams);
+    // ComfyUI 行：工作流参数按钮与出片操作同一排，状态注记与存后删除在下方细分行。
+    const comfyActions = el("div", "vg-actions");
+    const apiActions = el("div", "vg-actions" + (videoBackend === "api" ? "" : " is-hidden"));
+    // 按钮只能挂一处：切换后端时把同一批按钮搬过去，事件不丢。
+    const moveActions = (host) => { host.append(...actionBtns); };
+    moveActions(videoBackend === "comfy" ? comfyActions : apiActions);
+    wfRow.appendChild(comfyActions);
+    batch.appendChild(wfRow);
+    batch.appendChild(vgWfInfo);
+    batch.appendChild(apiRow);
+    batch.appendChild(apiActions);
 
-    const all = el("button", "btn-primary confirm-all", "生成已勾缺片");
-    all.type = "button";
-    all.title = "只出下方打勾、且还没出片的单元；不想出哪段就叉掉那张的勾。";
-    const selectAll = el("button", "btn-ghost confirm-check-all", "全勾");
-    selectAll.type = "button";
-    const selectNone = el("button", "btn-ghost confirm-check-none", "全不勾");
-    selectNone.type = "button";
-    const actions = el("div", "confirm-actions-row");
-    actions.append(all, selectAll, selectNone, abortBtn);
-    if (manual) {
-      // 「＋ 新增单元」常驻批量栏（空态也要有，否则新 tab 加不了第一张卡）。
-      const addBtn = el("button", "btn-primary confirm-add-unit", "＋ 新增单元");
-      addBtn.type = "button";
-      addBtn.title = "自建一幕：填标题/时长/模式/提示词，存进 手动分镜.md（与 H3分镜.md 互不干扰），出片链路与上方卡片完全相同。";
-      addBtn.addEventListener("click", () => openManualUnitDialog(ep, () => loadView(host)));
-      actions.prepend(addBtn);
+    // 提示词骨架（可选，配合本页出片卡「提示词」弹窗的重新推理）；与数字人 出片设置 第二行同构。
+    const skFields = el("div", "vg-fields");
+    const skField = el("div", "vg-field");
+    skField.appendChild(el("label", null, "提示词骨架（可选，配合出片卡「提示词」弹窗）"));
+    const skCombo = comboSelect([]);
+    skCombo.el.classList.add("vg-skel-combo");
+    skField.appendChild(skCombo.el);
+    skFields.appendChild(skField);
+    const H3_TPL_IDS = new Set(["builtin-h3-storyboard", "builtin-h3-continue"]);
+    const skItems = (GEN ? GEN.templates() : [])
+      .filter((t) => !t.builtin || H3_TPL_IDS.has(t.id))
+      .map((t) => ({ value: t.id, label: t.builtin ? t.name : t.name + "（自定义）" }));
+    skCombo.setOptions(skItems.length ? skItems : [{ value: "builtin-h3-continue", label: "H3 分镜 · 续写" }]);
+    // 旧存档选过已失效的内置 → 回落续写版
+    if (!skCombo.hasOption(videoSkeletonId)) persistVideoSkeleton("builtin-h3-continue");
+    skCombo.value = videoSkeletonId;
+    skCombo.el.title = "出片卡「提示词」弹窗里重新推理时当 system 的写法骨架。默认「续写」版；要更完整的六段规则选「整篇」版，自定义模板来自设置页。";
+    skCombo.onChange((id) => persistVideoSkeleton(id));
+    skFields.appendChild(skField);
+    if (GEN && typeof GEN.previewConfig === "function") {
+      const pc = GEN.previewConfig();
+      const bit = pc.ready
+        ? `文本 API：${pc.name}${pc.model ? " · " + pc.model : " · 用该配置默认模型"}`
+        : `文本 API 未就绪：${pc.name || "—"}（缺 ${pc.missing.join("、")}，去 设置→API设置）`;
+      skFields.appendChild(el("span", "vg-hint" + (pc.ready ? "" : " is-warn"), bit));
     }
-    batch.appendChild(actions);
-    host.appendChild(batch);
+    batch.appendChild(skFields);
+
+    // ComfyUI 工作流参数弹层：分组开关 / 常驻参数 / 参数覆写 / 批量并发（参考数字人 #wfModal）。
+    let wfFields = [];
+    let wfGroups = [];
+    let wfCurOff = [];
+    let wfTplMissing = [];
+    let wfPinsOpen = false;
+    let wfLoadedPath = "";
+    let wfLoadedOffSig = "";
+    const WF_PINS_KEY = WF_VIDEO_PARAMS_KEY + ":pins";
+    const readWfPins = () => {
+      try { const o = JSON.parse(localStorage.getItem(WF_PINS_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (_) { return {}; }
+    };
+    const writeWfPins = (map) => { try { localStorage.setItem(WF_PINS_KEY, JSON.stringify(map)); } catch (_) {} };
+    const vgPins = () => {
+      const list = readWfPins()[wfSelPath(videoComfyWorkflow)] || [];
+      return Array.isArray(list) ? list.filter((id) => wfFields.some((f) => f.id === id)) : [];
+    };
+    const vgCurWfEdits = () => (wfParamsVideo[wfSelPath(videoComfyWorkflow)] = wfParamsVideo[wfSelPath(videoComfyWorkflow)] || {});
+    const vgSetWfVal = (f, v) => {
+      const curE = vgCurWfEdits();
+      curE[f.nodeId] = curE[f.nodeId] || {};
+      if (v === "" || v == null) delete curE[f.nodeId][f.key];
+      else curE[f.nodeId][f.key] = v;
+      persistWfParams(WF_VIDEO_PARAMS_KEY, wfParamsVideo);
+      paintVideoWfSheet();
+    };
+    const vgSavedWfVal = (f) => (vgCurWfEdits()[f.nodeId] && f.key in vgCurWfEdits()[f.nodeId] ? vgCurWfEdits()[f.nodeId][f.key] : f.value);
+
+    function vgConcurrencyRow() {
+      const row = el("div", "wf-conc-row");
+      const lbl = el("span", "task-label", "批量并发");
+      lbl.title = "ComfyUI 批量生成同时提交给几台机器（自动分配挑任务池里最闲的）。实际并发 = min(这里, 任务池机器数)；1＝逐台串行。只影响 ComfyUI 后端，视频 API 保持串行。";
+      row.appendChild(lbl);
+      for (const n of [1, 2, 3, 4]) {
+        const b = el("button", "btn-ghost confirm-back wf-conc" + (comfyConcurrency === n ? " is-active" : ""), String(n));
+        b.type = "button";
+        b.addEventListener("click", () => {
+          comfyConcurrency = n;
+          persistComfyConcurrency();
+          document.querySelectorAll(".wf-conc").forEach((x) => x.classList.toggle("is-active", x.textContent === String(n)));
+          paintVideoWfSheet();
+        });
+        row.appendChild(b);
+      }
+      const pool = comfyPoolSize();
+      row.appendChild(el("span", "task-hint", pool > 1 ? `（池内 ${pool} 台可用）` : "（任务池只有 1 台，先在「ComfyUI 设置」把机器勾进池才能并行）"));
+      return row;
+    }
+
+    function vgWfControl(f) {
+      const box = el("div", "wp-param");
+      const v = vgSavedWfVal(f);
+      if (f.kind === "combo" && f.options) {
+        const sel = el("select", "wp-input");
+        f.options.forEach((o) => { const op = el("option"); op.value = String(o); op.textContent = String(o); sel.appendChild(op); });
+        sel.value = String(v);
+        sel.addEventListener("change", () => vgSetWfVal(f, sel.value));
+        box.appendChild(sel);
+      } else if (f.kind === "range") {
+        const rng = el("input", "wp-rng"); rng.type = "range";
+        if (f.min != null) rng.min = String(f.min);
+        if (f.max != null) rng.max = String(f.max);
+        if (f.step != null) rng.step = String(f.step);
+        const num = el("input", "wp-input wp-num"); num.type = "number"; num.step = "any";
+        if (f.min != null) num.min = String(f.min);
+        if (f.max != null) num.max = String(f.max);
+        rng.value = String(v); num.value = String(v);
+        rng.addEventListener("input", () => { num.value = rng.value; });
+        rng.addEventListener("change", () => vgSetWfVal(f, Number(rng.value)));
+        num.addEventListener("change", () => vgSetWfVal(f, num.value === "" ? "" : Number(num.value)));
+        box.append(rng, num);
+      } else if (f.kind === "bool") {
+        const chk = el("input", "wp-check"); chk.type = "checkbox"; chk.checked = !!v;
+        chk.addEventListener("change", () => vgSetWfVal(f, chk.checked));
+        box.appendChild(chk);
+      } else if (f.kind === "text") {
+        const inp = el("input", "wp-input"); inp.type = "text"; inp.value = String(v ?? "");
+        inp.addEventListener("change", () => vgSetWfVal(f, inp.value === "" ? "" : inp.value));
+        box.appendChild(inp);
+      } else {
+        const num = el("input", "wp-input"); num.type = "number"; num.step = "any";
+        num.value = v == null ? "" : String(v);
+        num.addEventListener("change", () => vgSetWfVal(f, num.value === "" ? "" : Number(num.value)));
+        box.appendChild(num);
+        if (f.seed) {
+          const rnd = el("button", "btn-ghost confirm-back wp-rand", "随机");
+          rnd.type = "button";
+          rnd.addEventListener("click", () => vgSetWfVal(f, Math.floor(Math.random() * 2 ** 31)));
+          box.appendChild(rnd);
+        }
+      }
+      return box;
+    }
+
+    function vgWfPinBtn(f, isPinned) {
+      const b = el("button", "wp-pin" + (isPinned ? " is-on" : ""),
+        '<span aria-hidden="true">' + (isPinned ? "★" : "☆") + "</span><span>" + (isPinned ? "已常用" : "设为常用") + "</span>");
+      b.type = "button";
+      b.title = isPinned ? "从常用参数移除" : "置顶到常用参数";
+      b.addEventListener("click", () => {
+        const ids = vgPins();
+        const i = ids.indexOf(f.id);
+        if (i >= 0) ids.splice(i, 1); else { ids.push(f.id); wfPinsOpen = true; }
+        const map = readWfPins(); map[wfSelPath(videoComfyWorkflow)] = ids; writeWfPins(map);
+        paintVideoWfSheet();
+      });
+      return b;
+    }
+
+    function vgWfMoveBtns(f, index, count) {
+      const mk = (text, delta, dis) => {
+        const b = el("button", "wp-move", text);
+        b.type = "button"; b.disabled = dis; b.title = delta < 0 ? "前移" : "后移";
+        b.addEventListener("click", () => {
+          const ids = vgPins();
+          const i = ids.indexOf(f.id), j = i + delta;
+          if (i < 0 || j < 0 || j >= ids.length) return;
+          ids.splice(j, 0, ids.splice(i, 1)[0]);
+          const map = readWfPins(); map[wfSelPath(videoComfyWorkflow)] = ids; writeWfPins(map);
+          paintVideoWfSheet();
+        });
+        return b;
+      };
+      return [mk("◀", -1, index <= 0), mk("▶", 1, index >= count - 1)];
+    }
+
+    function vgWfCell(f, extra, pinned) {
+      const cell = el("div", "wp-cell");
+      const cap = el("div", "wp-cap");
+      cap.appendChild(el("span", "wp-label", escapeHtml(f.label)));
+      const act = el("span", "wp-cap-act");
+      if (extra) extra.forEach((b) => act.appendChild(b));
+      act.appendChild(vgWfPinBtn(f, pinned));
+      cap.appendChild(act);
+      cell.append(cap, vgWfControl(f));
+      return cell;
+    }
+
+    function paintVideoWfSheet() {
+      if (!wfBody) return;
+      wfBody.replaceChildren();
+      const path = wfSelPath(videoComfyWorkflow);
+      if (!path) {
+        wfBody.appendChild(el("span", "hint", "先选工作流。"));
+        return;
+      }
+      wfBody.appendChild(vgConcurrencyRow());
+      const tplHit = wfSelHit(videoComfyWorkflow);
+      const visGroups = tplHit ? wfTplVisibleGroups(tplHit.mode, wfGroups) : wfGroups;
+      if (visGroups.length) {
+        const row = el("div", "wf-groups");
+        row.appendChild(el("span", "hint", tplHit && wfGroups.some((g) => !visGroups.includes(g))
+          ? "分组开关（模板白名单只显示勾选项；未显示的组按工作流文件原样）"
+          : "分组开关（关掉的组不参与生成）"));
+        const pills = el("div", "row");
+        visGroups.forEach((name) => {
+          const on = !wfCurOff.includes(name);
+          const b = el("button", "btn-ghost confirm-back wp-group" + (on ? " is-active" : ""));
+          b.type = "button";
+          b.textContent = (on ? "启用 " : "关闭 ") + name;
+          b.title = on ? "点击关闭该分组（组内节点本次生成不执行）" : "点击重新启用该分组";
+          b.addEventListener("click", () => {
+            const arr = (wfOffVideo[path] = Array.isArray(wfOffVideo[path]) ? wfOffVideo[path].slice() : wfCurOff.slice());
+            const i = arr.indexOf(name);
+            if (i >= 0) arr.splice(i, 1); else arr.push(name);
+            persistWfParams(WF_VIDEO_OFF_KEY, wfOffVideo);
+            void reloadVideoWfFields(true);
+          });
+          pills.appendChild(b);
+        });
+        pills.appendChild(el("button", "btn-ghost confirm-back wp-group-reset", "重置"));
+        pills.lastChild.type = "button";
+        pills.lastChild.title = tplHit ? "恢复模板默认 + 工作流文件自带态" : "恢复该工作流文件自带的分组启用/旁路状态";
+        pills.lastChild.addEventListener("click", () => {
+          delete wfOffVideo[path];
+          persistWfParams(WF_VIDEO_OFF_KEY, wfOffVideo);
+          void reloadVideoWfFields(true);
+        });
+        row.appendChild(pills);
+        wfBody.appendChild(row);
+      }
+      if (!tplHit || (WF_TPL() && WF_TPL().authDef(tplHit.mode) != null)) {
+        const rowL = el("label", "wp-auth");
+        const chk = el("input", "wp-check"); chk.type = "checkbox"; chk.checked = !!videoComfyAuth;
+        chk.addEventListener("change", () => { videoComfyAuth = chk.checked; persistComfyAuth(VIDEO_AUTH_KEY, chk.checked); });
+        rowL.append(chk, el("span", "task-label", "以传入素材为准"), el("span", "task-hint", "清理工作流自带媒体/文本模板"));
+        rowL.title = "开：清掉工作流自带的多余媒体节点与烧死的文本模板，只认本次实际传入的参考图/提示词。关：完全按工作流原样生成。";
+        wfBody.appendChild(rowL);
+      }
+      if (!wfFields.length) {
+        wfBody.appendChild(el("span", "hint", tplHit ? "模板参数白名单未选项：面板不露参数，生成按工作流原值（去模板页 ☆ 收进要改的项）" : (wfCurOff.length ? `已关 ${wfCurOff.length} 组` : "该工作流没有可覆写的参数")));
+        return;
+      }
+      wfBody.appendChild(el("div", "wf-params-note", `共 ${wfFields.length} 项（清空即${tplHit ? "模板默认" : "工作流原值"}）` + (wfCurOff.length ? `，已关 ${wfCurOff.length} 组` : "") + (wfTplMissing.length ? `；白名单 ${wfTplMissing.length} 项当前不可见` : "")));
+      const ids = vgPins();
+      const pinned = ids.map((id) => wfFields.find((f) => f.id === id)).filter(Boolean);
+      if (pinned.length) {
+        const dg = el("details", "wp-pins");
+        dg.appendChild(el("summary", null, `常用参数（${pinned.length}）`));
+        const row = el("div", "wp-row wp-row--pins");
+        pinned.forEach((f, i) => row.appendChild(vgWfCell(f, vgWfMoveBtns(f, i, pinned.length), true)));
+        dg.appendChild(row);
+        if (wfPinsOpen) dg.open = true;
+        dg.addEventListener("toggle", () => { wfPinsOpen = dg.open; });
+        wfBody.appendChild(dg);
+      } else {
+        wfBody.appendChild(el("div", "hint", "在「全部参数」点 ☆，把常用参数置顶到这里。"));
+      }
+      const det = el("details", "wp-all");
+      det.appendChild(el("summary", null, `全部参数（${wfFields.length}）`));
+      const bodyEl = el("div", "wp-row");
+      wfFields.forEach((f) => bodyEl.appendChild(vgWfCell(f, null, ids.includes(f.id))));
+      det.append(bodyEl);
+      wfBody.appendChild(det);
+    }
+
+    async function reloadVideoWfFields(silent = false) {
+      const path = wfSelPath(videoComfyWorkflow);
+      if (!path) { wfFields = []; wfGroups = []; wfCurOff = []; paintVideoWfSheet(); return; }
+      let off;
+      try { off = await resolveOffGroups(path, wfOffVideo, WF_VIDEO_OFF_KEY, wfSelHit(videoComfyWorkflow)); }
+      catch (error) { if (wfNote) wfNote.textContent = "读分组失败：" + (error?.message || error); return; }
+      wfCurOff = off;
+      const offSig = JSON.stringify(off);
+      const pathChanged = wfLoadedPath !== path;
+      if (pathChanged || wfLoadedOffSig !== offSig) {
+        try {
+          const [fs, gm] = await Promise.all([VID.comfyWorkflowFields(path, off), VID.comfyWorkflowGroups(path)]);
+          const hit = wfSelHit(videoComfyWorkflow);
+          const T = WF_TPL();
+          const filt = hit && T ? T.filterFields(fs, hit.mode.fields) : { list: fs, missing: [] };
+          wfTplMissing = filt.missing;
+          wfFields = filt.list; wfGroups = gm.groups;
+          wfLoadedPath = path; wfLoadedOffSig = offSig;
+          if (pathChanged) wfPinsOpen = false;
+        } catch (error) {
+          wfFields = []; wfGroups = [];
+          if (!silent && wfNote) wfNote.textContent = "读参数失败：" + (error?.message || error);
+        }
+      }
+      if (wfModal && !wfModal.hidden) paintVideoWfSheet();
+    }
+
+    async function openVideoWfModal() {
+      if (!wfModal) return;
+      wfModal.hidden = false;
+      await reloadVideoWfFields();
+      paintVideoWfSheet();
+    }
+    // 弹层按钮只绑一次（模块级）；每次渲染把当前闭包登记进来，重渲后仍是新闭包。
+    videoWfModalCtl = {
+      clear() {
+        const path = wfSelPath(videoComfyWorkflow);
+        if (!path) return;
+        delete wfParamsVideo[path];
+        persistWfParams(WF_VIDEO_PARAMS_KEY, wfParamsVideo);
+        paintVideoWfSheet();
+        toast("已清除本工作流参数覆写");
+      },
+    };
 
     function loadVideoTransits() {
       const transits = VID.videoTransits();
@@ -6158,25 +6506,22 @@
         wfCombo.onChange((p) => {
           persistVideoComfyWorkflow(p);
           applyTplOnSelChange(p, wfOffVideo, WF_VIDEO_OFF_KEY, (v) => { videoComfyAuth = v; persistComfyAuth(VIDEO_AUTH_KEY, v); });
-          vidWfParams.reload();
+          void reloadVideoWfFields();
         });
         const picked = wfCombo.hasOption(videoComfyWorkflow) ? videoComfyWorkflow : (list[0]?.path || "");
         videoComfyWorkflow = picked;
         if (picked) wfCombo.value = picked;
         persistVideoComfyWorkflow(picked);
         wfNote.textContent = list.length ? `已勾选的里出视频 ${list.length} 个` : "勾选的里没识别出视频工作流（末端没接 SaveVideo/VHS_VideoCombine）";
-        vidWfParams.reload();
+        void reloadVideoWfFields();
       } catch (error) { wfNote.textContent = "筛视频工作流失败：" + (error?.message || error); }
     }
-    // 后端切换不重建卡片，卡面上的「音色仅 ComfyUI 生效」注记要手动跟着显隐。
-    const syncVoiceNotes = () => {
-      document.querySelectorAll(".video-voice-api-note").forEach((n) => { n.hidden = videoBackend === "comfy"; });
-    };
     apiBtn.addEventListener("click", () => {
       videoBackend = "api"; persistVideoBackend();
       apiBtn.classList.add("is-active"); comfyBtn.classList.remove("is-active");
       wfRow.classList.add("is-hidden"); apiRow.classList.remove("is-hidden");
-      vidParamRow.classList.remove("is-hidden"); vidWfParams.classList.add("is-hidden");
+      apiActions.classList.remove("is-hidden");
+      moveActions(apiActions);
       syncVoiceNotes();
       if (!apiRow._loaded) loadVideoTransits();
     });
@@ -6184,9 +6529,9 @@
       videoBackend = "comfy"; persistVideoBackend();
       comfyBtn.classList.add("is-active"); apiBtn.classList.remove("is-active");
       apiRow.classList.add("is-hidden"); wfRow.classList.remove("is-hidden");
-      vidParamRow.classList.add("is-hidden"); vidWfParams.classList.remove("is-hidden");
+      apiActions.classList.add("is-hidden");
+      moveActions(comfyActions);
       syncVoiceNotes();
-      vidWfParams.reload();
       loadComfyWorkflows();
     });
     if (videoBackend === "comfy") { try { loadComfyWorkflows(); } catch (e) { wfNote.textContent = "读工作流失败：" + (e?.message || e); } }
@@ -6822,8 +7167,8 @@
     modeRow.append(el("span", "prompt-extra-label", "本卡模式"), ...modeBtns);
     extra.appendChild(modeRow);
 
-    // 骨架下拉（与生成卡同口径）：只列 H3 相关内置（整篇/续写）+ 用户自定义模板，
-    // 默认续写骨架；整篇版＝SKILL 全文（六段规则更全），自定义＝设置页「另存为自定义」改过的写法。
+    // 骨架下拉（与生成卡同口径）：只列 H3 相关内置（整篇/续写）+ 用户自定义模板。
+    // 出片 tab 与手动出片共用上方「出片设置」的提示词骨架（全局选择）；弹窗里只在手动出片给下拉。
     const H3_TPL_IDS = new Set(["builtin-h3-storyboard", "builtin-h3-continue"]);
     const tplOpts = (GEN ? GEN.templates() : [])
       .filter((t) => !t.builtin || H3_TPL_IDS.has(t.id))
@@ -6833,8 +7178,8 @@
       const tplRow = el("div", "prompt-mode-row");
       tplRow.appendChild(el("span", "prompt-extra-label", "骨架"));
       tplSel = comboSelect(tplOpts);
-      if (tplSel.hasOption("builtin-h3-continue")) tplSel.value = "builtin-h3-continue";
-      tplSel.el.title = "生成/微调时当 system 的写法骨架。默认「续写」版；要更完整的六段规则选「整篇」版，自定义模板来自设置页。";
+      if (tplSel.hasOption(videoSkeletonId)) tplSel.value = videoSkeletonId;
+      tplSel.el.title = "生成/微调时当 system 的写法骨架。默认跟随上方「出片设置」的提示词骨架，这里可单独换。";
       tplRow.appendChild(tplSel.el);
       extra.appendChild(tplRow);
     }
@@ -6892,7 +7237,7 @@
       if (!info.ready) { toast("文本 API 未就绪：" + (info.missing[0] || "") + "（重推理要用支持视觉的文本模型）", true); return; }
       const reqText = req.value.trim();
       // 骨架：手动出片弹窗有下拉（默认续写版），出片弹窗无下拉＝固定续写版（旧行为）。
-      const tpl = GEN.templateById(tplSel ? tplSel.value : "builtin-h3-continue");
+      const tpl = GEN.templateById(tplSel ? tplSel.value : videoSkeletonId);
       if (!tpl) { toast("骨架模板缺失", true); return; }
       // 读最新分镜文件切本单元块，只取元数据行；正文底稿用框内当前内容（含未保存的手工改动）。
       // 生成模式＝从零写，元数据块只是参考：读不到文件/找不到块都不拦（新幕可能还没落盘）。
