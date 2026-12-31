@@ -388,8 +388,8 @@
   }
 
   /* ---------- AI 音色设计：MiniMax /voice_design（文字描述→新 voice_id+预览音） ---------- */
-  // 实测（2026-12-23）：openlux 网关把 /minimax/v1/voice_design 路由到模型 MiniMax-Voice-Design，
-  // token 未开通该模型时 403——端点/路由就位，开通即用。响应形状未能实测，解析多形状兜底。
+  // 实测（2026-12-31）：openlux 网关 /minimax/v1/voice_design→模型 MiniMax-Voice-Design，token 未开通时 403。
+  // 成功响应：voice_id=`ttv-voice-…`，预览音在 **trial_audio**（hex，ID3 开头），非 demo_audio/preview_audio。
   function designModelError(status, text) {
     const t = String(text || "");
     if (status === 403 || /no access/i.test(t)) return "当前语音 Key 未开通「MiniMax-Voice-Design」模型——到 openlux 控制台给该令牌勾选此模型后重试（音色仍可用 预设/克隆/手输）。";
@@ -437,7 +437,7 @@
       const d = data?.data || data;
       const newId = String(d?.voice_id || d?.input?.voice_id || data?.voice_id || "").trim();
       if (!newId) { lastError = "voice_design 没有返回新音色 ID。"; continue; }
-      const audioRaw = d?.demo_audio || d?.preview_audio || d?.audio || "";
+      const audioRaw = d?.trial_audio || d?.demo_audio || d?.preview_audio || d?.audio || "";
       let blob = null, format = "mp3";
       if (typeof audioRaw === "string" && audioRaw.length > 64) {
         let bytes = /^[0-9a-f\s]+$/i.test(audioRaw.slice(0, 32)) ? hexToBytes(audioRaw) : base64ToBytes(audioRaw);
