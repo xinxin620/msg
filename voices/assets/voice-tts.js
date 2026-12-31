@@ -252,15 +252,15 @@
   /* ---------- 协议四：Qwen 语音（千问 compatible-mode 网关，实测 2026-12-31） ----------
      TTS 只挂 /chat/completions（/audio/speech 与 DashScope 原生 services 路径一律 url error）；
      音色名是网关私有白名单，任意猜测都回「Request voice is invalid!」——须用供应商给的音色名手输。 */
-  const QWEN_DEFAULT_VOICE = "Cherry";
   function isQwenModel(model) {
     const m = String(model || "").toLowerCase();
     return m.includes("qwen-audio") || m.includes("qwen-tts") || m.includes("cosyvoice");
   }
-  function qwenVoice(v) { const t = String(v || "").trim(); return t || QWEN_DEFAULT_VOICE; }
+  function qwenVoice(v) { return String(v || "").trim(); }
   async function tryQwen(ctx) {
     const base = apiRoot(effectiveBase(ctx.profile));
     if (!base) return { ok: false, error: "缺少接口地址。" };
+    if (!qwenVoice(ctx.voice)) return { ok: false, error: "千问网关音色名无默认值——到千问控制台查该模型音色名，卡上「音色」选手输填入。" };
     const body = {
       model: ctx.model,
       messages: [{ role: "user", content: ctx.text }],
