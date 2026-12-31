@@ -364,6 +364,8 @@ button { color: inherit; font: inherit; cursor: pointer; }
 }
 .btn-ghost:hover { border-color: var(--primary); color: var(--primary); }
 .btn-danger { color: var(--danger); border-color: #f0c4c0; }
+/* .btn-* 的 display:inline-flex 压过 UA [hidden]（同 L319 坑）：靠 hidden 收放的钮必须补回 */
+.btn-primary[hidden], .btn-ghost[hidden] { display: none; }
 .btn-danger:hover { background: var(--danger); color: #fff; border-color: var(--danger); }
 
 .project-grid { display: grid; gap: 14px; }
