@@ -6852,7 +6852,7 @@
     });
     toLabel.append(toChk, el("span", null, "存后删"));
     toLabel.title = "开：本镜视频成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
-    acts.append(genBtn, promptBtn, prevBtn, toLabel, delBtn);
+    acts.append(genBtn, promptBtn, prevBtn, delBtn, toLabel);
     card.appendChild(acts);
     // 手动卡没正文也要能点开弹窗补写；出片卡没正文＝无源可补，禁用。
     promptBtn.addEventListener("click", () => openPromptModal(unit, ctx));
