@@ -4576,8 +4576,11 @@
       applyTplOnSelChange(p, wfOffImage, WF_IMAGE_OFF_KEY, (v) => { confirmComfyAuth = v; persistComfyAuth(CONFIRM_AUTH_KEY, v); });
       imgWfParams.reload();
     });
-    wfRow.append(wfCombo.el, imgWfParams, wfNote);
-    batch.appendChild(wfRow);
+    wfRow.append(wfCombo.el, imgWfParams);
+    // 状态注记单独一行（照 03：控件挤一行、注记落下方细分行），随 comfy 后端显隐。
+    const wfInfoRow = el("div", "confirm-wfinfo" + (confirmBackend === "comfy" ? "" : " is-hidden"));
+    wfInfoRow.appendChild(wfNote);
+    batch.append(wfRow, wfInfoRow);
 
     // 图片 API：中转（已建来源卡）+ 模型 切换（仅 api 后端显示；选择只影响确认台，不写回画布）。
     const apiRow = el("div", "confirm-apirow" + (confirmBackend === "api" ? "" : " is-hidden"));
@@ -4655,18 +4658,25 @@
     selectAll.type = "button";
     const selectNone = el("button", "btn-ghost confirm-check-none", "全不勾");
     selectNone.type = "button";
-    const actions = el("div", "confirm-actions-row");
-    actions.appendChild(all);
-    actions.appendChild(selectAll);
-    actions.appendChild(selectNone);
-    actions.appendChild(abortBtn); // 生成中才显形，靠右（CSS margin-left:auto）
-    batch.appendChild(actions);
 
     // 「新增自定义卡片」按钮：手填 ID/名/标签，上传本地图直接采用。标签用于区分类型（视觉/道具/场等）。
     const addManuBtn = el("button", "btn-ghost confirm-add-manu", "＋ 新增卡片");
     addManuBtn.type = "button";
     addManuBtn.title = "手动新增一张资产确认卡，可指定 ID/名称/类型标签，上传本地图后采用";
-    batch.appendChild(addManuBtn);
+
+    // 动作钮照 03：与「工作流 / 工作流参数…」同排（comfy），API 后端另起一排——同一批钮只挂一处，
+    // 切后端整批搬过去（事件不丢，含「＋ 新增卡片」）。手动模式不出图（批量栏 .is-manual 只留
+    // .confirm-add-manu 直接子）＝「＋ 新增卡片」单独直接挂 batch，不进动作排。
+    const comfyActions = el("div", "confirm-actions-row");
+    const apiActions = el("div", "confirm-actions-row" + (confirmBackend === "api" ? "" : " is-hidden"));
+    const actionBtns = [addManuBtn, all, selectAll, selectNone, abortBtn]; // abortBtn 生成中才显形，靠右
+    const moveActions = (host) => { host.append(...actionBtns); };
+    if (manualMode) batch.appendChild(addManuBtn);
+    else {
+      moveActions(confirmBackend === "comfy" ? comfyActions : apiActions);
+      wfRow.appendChild(comfyActions);
+      batch.appendChild(apiActions);
+    }
 
     addManuBtn.addEventListener("click", () => {
       if (!state.token) { toast("先选择一个项目", true); return; }
@@ -4792,8 +4802,11 @@
       apiBtn.classList.add("is-active");
       comfyBtn.classList.remove("is-active");
       wfRow.classList.add("is-hidden");
+      wfInfoRow.classList.add("is-hidden");
       apiRow.classList.remove("is-hidden");
       imgParamRow.classList.remove("is-hidden");
+      apiActions.classList.remove("is-hidden");
+      moveActions(apiActions);
       if (wfModalOwner === "img") wfModal.hidden = true; // 参数弹层跟 comfy 后端走
       if (!apiRow._loaded) loadApiTransits();
     });
@@ -4803,8 +4816,11 @@
       comfyBtn.classList.add("is-active");
       apiBtn.classList.remove("is-active");
       wfRow.classList.remove("is-hidden");
+      wfInfoRow.classList.remove("is-hidden");
       apiRow.classList.add("is-hidden");
       imgParamRow.classList.add("is-hidden");
+      apiActions.classList.add("is-hidden");
+      moveActions(comfyActions);
       imgWfParams.reload();
       loadComfyWorkflows();
     });
