@@ -4554,9 +4554,11 @@
 
     // ComfyUI 工作流下拉（仅 ComfyUI 后端显示）：列当前 ComfyUI 已存工作流。
     const wfRow = el("div", "confirm-wfrow" + (confirmBackend === "comfy" ? "" : " is-hidden"));
-    wfRow.appendChild(el("span", "task-label", "ComfyUI 工作流"));
+    const wfField = el("div", "vg-field"); // 照 03：标签一行、下拉整宽一行（两行字段），其余钮底对齐
+    wfField.appendChild(el("label", null, "ComfyUI 工作流"));
     const wfCombo = comboSelect([]);
     wfCombo.el.classList.add("confirm-wf-combo");
+    wfField.appendChild(wfCombo.el);
     const wfNote = el("span", "task-hint confirm-wf-note", "");
     // 工作流参数覆写＝「工作流参数…」钮开 #wfModal（照 03）；getPath 交解析后真实 path →
     // 覆写/关组/置顶按 path 分桶；cfg.tplHit 供白名单收窄，cfg.setToken 供弹层内切模式回写（读参错误回显在弹层内）。
@@ -4576,7 +4578,7 @@
       applyTplOnSelChange(p, wfOffImage, WF_IMAGE_OFF_KEY, (v) => { confirmComfyAuth = v; persistComfyAuth(CONFIRM_AUTH_KEY, v); });
       imgWfParams.reload();
     });
-    wfRow.append(wfCombo.el, imgWfParams);
+    wfRow.append(wfField, imgWfParams);
     // 状态注记单独一行（照 03：控件挤一行、注记落下方细分行），随 comfy 后端显隐。
     const wfInfoRow = el("div", "confirm-wfinfo" + (confirmBackend === "comfy" ? "" : " is-hidden"));
     wfInfoRow.appendChild(wfNote);

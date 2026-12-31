@@ -663,16 +663,15 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .confirm-backrow .task-label { font-size: 12px; color: var(--muted); font-weight: 600; }
 .confirm-back { padding: 6px 14px; font-size: 12px; border-radius: 9px; font-weight: 600; }
 .confirm-back.is-active { border-color: var(--primary); color: var(--primary); background: rgba(33, 113, 204, 0.08); }
-.confirm-wfrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.confirm-wfrow { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; } /* 工作流字段两行（照 03 .vg-field），同行钮底对齐 */
 .confirm-wfrow.is-hidden { display: none; }
 /* 02 批量栏照 03：动作钮并入工作流行（comfy）／另起一行（api），注记单独一行——靠 is-hidden 互斥 */
 .confirm-actions-row.is-hidden, .confirm-wfinfo.is-hidden { display: none; }
 .confirm-wfinfo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.confirm-wfrow .task-label { font-size: 12px; color: var(--muted); font-weight: 600; }
 .confirm-wfrow .btn-ghost.btn-mini { padding: 7px 12px; font-size: 12px; border-radius: 9px; } /* 「工作流参数…」钮：同 03 紧凑尺寸 */
 /* 02 参数面板改弹层化（同 03）：面板 .wf-sheet 渲染进 #wfBody，纵向堆叠占满弹层宽度 */
 .wf-body .wf-sheet { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
-.confirm-wf-combo { min-width: 260px; }
+.confirm-wf-combo { min-width: 300px; max-width: 380px; } /* 同 03 .vg-wf-combo：标签在上，下拉整宽一行 */
 .confirm-wf-note { font-size: 12px; color: var(--muted); flex: 1 1 auto; min-width: 0; }
 .confirm-apirow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .confirm-apirow.is-hidden { display: none; }
