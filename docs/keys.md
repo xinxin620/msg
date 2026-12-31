@@ -46,7 +46,7 @@
 | `story:assets-mode` | `story.js` | 资产卡档位 `visual`/`prompts` |
 | `story:active-ep:<token>` | `story.js` | 每项目当前剧集（带 token 后缀） |
 | `story:comfy-concurrency` | `story.js` | 出图并发 |
-| `story:confirm-*` | `story.js` | 定稿链路参数：`backend`/`api`/`image-params`/`comfy-workflow`（选择 token）/`comfy-params`/`comfy-offgroups`/`comfy-authoritative`/`comfy-takeover` |
+| `story:confirm-*` | `story.js` | 定稿链路参数：`backend`/`api`/`image-params`/`comfy-workflow`（选择 token）/`comfy-params`/`comfy-offgroups`/`comfy-authoritative`/`comfy-takeover`（新卡默认值）/`unit-takeover`（逐卡「存后删」覆写） |
 | `story:video-*` | `story.js` | 视频链路参数：`backend`/`api`/`resolution`/`params`/`unit-duration`/`unit-takeover`（逐镜「存后删」覆写）/`comfy-workflow`（选择 token）/`comfy-params`/`comfy-offgroups`/`comfy-authoritative`/`comfy-takeover`（新卡默认值）/`skeleton`（提示词骨架） |
 | `story:manual-assets` | `story.js` | 手加资产（带前缀，按项目扩展） |
 | `motion:wf` · `offgroups` · `wfparams` · `wf-pins` · `auth` · `skeleton` · `bgtier` · `project` · `proj` · `grid` · `recent` | `motion.js` | 工作流参数；`wf`＝选择器 token（`tpl:<id>@<模式序>` 或裸路径，模板表 `data/wf-templates.json`）；`project`＝存储 token，`proj`＝项目层名，`grid`＝网格档；`bgtier`＝动作迁移背景档；`recent`＝{项目名:ts} 排序 |

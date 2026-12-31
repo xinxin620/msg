@@ -3428,14 +3428,18 @@
   function persistComfyAuth(key, on) { try { localStorage.setItem(key, on ? "1" : "0"); } catch (_) {} }
 
   // ComfyUI 生成物「存后删除输出目录原件」：项目 assets 已存一份，不再留双份（删除不可还原）。
-  // 02 图片＝批量栏全局开关；03 出片＝逐镜勾选（卡面「存后删」，全局键只作新卡默认值）。清理失败静默不拦生成——宁留双份不误伤。
+  // 02/03 都＝逐卡勾选（卡面「存后删」，全局键只作新卡默认值）。清理失败静默不拦生成——宁留双份不误伤。
   const CONFIRM_TAKEOVER_KEY = "manshiguang:story:confirm-comfy-takeover";
   const VIDEO_TAKEOVER_KEY = "manshiguang:story:video-comfy-takeover";
   let comfyTakeoverImage = true;
   let comfyTakeoverVideo = true;
   try { comfyTakeoverImage = localStorage.getItem(CONFIRM_TAKEOVER_KEY) !== "0"; } catch (_) {}
   try { comfyTakeoverVideo = localStorage.getItem(VIDEO_TAKEOVER_KEY) !== "0"; } catch (_) {}
-  function persistComfyTakeover(key, on) { try { localStorage.setItem(key, on ? "1" : "0"); } catch (_) {} }
+  // 02 逐卡「存后删除原文件」覆写（资产卡上勾）：{ [imgId]: 0|1 }，缺省＝跟随全局默认（开）。
+  const IMG_TAKEOVER_KEY = "manshiguang:story:confirm-unit-takeover";
+  let imgTakeover = readWfParams(IMG_TAKEOVER_KEY);
+  const persistImgTakeover = () => persistWfParams(IMG_TAKEOVER_KEY, imgTakeover);
+  const takeoverOnForImage = (imgId) => imgTakeover[imgId] ?? comfyTakeoverImage;
   // 03 逐镜「存后删除原文件」覆写（出片卡上勾）：{ [unitId]: 0|1 }，缺省＝跟随全局默认（开）。
   const UNIT_TAKEOVER_KEY = "manshiguang:story:video-unit-takeover";
   let unitTakeover = readWfParams(UNIT_TAKEOVER_KEY);
@@ -4573,13 +4577,6 @@
       imgWfParams.reload();
     });
     wfRow.append(wfCombo.el, imgWfParams, wfNote);
-    // 存后删除原件：图落盘成功后直接删 ComfyUI 输出目录原件（项目已存一份），防双份。样式同 03 卡：独占一行靠左。
-    const toLabel = el("label", "video-takeover-box");
-    const toChk = el("input", "wp-check"); toChk.type = "checkbox"; toChk.checked = comfyTakeoverImage;
-    toChk.addEventListener("change", () => { comfyTakeoverImage = toChk.checked; persistComfyTakeover(CONFIRM_TAKEOVER_KEY, toChk.checked); });
-    toLabel.append(toChk, el("span", null, "存后删除原文件"), el("span", "video-takeover-hint", "（删输出目录原件·不可还原）"));
-    toLabel.title = "开：图片成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
-    wfRow.appendChild(toLabel);
     batch.appendChild(wfRow);
 
     // 图片 API：中转（已建来源卡）+ 模型 切换（仅 api 后端显示；选择只影响确认台，不写回画布）。
@@ -5338,6 +5335,20 @@
       exportBadge.hidden = !off;
     }, "export"));
     actions.appendChild(delBtn);
+    // 逐卡「存后删除原文件」（同 03 卡）：图存进项目后删 ComfyUI 输出原件；改了就记覆写，回到默认即删覆写。
+    // 不出图的卡（手动卡/手动模式项目）无原件可删＝不挂。
+    if (!noGen) {
+      const toLabel = el("label", "video-takeover-box");
+      const toChk = el("input", "video-takeover"); toChk.type = "checkbox"; toChk.checked = takeoverOnForImage(item.id);
+      toChk.addEventListener("change", () => {
+        if (toChk.checked === comfyTakeoverImage) delete imgTakeover[item.id];
+        else imgTakeover[item.id] = toChk.checked ? 1 : 0;
+        persistImgTakeover();
+      });
+      toLabel.append(toChk, el("span", null, "存后删除原文件"), el("span", "video-takeover-hint", "（删输出目录原件·不可还原）"));
+      toLabel.title = "开：本图成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
+      actions.appendChild(toLabel);
+    }
     card.appendChild(actions);
     // 点缩略图也可开预览（没图时提示）。
     imgWrap.addEventListener("click", () => previewCardImage(card, item));
@@ -5537,7 +5548,7 @@
   async function saveAssetBlob(ep, imgId, blob, mime) {
     const name = await nextAssetName(ep.name, imgId);
     await FS.writeBinary(state.token, `剧集/${ep.name}/${ASSETS_DIR}/${name}`, blob, mime);
-    if (blob.comfySource && comfyTakeoverImage) takeOverComfySource(blob.comfySource);
+    if (blob.comfySource && takeoverOnForImage(imgId)) takeOverComfySource(blob.comfySource);
     return name;
   }
 
