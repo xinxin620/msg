@@ -5345,7 +5345,7 @@
         else imgTakeover[item.id] = toChk.checked ? 1 : 0;
         persistImgTakeover();
       });
-      toLabel.append(toChk, el("span", null, "存后删除原文件"), el("span", "video-takeover-hint", "（删输出目录原件·不可还原）"));
+      toLabel.append(toChk, el("span", "video-takeover-name", "存后删除原文件"), el("span", "video-takeover-hint", "（删 ComfyUI 原件）"));
       toLabel.title = "开：本图成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
       actions.appendChild(toLabel);
     }
@@ -6902,7 +6902,7 @@
       else unitTakeover[unit.id] = toChk.checked ? 1 : 0;
       persistUnitTakeover();
     });
-    toLabel.append(toChk, el("span", null, "存后删除原文件"), el("span", "video-takeover-hint", "（删 ComfyUI 输出原件·不可还原）"));
+    toLabel.append(toChk, el("span", "video-takeover-name", "存后删除原文件"), el("span", "video-takeover-hint", "（删 ComfyUI 原件）"));
     toLabel.title = "开：本镜视频成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
     acts.append(genBtn, promptBtn, prevBtn, delBtn, toLabel);
     card.appendChild(acts);
