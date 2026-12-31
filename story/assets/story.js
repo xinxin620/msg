@@ -4850,7 +4850,7 @@
         if (genBtn) genBtn.disabled = true;
         setStatus("生成中…", "is-generating");
         const prog = imageProgress(card);
-        prog.start(await imgComfySteps());
+        prog.start();
         try {
           const blob = await generateOne(item, { ep, ratioOf }, confirmAbort.signal);
           const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
@@ -5348,7 +5348,7 @@
       setStatus("生成中…", "is-generating");
       setGenActive(true);
       const prog = imageProgress(card);
-      prog.start(await imgComfySteps());
+      prog.start();
       try {
         const blob = await generateOne(item, { ep, ratioOf }, ctrl.signal);
         const name = await saveAssetBlob(ep, item.id, blob, blob.type || "image/png");
@@ -5542,100 +5542,29 @@
     return Number.isFinite(n) && n > 0 ? n : null;
   }
 
-  // 生成进度浮层：两个后端（API 轮询 / ComfyUI history 轮询）都拿不到真实 step 进度，
-  // 只能按该后端历史耗时做时间预估；成功一次把耗时并入 EMA，下次同后端就有准头。
-  // 出片与出图共用本工厂，各存各的 EMA（视频几十秒、图片几秒，混一起会互相带偏）。
-  const WF_ELAPSED_KEY = "manshiguang:story:video-wf-elapsed";
-  const IMG_ELAPSED_KEY = "manshiguang:story:image-wf-elapsed";
-  const WF_ELAPSED_DEFAULT = 45; // 首次无历史耗时的兜底预估（秒），让百分比从第一次就动起来，跑完 EMA 校正
-  const IMG_ELAPSED_DEFAULT = 20;
-  const IMG_SEC_PER_STEP = 2.5; // 出图冷启动按步数折算（无同工作流历史时）；跑过就以实测 EMA 为准
-  let wfElapsed = readWfParams(WF_ELAPSED_KEY);
-  let imgElapsed = readWfParams(IMG_ELAPSED_KEY);
-  const elapsedKey = () => (videoBackend === "comfy" ? (wfSelPath(videoComfyWorkflow) || "comfy") : "api");
-  // 出图耗时主要由步数（ComfyUI）/画质档（API）决定，故 key 带这两者：4 步加速流与 50 步流各记各的。
-  const imgElapsedKey = (steps) => (confirmBackend === "comfy"
-    ? (wfSelPath(confirmComfyWorkflow) || "comfy") + "@" + (steps == null ? "?" : steps)
-    : "api:" + (confirmApiModel || "auto") + "@" + (confirmImageSize || "2K"));
-  function imgEstSec(key, steps) {
-    const direct = Number(imgElapsed[key]);
-    if (direct > 0) return direct;
-    // 同工作流不同步数的历史 → 按步数线性折算（耗时≈正比于步数），换档不至于从零重学。
-    if (steps != null && confirmBackend === "comfy") {
-      const wf = key.slice(0, key.lastIndexOf("@"));
-      for (const kk of Object.keys(imgElapsed)) {
-        if (!kk.startsWith(wf + "@")) continue;
-        const s = Number(kk.slice(kk.lastIndexOf("@") + 1));
-        const v = Number(imgElapsed[kk]);
-        if (s > 0 && v > 0) return Math.max(2, Math.round((v * steps) / s));
-      }
-      return Math.min(180, Math.max(2, Math.round(steps * IMG_SEC_PER_STEP)));
-    }
-    return IMG_ELAPSED_DEFAULT;
-  }
-  // 当前出图工作流的有效步数（参数覆写 > 工作流原值）；拿不到返回 null（退「?」档）。
-  async function imgComfySteps() {
-    const imgWf = wfSelPath(confirmComfyWorkflow);
-    if (confirmBackend !== "comfy" || !imgWf) return null;
-    try {
-      const offGroups = await resolveOffGroups(imgWf, wfOffImage, WF_IMAGE_OFF_KEY, wfSelHit(confirmComfyWorkflow));
-      const fields = await IMG.comfyWorkflowFields(imgWf, offGroups);
-      const f = fields.find((x) => /^steps$/i.test(String(x.key))) || fields.find((x) => /steps/i.test(String(x.key)));
-      if (!f) return null;
-      // 有效值优先级：用户覆写 > 模板默认（经 wfSubmitEdits 合并） > 文件原值
-      const ov = (wfSubmitEdits(confirmComfyWorkflow, wfParamsImage[imgWf])[f.nodeId] || {})[f.key];
-      const n = Number(ov != null && ov !== "" ? ov : f.value);
-      return Number.isFinite(n) && n > 0 ? n : null;
-    } catch (_) { return null; }
-  }
-  function bumpElapsed(store, storeKey, k, sec) {
-    if (!k || !(sec > 0)) return;
-    const prev = Number(store[k]);
-    store[k] = Number.isFinite(prev) && prev > 0 ? Math.round(prev * 0.6 + sec * 0.4) : Math.round(sec);
-    persistWfParams(storeKey, store);
-  }
-  // start(hint)：出图传步数（决定 key 与折算），出片不传。t0 在 await 前定，估时查表不占进度时间。
-  // opts.textOnly：后端拿不到真实进度（出片＝视频 API 只有排队/生成/完成三态、Comfy 走 history 轮询无 step）
-  //   → 不显示进度条本体，遮罩上只留「正在生成中…」文字。出图仍走时间折算百分比。
-  function timeProgress(card, keyFn, store, storeKey, estFn, opts) {
-    const textOnly = !!opts?.textOnly;
+  // 生成进度浮层：两个后端都拿不到真实进度（视频 API 只有排队/生成/完成三态、图片 API 整包返回；
+  // ComfyUI 的 execution_progress 只在 WebSocket 上，story 走纯 HTTP 代理）。时间折算 EMA 也只是「猜得准」
+  // 不是实时——故出片与出图统一：隐藏进度条本体，遮罩上只显示「正在生成中…」。
+  function genProgress(card) {
     const bar = card?.querySelector(".video-progress");
     const track = bar?.querySelector(".vp-track");
-    const fill = bar?.querySelector(".vp-fill");
     const txt = bar?.querySelector(".vp-txt");
-    let timer = null, t0 = 0, k = "";
     return {
-      start(hint) {
+      start() {
         if (!bar) return;
-        t0 = Date.now();
-        k = keyFn(hint);
         bar.classList.add("is-on");
-        if (textOnly) {
-          if (track) track.style.display = "none";
-          if (txt) txt.textContent = "正在生成中…";
-          return;
-        }
-        const est = estFn(k, hint);
-        timer = setInterval(() => {
-          const el = (Date.now() - t0) / 1000;
-          const pct = Math.min(Math.round((el / est) * 100), 99);
-          if (fill) fill.style.width = pct + "%";
-          if (txt) txt.textContent = pct + "%";
-        }, 400);
+        if (track) track.style.display = "none";
+        if (txt) txt.textContent = "正在生成中…";
       },
-      stop(ok) {
-        if (timer) clearInterval(timer); timer = null;
-        if (ok) bumpElapsed(store, storeKey, k, (Date.now() - t0) / 1000);
+      stop() {
         if (bar) bar.classList.remove("is-on");
         if (track) track.style.display = "";
-        if (fill) { fill.style.width = "0"; fill.classList.remove("is-indet"); }
         if (txt) txt.textContent = "0%";
       },
     };
   }
-  const videoProgress = (card) => timeProgress(card, elapsedKey, wfElapsed, WF_ELAPSED_KEY,
-    (k) => Number(wfElapsed[k]) || WF_ELAPSED_DEFAULT, { textOnly: true });
-  const imageProgress = (card) => timeProgress(card, imgElapsedKey, imgElapsed, IMG_ELAPSED_KEY, imgEstSec);
+  const videoProgress = genProgress;
+  const imageProgress = genProgress;
 
   // 出一段视频 → 可写盘 Blob（按当前后端分发）。缺配置/工作流时 throw 中文。
   // voices＝renderVideoConfirm 算好的本镜音色（{voices:[{audioFile,…}], overflow}）；没传＝该镜不带音色。
