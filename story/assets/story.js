@@ -3424,8 +3424,8 @@
   try { videoComfyAuth = localStorage.getItem(VIDEO_AUTH_KEY) !== "0"; } catch (_) {}
   function persistComfyAuth(key, on) { try { localStorage.setItem(key, on ? "1" : "0"); } catch (_) {} }
 
-  // ComfyUI 生成物「存盘后删除输出目录原件」：项目 assets 已存一份，不再留双份（删除不可还原）。
-  // 图片/出片各一个开关（默认开）；清理失败静默不拦生成——宁留双份不误伤。
+  // ComfyUI 生成物「存后删除输出目录原件」：项目 assets 已存一份，不再留双份（删除不可还原）。
+  // 02 图片＝批量栏全局开关；03 出片＝逐镜勾选（卡面「存后删」，全局键只作新卡默认值）。清理失败静默不拦生成——宁留双份不误伤。
   const CONFIRM_TAKEOVER_KEY = "manshiguang:story:confirm-comfy-takeover";
   const VIDEO_TAKEOVER_KEY = "manshiguang:story:video-comfy-takeover";
   let comfyTakeoverImage = true;
@@ -3433,6 +3433,11 @@
   try { comfyTakeoverImage = localStorage.getItem(CONFIRM_TAKEOVER_KEY) !== "0"; } catch (_) {}
   try { comfyTakeoverVideo = localStorage.getItem(VIDEO_TAKEOVER_KEY) !== "0"; } catch (_) {}
   function persistComfyTakeover(key, on) { try { localStorage.setItem(key, on ? "1" : "0"); } catch (_) {} }
+  // 03 逐镜「存后删除原文件」覆写（出片卡上勾）：{ [unitId]: 0|1 }，缺省＝跟随全局默认（开）。
+  const UNIT_TAKEOVER_KEY = "manshiguang:story:video-unit-takeover";
+  let unitTakeover = readWfParams(UNIT_TAKEOVER_KEY);
+  const persistUnitTakeover = () => persistWfParams(UNIT_TAKEOVER_KEY, unitTakeover);
+  const takeoverOnFor = (unitId) => unitTakeover[unitId] ?? comfyTakeoverVideo;
   // 收尾兜底动作，图/片都已采用落盘：任何未删/失败一律静默（宁留双份不误伤），绝不弹红条打扰结果。
   function takeOverComfySource(src) {
     if (!src || !src.name) return;
@@ -5706,7 +5711,7 @@
   async function saveVideoBlob(ep, unitId, blob, mime, manual) {
     const name = await nextVideoName(ep.name, unitId, mime, manual);
     await FS.writeBinary(state.token, `${videosDir(ep.name, manual)}/${name}`, blob, mime || "video/mp4");
-    if (blob.comfySource && comfyTakeoverVideo) takeOverComfySource(blob.comfySource);
+    if (blob.comfySource && takeoverOnFor(unitId)) takeOverComfySource(blob.comfySource);
     return name;
   }
 
@@ -6155,14 +6160,9 @@
       () => videoDurationFixed, (v) => { videoDurationFixed = v; persistVideoParams(); });
     if (durSeg.firstChild) durSeg.removeChild(durSeg.firstChild);
     apiRow.append(ratioField, durField);
-    const toLabel = el("label", "wp-auth");
-    const toChk = el("input", "wp-check"); toChk.type = "checkbox"; toChk.checked = comfyTakeoverVideo;
-    toChk.addEventListener("change", () => { comfyTakeoverVideo = toChk.checked; persistComfyTakeover(VIDEO_TAKEOVER_KEY, toChk.checked); });
-    toLabel.append(toChk, el("span", "task-label", "存后删除原文件"), el("span", "task-hint", "（删输出目录原件·不可还原）"));
-    toLabel.title = "开：视频成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
-    vgWfInfo.appendChild(toLabel);
+    // 「存后删除原文件」改成逐出片卡勾选（见 videoCard）：全局键只作新卡默认值，批量栏不再放开关。
 
-    // ComfyUI 行：工作流参数按钮与出片操作同一排，状态注记与存后删除在下方细分行。
+    // ComfyUI 行：工作流参数按钮与出片操作同一排，状态注记在下方细分行。
     const comfyActions = el("div", "vg-actions");
     const apiActions = el("div", "vg-actions" + (videoBackend === "api" ? "" : " is-hidden"));
     // 按钮只能挂一处：切换后端时把同一批按钮搬过去，事件不丢。
@@ -6842,7 +6842,17 @@
     delBtn.title = manual
       ? "删掉这一整幕：从 手动分镜.md 切掉该单元块 + 删 videos/ 里该 ID 全部视频，不可恢复。"
       : "删掉本单元已出/采用的视频文件（videos/ 里该 ID 全部版本），卡片回到「待出片」。不动 H3分镜.md。";
-    acts.append(genBtn, promptBtn, prevBtn, delBtn);
+    // 逐镜「存后删除原文件」：默认开（跟随全局默认值），改了就记进逐镜覆写表。
+    const toLabel = el("label", "video-takeover-box");
+    const toChk = el("input", "video-takeover"); toChk.type = "checkbox"; toChk.checked = takeoverOnFor(unit.id);
+    toChk.addEventListener("change", () => {
+      if (toChk.checked === comfyTakeoverVideo) delete unitTakeover[unit.id]; // 回到默认＝删覆写，不留冗余
+      else unitTakeover[unit.id] = toChk.checked ? 1 : 0;
+      persistUnitTakeover();
+    });
+    toLabel.append(toChk, el("span", null, "存后删"));
+    toLabel.title = "开：本镜视频成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
+    acts.append(genBtn, promptBtn, prevBtn, toLabel, delBtn);
     card.appendChild(acts);
     // 手动卡没正文也要能点开弹窗补写；出片卡没正文＝无源可补，禁用。
     promptBtn.addEventListener("click", () => openPromptModal(unit, ctx));
