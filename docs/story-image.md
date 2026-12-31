@@ -39,7 +39,8 @@
 - 视频确认台的模型下拉没有分辨率概念，保持裸名——**别把图片那套规格标签套过去**。
 
 ## 确认台出图后端（ComfyUI）
-- **工作流下拉可列虚拟模板**（`data/wf-templates.json`，见 `docs/keys.md`）：选择键存 `tpl:<id>@<n>` token，`wfSelPath` 解析后真实 path——offGroups/参数覆写/耗时缓存全按真实 path；参数行 `comfyParamsRow` 经 `cfg.tplHit` 收窄白名单＋def 垫基线，提交 `wfSubmitEdits`（＝mergeEdits）兜底。裸 path 选择行为零变化。出片同口径（`video-comfy-workflow` 键、`videoComfyWorkflow` token）。
+- **工作流下拉可列虚拟模板**（`data/wf-templates.json`，见 `docs/keys.md`）：选择键存 `tpl:<id>@<n>` token，`wfSelPath` 解析后真实 path——offGroups/参数覆写/耗时缓存全按真实 path；裸 path 行为零变化，出片同口径。
+- 参数面板＝「工作流参数…」钮开 `#wfModal`（02/03 共用，见 story-params.md）：`cfg.tplHit` 收窄白名单＋def 垫基线，提交 `wfSubmitEdits`（＝mergeEdits）兜底。
 - **分组开关/「以传入素材为准」也吃模板白名单（配了才显示）**：`groups` 非空＝胶囊只显白名单组，未勾组听文件旁路态；空＝不显胶囊；`fields` 空＝面板不露；`auth` 缺省＝不显该行。有效关组＝`effectiveOff(白名单∩本页记录, 非白名单∩seed)` 现算。分组 def 与 `auth` 在切到模板项那一刻物化（`applyTplOnSelChange` 重播种＋写 auth 键），之后用户开关＝正常覆写；「重置」模板命中＝回模板 def。
 - 工作流候选进下拉＝**生图/图像编辑**判定（`comfyImageWorkflows`）：先过在线清单（`comfyWorkflowList`）剔掉已删文件（勾选清单本地、原文可能缓存命中）；要求有图片输出末端（SaveImage/PreviewImage，或类名同含格式词 jpg/png/image + save/preview/show——第三方如 DT_SaveJPG 不带 image 字面）**且无视频合成末端**；读失败/判不出保留（误删比多显更伤），断网跳过对账＝全保留。
 - 出音频版同文件 `comfyAudioWorkflows`/`generateAudioComfy`（音色库用，机制属主 docs/voices.md）。
