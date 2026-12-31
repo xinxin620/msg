@@ -2409,8 +2409,10 @@
       render();
     });
     wfF.appendChild(wfSel);
-    if (state.wfErr) wfF.appendChild(el("p", "err wf-err", "读工作流参数失败：" + state.wfErr));
-    fields.appendChild(wfF);
+    // 工作流栏＋参数＋生成/全勾/全不勾同一行（底对齐到下拉），骨架/背景档紧随其后
+    const wfPair = el("div", "wf-actions");
+    wfPair.appendChild(wfF);
+    fields.appendChild(wfPair);
 
     const skF = el("div", "field");
     skF.appendChild(el("label", null, "提示词骨架（可选，配合「骨架出词」）"));
@@ -2469,22 +2471,18 @@
     }
     box.appendChild(fields);
 
-    const row = el("div", "row");
-    row.appendChild(btn("btn-primary", state.abort ? "停止生成" : "生成已勾段（串行）", () => {
+    if (state.wf) wfPair.appendChild(btn("btn-ghost btn-mini", "工作流参数…", openWfModal, "分组开关 / 常用参数置顶 / 参数覆写（图片工坊同款）"));
+    wfPair.appendChild(btn("btn-primary", state.abort ? "停止生成" : "生成已勾段（串行）", () => {
       if (state.abort) { state.abort.abort(); toast("正在停止…"); return; }
       batchGen().catch((e) => { if (e && e.name !== "AbortError") toast(errText(e), true); });
     }));
-    row.appendChild(btn("btn-ghost btn-mini", "全勾", () => { state.pick = new Set(currentSegs().map((s) => s.id)); render(); }));
-    row.appendChild(btn("btn-ghost btn-mini", "全不勾", () => { state.pick = new Set(); render(); }));
-    row.appendChild(el("span", "hint", "已勾 " + state.pick.size + "/" + currentSegs().length + " 段；一段一段跑，单段失败不拦后面的。"));
-    box.appendChild(row);
-
-    if (state.wf) {
-      const prow = el("div", "row");
-      prow.appendChild(btn("btn-ghost btn-mini", "工作流参数…", openWfModal, "分组开关 / 常用参数置顶 / 参数覆写（图片工坊同款）"));
-      if (state.offGroups.length) prow.appendChild(el("span", "hint", `已关 ${state.offGroups.length} 组`));
-      box.appendChild(prow);
-    }
+    wfPair.appendChild(btn("btn-ghost btn-mini", "全勾", () => { state.pick = new Set(currentSegs().map((s) => s.id)); render(); }));
+    wfPair.appendChild(btn("btn-ghost btn-mini", "全不勾", () => { state.pick = new Set(); render(); }));
+    const pickHint = el("div", "row");
+    if (state.wfErr) pickHint.appendChild(el("span", "err wf-err", "读工作流参数失败：" + state.wfErr));
+    if (state.wf && state.offGroups.length) pickHint.appendChild(el("span", "hint", `已关 ${state.offGroups.length} 组；`));
+    pickHint.appendChild(el("span", "hint", "已勾 " + state.pick.size + "/" + currentSegs().length + " 段；一段一段跑，单段失败不拦后面的。"));
+    box.appendChild(pickHint);
 
     wrap.appendChild(box);
     return wrap;
