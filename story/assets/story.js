@@ -6801,6 +6801,22 @@
       card.classList.remove("is-adopted", "is-generating", "is-failed");
       if (cls) card.classList.add(cls);
     };
+    // 卡面状态在建卡时算死，弹窗里补/改正文后必须就地重算（缺正文↔待出片、出片按钮、勾选态）。
+    // 不能 loadView 整板：会重建其它正在出片的卡（同 02 编辑弹框那个坑）。
+    const syncState = () => {
+      const has = !!String(unit.prompt || "").trim();
+      if (!adoptedVideo[unit.id]) setStatus(has ? "待出片" : "缺正文", "");
+      genBtn.disabled = !has;
+      genBtn.textContent = has ? "出片" : "缺正文";
+      if (!has) genBtn.title = manual
+        ? "该单元还没填提示词正文，点「提示词」写一段（英文段就是出片投喂的内容）"
+        : "该单元没有 H3 提示词正文，去「剧本转分镜」补";
+      if (!manual) promptBtn.disabled = !has;
+      skippable = has && !adoptedVideo[unit.id];
+      check.checked = skippable;
+      card.classList.toggle("is-unchecked", skippable && !check.checked);
+    };
+    card._syncState = syncState;
     thumb.addEventListener("click", () => previewCardVideo(card, unit));
     prevBtn.addEventListener("click", () => previewCardVideo(card, unit));
 
@@ -6971,9 +6987,12 @@
     const MAX_EXTRA_B64 = 3.5 * 1024 * 1024;
     const extraImgs = []; // { name, dataUrl, chip }
     const totalExtra = () => extraImgs.reduce((s, im) => s + im.dataUrl.length, 0);
-    // 写回成功会 loadView 重建卡片（unit 对象脱离渲染列表），此后框内再改动需记 dirty、关框时补一次同步写回。
-    let syncedEn = unit.prompt, syncedZh = unit.contrast || "", savedOnce = false;
-    const markSynced = () => { syncedEn = en.value; syncedZh = zh.value; savedOnce = true; };
+    // 框内改动记基线：与基线不一致＝dirty，「保存」/推理写回后更新基线，关框时仍有 dirty 补写一次
+    // （新建空幕→弹窗粘贴→直接关框也要落盘，否则卡面永远「缺正文」）。
+    let syncedEn = unit.prompt, syncedZh = unit.contrast || "";
+    const markSynced = () => { syncedEn = en.value; syncedZh = zh.value; };
+    // 写回后就地刷卡面（缺正文↔待出片、出片按钮）：不整板重渲，别的在跑的卡不受扰。
+    const syncCard = () => document.querySelector(`.video-card[data-unit-id="${CSS.escape(unit.id)}"]`)?._syncState?.();
 
     const overlay = el("div", "confirm-preview-overlay");
     const box = el("div", "prompt-modal");
@@ -7341,6 +7360,7 @@
         if (newZh) { unit.contrast = newZh; zh.value = newZh; }
         await writeBackH3Unit(unit.id, newEn, newZh, boardFile);
         markSynced();
+        syncCard();
         const took = fmtSec(Math.round((Date.now() - t0) / 1000));
         inferNote.textContent = result.finishReason === "length"
           ? `已${isGen ? "生成" : "微调"}并写回（耗时 ${took}），但可能被输出上限截断——如不完整再点一次或手工补。`
@@ -7360,6 +7380,7 @@
       try {
         await writeBackH3Unit(unit.id, en.value.trim(), zh.value.trim(), boardFile);
         markSynced();
+        syncCard();
         toast(`已写回 ${unit.id}`);
       } catch (error) { toast("保存失败：" + (error?.message || error), true); }
       finally { saveBtn.disabled = false; }
@@ -7370,11 +7391,11 @@
 
     overlay._cleanup = () => {
       if (activePromptInferCtrl) { activePromptInferCtrl.abort(); activePromptInferCtrl = null; }
-      // 写回过一次后再手工改过 → 关框补一次同步写回（写回触发 loadView 重建卡片，
-      // 此后框内改动若不落盘，刷新/重渲就丢）。没写回过＝纯内存改动，维持旧行为不写盘。
-      if (savedOnce && (en.value !== syncedEn || zh.value !== syncedZh)) {
+      // 关框时框内文本与最近一次落盘基线不一致 → 补写回一次。旧版要求 savedOnce（本次写过盘才补），
+      // 新建空幕→弹窗粘贴正文→直接关框就永远不落盘，卡面停在「缺正文」。
+      if (en.value.trim() !== String(syncedEn || "").trim() || zh.value.trim() !== String(syncedZh || "").trim()) {
         writeBackH3Unit(unit.id, en.value.trim(), zh.value.trim(), boardFile)
-          .then(() => toast(`已写回 ${unit.id}`))
+          .then(() => { markSynced(); syncCard(); toast(`已写回 ${unit.id}`); })
           .catch((error) => { if (error?.message && !/没找到/.test(error.message)) toast("关框同步写回失败：" + error.message, true); });
       }
     };
