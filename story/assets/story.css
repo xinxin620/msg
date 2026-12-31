@@ -754,7 +754,19 @@ button { color: inherit; font: inherit; cursor: pointer; }
 /* 分组开关 + 以连线为准（面板顶部两行）：标题独占一行，按钮在下面 flex-wrap（画布同款），长组名不顶歪标题 */
 :is(.wf-sheet, .wf-body) .wp-groups { display: flex; flex-direction: column; gap: 6px; }
 :is(.wf-sheet, .wf-body) .wp-group-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-:is(.wf-sheet, .wf-body) .wp-group-reset { padding: 4px 10px; font-size: 11px; opacity: 0.75; }
+/* 分组胶囊对齐数字人 .chip：启用＝深色实心（黑底白字），非浅蓝描边；覆盖 .btn-ghost/.confirm-back */
+:is(.wf-sheet, .wf-body) .wp-group {
+  border: 1px solid var(--border-strong); border-radius: 999px; padding: 5px 14px;
+  background: var(--surface); color: var(--text-soft); font-size: 13.5px; font-weight: 400;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+:is(.wf-sheet, .wf-body) .wp-group:hover { border-color: var(--text); color: var(--text); }
+:is(.wf-sheet, .wf-body) .wp-group.is-active { background: var(--primary); border-color: var(--primary); color: #fff; }
+:is(.wf-sheet, .wf-body) .wp-group-reset {
+  border: 1px solid var(--border-strong); border-radius: 999px; padding: 5px 14px;
+  background: var(--surface); color: var(--text-soft); font-size: 13.5px; font-weight: 400; opacity: 0.75;
+}
+:is(.wf-sheet, .wf-body) .wp-group-reset:hover { border-color: var(--text); color: var(--text); opacity: 1; }
 :is(.wf-sheet, .wf-body) .wp-auth { display: inline-flex; align-items: center; gap: 6px; width: fit-content; cursor: pointer; }
 @media (max-width: 1100px) { :is(.wf-sheet, .wf-body) .wp-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 860px) { :is(.wf-sheet, .wf-body) .wp-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
