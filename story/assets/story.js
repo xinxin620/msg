@@ -4939,6 +4939,29 @@
   function openPromptEditDialog(epName, item, fileName, reload) {
     document.querySelectorAll(".confirm-pedit-modal").forEach((m) => m.remove());
     const overlay = el("div", "confirm-pedit-modal confirm-manu-modal");
+    // 写回后只刷卡面（缺正文↔待出图、生成按钮、勾选），不 loadView 整板：重渲会连别的
+    // 正在生成的卡一起重建（同 03 弹窗那条坑）。reload 仅作兜底（卡不在页上时）。
+    const syncCard = () => {
+      const body = ta.value.trimEnd();
+      const parts = RENDER.splitBilingualBody(body);
+      item.body = body;
+      item.bilingual = parts.bilingual;
+      item.bodyEn = parts.bilingual ? parts.en : body;
+      item.bodyZh = parts.bilingual ? parts.zh : "";
+      const card = document.querySelector(`.confirm-card[data-img-id="${CSS.escape(item.id)}"]`);
+      if (card?._syncState) card._syncState(); else reload();
+    };
+    // 基线＝开框时的落盘内容；框内与基线不一致＝dirty，关框补写一次
+    // （粘贴完直接关框也要落盘，否则卡面永远「缺正文」）。
+    let syncedBody = item.body || "";
+    const markSynced = () => { syncedBody = ta.value.trimEnd(); };
+    const writeBack = async () => {
+      const rel = `剧集/${epName}/资产生图提示词.md`;
+      const fresh = await FS.readText(state.token, rel);
+      await FS.writeText(state.token, rel, RENDER.replacePromptCopyBody(fresh.text, item.id, ta.value.trimEnd()));
+      markSynced();
+      syncCard();
+    };
     const box = el("div", "confirm-manu-box");
     const title = el("strong");
     title.style.cssText = "display:block;margin:0 0 10px;font-size:15px;";
@@ -4968,13 +4991,14 @@
     cols.appendChild(rightWrap);
     box.appendChild(cols);
 
-    const hint = el("div", "task-hint", "保存只替换本条在 资产生图提示词.md 的「### 可复制提示词」段，其它条目不动；中英结合时出图只用英文段。反推结果需点「采用到左侧」才会进入保存内容。");
+    const hint = el("div", "task-hint", "写回只替换本条在 资产生图提示词.md 的「### 可复制提示词」段，其它条目不动；关框即自动保存。中英结合时出图只用英文段。反推结果需点「采用到左侧」才会进入保存内容。");
     box.appendChild(hint);
 
     const actionsRow = el("div", "confirm-manu-actions");
     const saveBtn = el("button", "btn-primary confirm-pedit-save", "保存");
     saveBtn.type = "button";
-    const cancelBtn = el("button", "btn-ghost confirm-manu-cancel", "取消");
+    // 关框＝落盘（与 03 弹窗同契约），按钮不再叫「取消」免得误导「放弃修改」。
+    const cancelBtn = el("button", "btn-ghost confirm-manu-cancel", "关闭");
     cancelBtn.type = "button";
     actionsRow.append(saveBtn, cancelBtn);
     if (fileName) {
@@ -5002,6 +5026,13 @@
 
     const close = () => {
       if (activeReverseCtrl) { activeReverseCtrl.abort(); activeReverseCtrl = null; } // 关框＝中止进行中的反推
+      // 关框时框内与最近一次落盘基线不一致 → 补写回一次：粘贴完直接关框也落盘，
+      // 旧版只有点「保存」才写盘，卡面停在「缺正文」（同 03 弹窗那条坑）。
+      if (ta.value.trimEnd() !== syncedBody) {
+        writeBack()
+          .then(() => toast(`已自动保存 ${item.id} 的提示词正文`))
+          .catch((error) => toast("关框自动保存失败：" + (error?.message || error), true));
+      }
       overlay.remove();
       document.removeEventListener("keydown", onKey);
     };
@@ -5013,11 +5044,9 @@
     saveBtn.addEventListener("click", async () => {
       saveBtn.disabled = true;
       try {
-        const fresh = await FS.readText(state.token, `剧集/${epName}/资产生图提示词.md`);
-        await FS.writeText(state.token, `剧集/${epName}/资产生图提示词.md`, RENDER.replacePromptCopyBody(fresh.text, item.id, ta.value.trimEnd()));
+        await writeBack(); // markSynced 后 close 不再重复写盘；syncCard 就地刷卡面，不整板重渲
         toast(`已保存 ${item.id} 的提示词正文`);
         close();
-        reload();
       } catch (error) {
         toast("保存失败：" + (error?.message || error), true);
         saveBtn.disabled = false;
@@ -5270,6 +5299,27 @@
       card.classList.remove("is-adopted", "is-generating", "is-failed");
       if (cls) card.classList.add(cls);
     };
+
+    // 编辑弹框写回后就地刷卡面（缺正文↔待出图、生成按钮、勾选态）：不 loadView 整板重渲，
+    // 重渲会连别的正在生成的卡一起重建（同 03 弹窗那条坑）。
+    let hadBody = !!item.body;
+    const syncState = () => {
+      const has = !!String(item.body || "").trim();
+      if (!adopted[item.id]) {
+        setStatus(isManualMode() ? (has ? "待上传图" : "缺提示词") : has ? "待出图" : "缺正文", "");
+      }
+      if (!noGen) {
+        genBtn.disabled = !has;
+        genBtn.textContent = has ? "生成" : "缺正文";
+        if (!has) genBtn.title = "该条没有可复制提示词正文，点「编辑」粘一段（关框即自动保存）";
+        // 只在「缺正文→有正文」时补勾（新条目该参与批量）；已有正文的微调不碰勾选（尊重用户取消）。
+        skippable = has && !adopted[item.id];
+        if (skippable && !hadBody) check.checked = true;
+        card.classList.toggle("is-unchecked", skippable && !check.checked);
+      }
+      hadBody = has;
+    };
+    card._syncState = syncState;
 
     // 上传并采用：手选本地图。
     const upInput = document.createElement("input");
