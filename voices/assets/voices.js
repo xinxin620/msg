@@ -766,13 +766,15 @@
     search.placeholder = `搜千问音色（${system.length} 系统 + ${basic.length} 基础，按名称/特质/场景，如「男」「客服」「童声」）…`;
     const list = el("div", "voice-grid");
     const CAP = 120;
-    let showBasic = false;
+    let basicOn = null; // null＝跟随关键词，true/false＝手动展开/收起
+    let basicShown = CAP;
     const paint = () => {
       const q = search.value.trim().toLowerCase();
-      showBasic = showBasic || !!q; // 一旦输入关键词就并入基础表
+      const showBasic = basicOn === null ? !!q : basicOn;
       const match = (v) => !q || [v.name, v.trait, v.scene, v.gender, v.voice].join(" ").toLowerCase().includes(q);
       const sys = system.filter(match);
-      const bas = showBasic ? basic.filter(match).slice(0, CAP) : [];
+      const basAll = showBasic ? basic.filter(match) : [];
+      const bas = basAll.slice(0, basicShown);
       list.replaceChildren();
       const add = (title, arr) => {
         if (!arr.length) return;
@@ -780,16 +782,22 @@
         arr.forEach((v) => list.appendChild(voiceItem(v.voice, qwenLabel(v))));
       };
       add("系统音色", sys);
-      if (showBasic) add(`基础音色${bas.length >= CAP ? `（前 ${CAP} 条，继续输入缩小）` : ""}`, bas);
-      else if (basic.length) {
-        const more = el("button", "ghost-btn", `浏览 ${basic.length} 条基础音色`);
-        more.type = "button";
-        more.addEventListener("click", () => { showBasic = true; paint(); });
-        list.appendChild(more);
+      const btn = el("button", "ghost-btn", showBasic ? "收起基础音色" : `浏览 ${basic.length} 条基础音色`);
+      btn.type = "button";
+      btn.addEventListener("click", () => { basicOn = !showBasic; basicShown = CAP; paint(); });
+      if (showBasic) {
+        add(`基础音色（已显 ${bas.length} / 命中 ${basAll.length}）`, bas);
+        if (bas.length < basAll.length) {
+          const more = el("button", "ghost-btn", `再显示 ${Math.min(CAP, basAll.length - bas.length)} 条${q ? "" : "（或输入关键词缩小）"}`);
+          more.type = "button";
+          more.addEventListener("click", () => { basicShown += CAP; paint(); });
+          list.appendChild(more);
+        }
       }
+      if (basic.length) list.appendChild(btn);
       if (!sys.length && !bas.length) list.appendChild(el("p", "voice-empty", "没有匹配的千问音色。"));
     };
-    search.addEventListener("input", paint);
+    search.addEventListener("input", () => { basicOn = null; basicShown = CAP; paint(); });
     host.append(search, list);
     paint();
   }
