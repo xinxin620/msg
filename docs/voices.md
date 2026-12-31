@@ -26,7 +26,8 @@
 - 弹层四件：试听文本（新建卡先开音色选择）、音色选择（预设/AI 设计/端点列表/手输四 tab）、试听详情（逐段 `<audio>` + 星标 + 下载/存盘/用这词）、页内确认（删卡/删槽禁原生 confirm）。
 
 ## 音色候选
-- 预设＝画布 inspector 同款 18 条 MiniMax 中文系统音色（`PRESET_VOICES` 硬编码，两处要同步）。
+- 预设 tab 按网关切表：MiniMax＝画布 inspector 同款 18 条（`PRESET_VOICES` 硬编码，两处要同步）；千问＝`assets/qwen-voices.json`
+  （平台文档同源：各模型系统音色 + 3.0 系列 597 条基础音色，ID＝`<模型名>-<后缀>`；生成脚本思路见 git log）。
 - **AI 设计**＝`designVoice()`（MiniMax `/voice_design`）：文字描述→新 voice_id+预览音，卡上标 `design`＋「AI 定制」徽。台账 `segNo:-1, backend:"voice_design"`。
 - 端点列表＝`listRemoteVoices()`：只覆盖 elevenlabs/OpenAI 风格 `/voices`（**MiniMax 无列点端点**，探不到静默空表回落预设）。
 - 手输＝任意 ID 原样送当前协议；协议间音色名互不通用，voice-tts 按协议格式校验、不合规则回落该协议默认音色（Gemini `Kore`/OpenAI `alloy`）。
@@ -41,7 +42,9 @@
 - 配置读画布语音 profile 键的 `{activeId,profiles[]}`（键位见 keys.md）；云雾卡 Key 留空回退图片 API 云雾 Key（两级 localStorage 兜底，拿不到 bundle 运行时 store——独立 frame 无 `window.Jh`）。
 - 协议序按模型名：gemini→`[Gemini,MiniMax,OpenAI]`、eleven→`[OpenAI,…]`、minimax/speech-/hailuo→`[MiniMax,OpenAI]`、qwen-audio/qwen-tts/cosyvoice→`[Qwen,OpenAI]`、其余全试。
 - MiniMax＝`POST <root>/t2a_v2`（hex，openlux 网关走 `/minimax/v1/t2a_v2` 候选）；Gemini＝`<origin>/v1beta/models/<m>:generateContent`（inlineData/base64，兼容网关信封）；OpenAI＝`POST <root>/audio/speech`（二进制）。
-- Qwen（千问 compatible-mode 网关实测 2026-12-31）：TTS 只挂 `/chat/completions`（`/audio/speech`、DashScope services 路径一律 `url error`）；音色名＝网关私有白名单，猜的一律「Request voice is invalid」，须用控制台音色名手输；响应未实测→多字段兜底。
+- Qwen（千问AI平台 Token Plan，实测 2026-12-31 出音）：正门＝`POST <origin>/api/v1/services/audio/tts/SpeechSynthesizer`
+  （body `{model, input:{text,voice,format,sample_rate,rate,pitch,volume,instruction}}`，响应 `output.audio.url`＝OSS 时效链接，跨域走本机转发下载）；
+  `chat/completions` 挂 TTS 是歧途（voice 一律 invalid）。映射：speed→rate(0.5~2)、vol×50→volume、半音 pitch→倍率 `1+p/24`、emotion→`instruction`。
 - CORS 失败回退本机 `/__textapi/proxy?url=`；两条路都败 throw 中文。裸 PCM 补 WAV 头（24k 单声道）；返回内存 Blob（无远端 url）。
 - `synthesize()` 带 `signal`：卡上停止＝ctrl.abort＋台账 `requestStop`；心跳 2s 仅本页 running 时跑。
 

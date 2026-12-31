@@ -54,6 +54,8 @@
     activeId: "",
     remoteVoices: null, // 端点列缓存（null＝没拉/拉不了）
     remoteLoading: false,
+    qwen: null,         // 千问音色表（assets/qwen-voices.json，平台文档同源）
+    qwenLoading: false,
     comfy: { ready: false, missing: [], workflows: [], loading: false }, // ComfyUI 后端就绪态 + 出音频工作流
   };
   const running = new Map(); // cardId -> { ctrl, jobIds:Set }
@@ -134,6 +136,8 @@
       if (c.profileId && !state.profiles.some((p) => p.id === c.profileId)) c.profileId = "";
     }
     saveIndex();
+    // 千问配置在用→预取音色表（卡上音色名回显要用，一次会话拉一遍）
+    if (state.profiles.some(isQwenProfile) && !state.qwen && !state.qwenLoading) loadQwenVoices();
     render();
   }
 
@@ -541,7 +545,15 @@
   }
   function presetLabel(value) {
     const hit = PRESET_VOICES.find((v) => v.value === value);
-    return hit ? hit.label : "";
+    if (hit) return hit.label;
+    const t = state.qwen;
+    if (t && value) {
+      for (const arr of [...Object.values(t.system || {}), ...Object.values(t.basic || {})]) {
+        const h = arr.find((x) => x.voice === value);
+        if (h) return qwenLabel(h);
+      }
+    }
+    return "";
   }
   function modelChoices(profile) {
     if (profile) {
@@ -717,14 +729,83 @@
       host.appendChild(b);
     }
   }
+  // 千问音色表：system＝各模型系统音色，basic＝3.0 系列 597 条复刻基础音色（ID＝<模型名>-<后缀>）
+  function qwenLabel(v) {
+    return [v.name || v.voice, v.trait, v.gender && (v.gender + (v.age ? "·" + String(v.age).replace(/[^0-9]/g, "") + "岁" : ""))].filter(Boolean).join(" ");
+  }
+  async function loadQwenVoices() {
+    if (state.qwen || state.qwenLoading) return;
+    state.qwenLoading = true;
+    try {
+      const resp = await fetch("assets/qwen-voices.json");
+      state.qwen = resp.ok ? await resp.json() : null;
+    } catch (_) {
+      state.qwen = null;
+    }
+    state.qwenLoading = false;
+    if (!voiceModal.hidden && voiceSrc === "preset") paintVoiceBody();
+  }
+  function qwenVoiceGroups(model) {
+    const t = state.qwen;
+    if (!t) return { system: [], basic: [] };
+    const m = String(model || "").trim();
+    const keys = Object.keys(t.system || {});
+    const hit = keys.includes(m) ? m : (keys.find((k) => k === m || m.startsWith(k) || k.startsWith(m)) || "");
+    return { system: t.system[hit] || [], basic: (t.basic || {})[hit] || (t.basic || {})["qwen-audio-3.0-tts-plus"] || [] };
+  }
+  function paintQwenPreset(host) {
+    const card = voiceCard;
+    const model = card.model || (profileForCard(card) || {}).voiceModel || "";
+    const { system, basic } = qwenVoiceGroups(model);
+    if (!system.length && !basic.length) {
+      tabNotice(host, `千问音色表里没有模型「${model || "未选"}」的条目（表按 qwen-audio-3.0-tts-plus/flash、qwen-audio-4-tts 收录）。音色名到平台文档《Qwen-Audio-TTS 音色列表》查后手输。`, true);
+      return;
+    }
+    const search = el("input", "voice-search");
+    search.type = "search";
+    search.placeholder = `搜千问音色（${system.length} 系统 + ${basic.length} 基础，按名称/特质/场景，如「男」「客服」「童声」）…`;
+    const list = el("div", "voice-grid");
+    const CAP = 120;
+    let showBasic = false;
+    const paint = () => {
+      const q = search.value.trim().toLowerCase();
+      showBasic = showBasic || !!q; // 一旦输入关键词就并入基础表
+      const match = (v) => !q || [v.name, v.trait, v.scene, v.gender, v.voice].join(" ").toLowerCase().includes(q);
+      const sys = system.filter(match);
+      const bas = showBasic ? basic.filter(match).slice(0, CAP) : [];
+      list.replaceChildren();
+      const add = (title, arr) => {
+        if (!arr.length) return;
+        list.appendChild(el("p", "voice-empty", title));
+        arr.forEach((v) => list.appendChild(voiceItem(v.voice, qwenLabel(v))));
+      };
+      add("系统音色", sys);
+      if (showBasic) add(`基础音色${bas.length >= CAP ? `（前 ${CAP} 条，继续输入缩小）` : ""}`, bas);
+      else if (basic.length) {
+        const more = el("button", "ghost-btn", `浏览 ${basic.length} 条基础音色`);
+        more.type = "button";
+        more.addEventListener("click", () => { showBasic = true; paint(); });
+        list.appendChild(more);
+      }
+      if (!sys.length && !bas.length) list.appendChild(el("p", "voice-empty", "没有匹配的千问音色。"));
+    };
+    search.addEventListener("input", paint);
+    host.append(search, list);
+    paint();
+  }
   function openVoiceModal(card) {
     voiceCard = card;
     if (design.cardId !== card.id) resetDesign();
     $("#voiceTitle").textContent = "选择音色 · " + (card.title || D().autoTitle(card));
     voiceModal.hidden = false;
     const prof = profileForCard(card);
-    const manual = card.voiceId && !PRESET_VOICES.some((v) => v.value === card.voiceId);
-    // 非 MiniMax 网关：MiniMax 预设音色多半无效，默认落「手输」
+    let inTable = !!card.voiceId && PRESET_VOICES.some((v) => v.value === card.voiceId);
+    if (!inTable && state.qwen) {
+      const g = qwenVoiceGroups(card.model || (prof && prof.voiceModel) || "");
+      inTable = g.system.some((v) => v.voice === card.voiceId) || g.basic.some((v) => v.voice === card.voiceId);
+    }
+    const manual = !!card.voiceId && !inTable;
+    // 非 MiniMax 且非千问网关：预设表多半无效，默认落「手输」
     setVoiceSrc(manual || (!isMiniMaxProfile(prof) && !isQwenProfile(prof)) ? "manual" : "preset");
   }
   function paintVoiceBody() {
@@ -735,7 +816,7 @@
       const row = el("div", "manual-row");
       const inp = el("input");
       inp.type = "text"; inp.value = voiceCard.voiceId || "";
-      inp.placeholder = "TTS 音色 ID（MiniMax male-qn-qingse / OpenAI alloy / 千问以控制台音色名为准）";
+      inp.placeholder = "TTS 音色 ID（MiniMax male-qn-qingse / OpenAI alloy / 千问 longanlingxin 或 模型名-后缀）";
       const ok = el("button", "ghost-btn", "应用");
       ok.type = "button";
       const apply = () => {
@@ -770,6 +851,10 @@
     }
     if (voiceSrc === "design") {
       const prof = profileForCard(voiceCard);
+      if (isQwenProfile(prof)) {
+        tabNotice(host, "千问平台有音色设计 API，但 Token Plan 套餐网关未开放 voice-enrollment 模型（实测 Model not exist）。音色请直接用「预设」表里的 599 条现成音色。", true);
+        return;
+      }
       if (!isMiniMaxProfile(prof)) {
         tabNotice(host, `「AI 设计」走 MiniMax voice_design 端点，当前配置「${(prof && (prof.name || prof.id)) || "未配置"}」不支持。音色请改用 手输。`, true);
         return;
@@ -780,7 +865,9 @@
     if (voiceSrc === "preset") {
       const prof = profileForCard(voiceCard);
       if (isQwenProfile(prof)) {
-        tabNotice(host, "当前是千问网关：下列 MiniMax 预设音色多半不被识别（Request voice is invalid）。请先到千问控制台/文档确认该模型的可用音色名，再在「手输」填入。", true);
+        if (!state.qwen && !state.qwenLoading) loadQwenVoices();
+        if (state.qwenLoading) { host.appendChild(el("p", "voice-empty", "正在加载千问音色表…")); return; }
+        paintQwenPreset(host);
         return;
       }
       if (!isMiniMaxProfile(prof)) {

@@ -249,60 +249,53 @@
     return { ok: false, error: lastError || "Gemini 生成失败。" };
   }
 
-  /* ---------- 协议四：Qwen 语音（千问 compatible-mode 网关，实测 2026-12-31） ----------
-     TTS 只挂 /chat/completions（/audio/speech 与 DashScope 原生 services 路径一律 url error）；
-     音色名是网关私有白名单，任意猜测都回「Request voice is invalid!」——须用供应商给的音色名手输。 */
+  /* ---------- 协议四：Qwen 语音（千问AI平台 Token Plan，实测 2026-12-31 出音） ----------
+     正门＝POST <origin>/api/v1/services/audio/tts/SpeechSynthesizer，body {model, input:{text,voice,format,sample_rate,rate,pitch,volume,instruction}}；
+     响应 output.audio.url（OSS 时效链接，跨域走 /__textapi 转发下载）。chat/completions 挂 TTS 是歧途（voice 一律 invalid）。
+     音色名须与模型匹配（表见 assets/qwen-voices.json，文档同源）；「基础音色」ID＝<模型名>-<后缀>。 */
   function isQwenModel(model) {
     const m = String(model || "").toLowerCase();
     return m.includes("qwen-audio") || m.includes("qwen-tts") || m.includes("cosyvoice");
   }
-  function qwenVoice(v) { return String(v || "").trim(); }
+  const QWEN_DEFAULT_VOICES = { "qwen-audio-3.0-tts-plus": "longanlingxin", "qwen-audio-3.0-tts-flash": "longanfengyue", "qwen-audio-4-tts": "longanlingxin_v4" };
+  const QWEN_EMOTION_INSTR = { happy: "请用开心的语气说。", sad: "请用悲伤的语气说。", angry: "请用愤怒的语气说。", fearful: "请用害怕的语气说。", disgusted: "请用厌恶的语气说。", surprised: "请用惊讶的语气说。", neutral: "请用平静的语气说。" };
   async function tryQwen(ctx) {
-    const base = apiRoot(effectiveBase(ctx.profile));
-    if (!base) return { ok: false, error: "缺少接口地址。" };
-    if (!qwenVoice(ctx.voice)) return { ok: false, error: "千问网关音色名无默认值——到千问控制台查该模型音色名，卡上「音色」选手输填入。" };
-    const body = {
-      model: ctx.model,
-      messages: [{ role: "user", content: ctx.text }],
-      modalities: ["audio"],
-      audio: { voice: qwenVoice(ctx.voice), format: "wav" },
+    let origin = "";
+    try { origin = new URL(effectiveBase(ctx.profile)).origin; } catch (_) { /* 配置里是坏 URL */ }
+    if (!origin) return { ok: false, error: "缺少接口地址。" };
+    const voice = String(ctx.voice || "").trim() || QWEN_DEFAULT_VOICES[String(ctx.model || "").trim()] || "";
+    if (!voice) return { ok: false, error: `模型「${ctx.model}」没有默认音色——在卡上「音色→手输」填该模型的音色名（平台文档《Qwen-Audio-TTS 音色列表》可查）。` };
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    const input = {
+      text: ctx.text, voice, format: "mp3",
+      sample_rate: [8000, 12000, 16000, 22050, 24000, 44100, 48000].includes(Number(ctx.sampleRate)) ? Number(ctx.sampleRate) : 24000,
+      rate: clamp(Number(ctx.speed) || 1, 0.5, 2),
+      volume: clamp(Math.round((Number(ctx.vol) || 1) * 50), 0, 100),
     };
-    const response = await requestUpstream(base + "/chat/completions", { method: "POST", headers: jsonHeaders(ctx.key), body: JSON.stringify(body), credentials: "omit" });
-    const ctype = response.headers.get("Content-Type") || "";
+    // MiniMax 的 pitch 是半音（±12 档），Qwen 是倍率 0.5~2.0：0＝默认，其余折算倍率
+    const pitch = Number(ctx.pitch) || 0;
+    if (pitch) input.pitch = clamp(1 + pitch / 24, 0.5, 2);
+    const instr = QWEN_EMOTION_INSTR[String(ctx.emotion || "").trim()];
+    if (instr) input.instruction = instr;
+    const response = await requestUpstream(origin + "/api/v1/services/audio/tts/SpeechSynthesizer", { method: "POST", headers: jsonHeaders(ctx.key), body: JSON.stringify({ model: ctx.model, input }), credentials: "omit" });
     if (!response.ok) {
       const t = await failureText(response);
-      if (/voice is invalid/i.test(t)) return { ok: false, error: `Qwen 网关不认识音色「${qwenVoice(ctx.voice)}」（Request voice is invalid）——到千问控制台/文档确认该模型的可用音色名，在「手输」里填入后重试。` };
+      if (/voice is invalid/i.test(t)) return { ok: false, error: `Qwen 网关不认识音色「${voice}」——音色必须属于当前模型，到平台文档《Qwen-Audio-TTS 音色列表》换名重试。` };
       return { ok: false, error: "Qwen " + t };
     }
-    if (!/json/i.test(ctype)) {
-      const buf = await response.arrayBuffer();
-      if (!buf.byteLength) return { ok: false, error: "Qwen 语音没有返回音频数据。" };
-      const bytes = new Uint8Array(buf);
-      const fmt = sniffFormat(bytes);
-      return { ok: true, bytes: fmt ? bytes : wrapPcmToWav(bytes, 24000, 1), format: fmt || "wav" };
-    }
     let data = null;
-    try { data = await response.json(); } catch (_) { return { ok: false, error: "Qwen 返回内容不是 JSON，也不是音频。" }; }
-    // 多形状兜底：chat 风格 message.audio（base64/url）、MiniMax 风格 data.audio、通用信封
-    const cands = [];
-    const msgAudio = data?.choices?.[0]?.message?.audio;
-    if (msgAudio?.data) cands.push({ base64: msgAudio.data, mime: msgAudio.format });
-    if (msgAudio?.url) cands.push({ url: msgAudio.url });
-    if (typeof data?.output?.audio === "string") cands.push({ url: data.output.audio });
-    const env = pickAudioFromEnvelope(data);
-    if (env) cands.push(env);
-    for (const c of cands) {
-      try {
-        if (c.base64) {
-          const raw = String(c.base64).trim();
-          const b = /^[0-9a-f\s]+$/i.test(raw.slice(0, 32)) && raw.length % 2 === 0 ? hexToBytes(raw) : base64ToBytes(raw);
-          const f = sniffFormat(b);
-          return { ok: true, bytes: f ? b : wrapPcmToWav(b, 24000, 1), format: f || "wav" };
-        }
-        if (c.url) { const fetched = await fetchAudioBytes(c.url, ctx.key); return { ok: true, bytes: fetched.bytes, format: fetched.format }; }
-      } catch (_) { /* 换下一种形状 */ }
+    try { data = await response.json(); } catch (_) { return { ok: false, error: "Qwen 返回内容不是 JSON。" }; }
+    const audio = data?.output?.audio || {};
+    if (audio.data) {
+      const b = base64ToBytes(String(audio.data));
+      const f = sniffFormat(b);
+      return { ok: true, bytes: f ? b : wrapPcmToWav(b, 24000, 1), format: f || "wav" };
     }
-    return { ok: false, error: "Qwen 没有返回音频数据（200 但响应里找不到音频字段）。" };
+    if (audio.url) {
+      try { const fetched = await fetchAudioBytes(audio.url, ""); return { ok: true, bytes: fetched.bytes, format: fetched.format }; }
+      catch (e) { return { ok: false, error: `Qwen 音频下载失败（${e?.message || e}）——URL 有时效，重试即可。` }; }
+    }
+    return { ok: false, error: "Qwen 没有返回音频数据（200 但 output.audio 为空）。" };
   }
 
   /* ---------- 协议三：OpenAI /v1/audio/speech（响应即二进制） ---------- */
@@ -338,7 +331,7 @@
     if (m.includes("gemini")) return ["gemini", "minimax", "openai"];
     if (m.includes("eleven")) return ["openai", "minimax", "gemini"];
     if (m.includes("minimax") || m.includes("speech-") || m.includes("hailuo")) return ["minimax", "openai"];
-    if (isQwenModel(m)) return ["qwen", "openai"]; // qwen TTS 只走 chat/completions，OpenAI 兼容口兜底
+    if (isQwenModel(m)) return ["qwen", "openai"]; // SpeechSynthesizer 正门，OpenAI 兼容口兜底
     return ["minimax", "gemini", "openai"];
   }
   const runners = { minimax: tryMiniMax, gemini: tryGemini, openai: tryOpenAi, qwen: tryQwen };
