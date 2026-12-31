@@ -24,6 +24,9 @@
   const wfBody = document.getElementById("wfBody");
   const wfCloseBtn = document.getElementById("wfClose");
   const wfClearBtn = document.getElementById("wfClear");
+  // #wfModal 由 02/03 共用：owner 标记当前是谁的面板（"img"/"video"），清除钮与重绘据此路由。
+  let wfModalOwner = null;
+  let wfModalCtl = null; // { clear } —— 当前 owner 的「清除覆写」闭包
 
   const PHASES = [
     { id: "script", num: "01", label: "剧本创作与规范", desc: "导入原文 · 小说转剧本" },
@@ -3548,52 +3551,70 @@
     });
   }
 
-  // ComfyUI 工作流参数面板（照画布 comfy-node 参数区）：常用参数（☆置顶、◀▶排序）
-  // +「全部参数」折叠区；改动按 nodeId:key 记进该工作流覆写表，提交时经 applyEdits 注入。
+  // ComfyUI 工作流参数（照 03 弹层化）：「工作流参数…」钮开 #wfModal，面板渲染进 #wfBody。
+  // 常用参数（☆置顶、◀▶排序）+「全部参数」折叠区；改动按 nodeId:key 记进该工作流覆写表，提交时经 applyEdits 注入。
   // 置顶清单另存 { [wfPath]: [fieldId...] }（paramsKey+":pins"），与覆写值分开。
-  // cfg={offStore, offKey, authGet, authSet}：分组开关状态表 + 「以连线为准」标量读写器。
+  // cfg={offStore, offKey, authGet, authSet, tplHit, setToken}：分组开关表 + 「以连线为准」读写器 + 白名单命中 + 模式切换回写。
   function comfyParamsRow(api, store, paramsKey, getPath, cfg) {
-    const wrap = el("div", "confirm-wfrow is-hidden");
-    const label = el("span", "task-label", "工作流参数");
-    const note = el("span", "task-hint", "");
-    const clearBtn = el("button", "btn-ghost confirm-back wf-params-clear", "清除覆写");
-    clearBtn.type = "button";
-    const sheet = el("div", "wf-sheet");
-    // 表头控件（标签/说明/清除覆写/批量并发）先排一行，参数面板 .wf-sheet 追加在末尾另起整行
-    // （见 CSS .confirm-wfrow .wf-sheet：block 列布局）。旧版 sheet 与并发按钮同挤一条 wrap 行＝乱版。
-    wrap.append(label, note, clearBtn);
+    const btn = el("button", "btn-ghost btn-mini", "工作流参数…");
+    btn.type = "button";
+    btn.title = "分组开关 / 常用参数置顶 / 参数覆写 / 批量并发";
+    const ownsModal = () => wfModal && !wfModal.hidden && wfModalOwner === "img";
+    const paintBody = (node) => { if (ownsModal()) wfBody.replaceChildren(node); };
     // 批量并发：一行分段按钮（1..4），上限再被任务池机器数夹住。
-    // 出图/出片两条参数行共用同一 comfyConcurrency；任一处改动即时同步另一处。
-    const concSegs = [];
-    const concLabel = el("span", "task-label", "批量并发");
-    concLabel.title = "ComfyUI 批量生成同时提交给几台机器（自动分配挑任务池里最闲的）。实际并发 = min(这里, 任务池机器数)；1＝逐台串行。只影响 ComfyUI 后端，图片/视频 API 保持串行。";
-    wrap.appendChild(concLabel);
-    for (const n of [1, 2, 3, 4]) {
-      const b = el("button", "btn-ghost confirm-back wf-conc" + (comfyConcurrency === n ? " is-active" : ""), String(n));
-      b.type = "button";
-      b.addEventListener("click", () => {
-        comfyConcurrency = n;
-        persistComfyConcurrency();
-        document.querySelectorAll(".wf-conc").forEach((x) => x.classList.toggle("is-active", x.textContent === String(n)));
-        paintConcNote();
-      });
-      concSegs.push(b);
-      wrap.appendChild(b);
-    }
-    const concNote = el("span", "task-hint", "");
-    wrap.appendChild(concNote);
-    wrap.appendChild(sheet); // 参数面板排在并发按钮之后，靠 CSS 另起整行
-    function paintConcNote() {
+    // 出图/出片两条链路共用同一 comfyConcurrency；任一处改动即时同步另一处。
+    function concRow() {
+      const row = el("div", "wf-conc-row");
+      const lbl = el("span", "task-label", "批量并发");
+      lbl.title = "ComfyUI 批量生成同时提交给几台机器（自动分配挑任务池里最闲的）。实际并发 = min(这里, 任务池机器数)；1＝逐台串行。只影响 ComfyUI 后端，图片/视频 API 保持串行。";
+      row.appendChild(lbl);
+      for (const n of [1, 2, 3, 4]) {
+        const b = el("button", "btn-ghost confirm-back wf-conc" + (comfyConcurrency === n ? " is-active" : ""), String(n));
+        b.type = "button";
+        b.addEventListener("click", () => {
+          comfyConcurrency = n;
+          persistComfyConcurrency();
+          document.querySelectorAll(".wf-conc").forEach((x) => x.classList.toggle("is-active", x.textContent === String(n)));
+          paint();
+        });
+        row.appendChild(b);
+      }
       const pool = comfyPoolSize();
-      concNote.textContent = pool > 1 ? `（池内 ${pool} 台可用）` : "（任务池只有 1 台，先在「ComfyUI 设置」把机器勾进池才能并行）";
+      row.appendChild(el("span", "task-hint", pool > 1 ? `（池内 ${pool} 台可用）` : "（任务池只有 1 台，先在「ComfyUI 设置」把机器勾进池才能并行）"));
+      return row;
     }
-    paintConcNote();
+    // 模板行（03 同款）：模板名＋模式下拉＋编辑本模板；切模式经 cfg.setToken 回写批量栏选择。
+    function tplRow() {
+      const hit = cfg.tplHit ? cfg.tplHit() : null;
+      if (!hit || !cfg.setToken) return null;
+      const trow = el("div", "wf-tpl-row");
+      trow.appendChild(el("span", "hint", `模板「${hit.tpl.name}」`));
+      const mSel = el("select", "wp-input");
+      hit.tpl.modes.forEach((m, i) => {
+        const o = document.createElement("option");
+        o.value = String(i);
+        o.textContent = m.label || `模式${i + 1}`;
+        mSel.appendChild(o);
+      });
+      mSel.value = String(hit.modeIdx);
+      mSel.addEventListener("change", () => cfg.setToken(`tpl:${hit.tpl.id}@${mSel.value}`));
+      trow.appendChild(mSel);
+      const editBtn = el("button", "btn-ghost btn-mini", "编辑本模板");
+      editBtn.type = "button";
+      editBtn.title = "打开工作流模板配置页（白名单/模式）";
+      editBtn.addEventListener("click", () => {
+        window.open(`../templates/index.html?tpl=${encodeURIComponent(hit.tpl.id)}&wf=${encodeURIComponent(hit.path || getPath())}`, "_blank");
+      });
+      trow.appendChild(editBtn);
+      return trow;
+    }
     let loadedPath = "";
     let loadedOffSig = "";
     let fields = [];
     let groups = [];
     let curOff = [];
     let tplMissing = []; // 白名单里当前不可见的项（组关/工作流改了），note 提示
+    let loadErr = ""; // 读分组/读参数失败：弹层内回显（批量栏注记在遮罩后看不见）
     let pinsOpen = false; // 常用参数区折叠态（默认收起，置顶时自动展开）
     const PINS = () => paramsKey + ":pins";
     const readPins = () => {
@@ -3610,13 +3631,21 @@
       cur()[f.nodeId] = cur()[f.nodeId] || {};
       if (v === "" || v == null) delete cur()[f.nodeId][f.key];
       else cur()[f.nodeId][f.key] = v;
-      persistWfParams(paramsKey, store);
-      paint();
+      persistWfParams(paramsKey, store); // 不重绘：控件已是新值；重绘会丢焦点与滚动位置（03 同款）
     };
     const savedVal = (f) => (cur()[f.nodeId] && f.key in cur()[f.nodeId] ? cur()[f.nodeId][f.key] : f.value);
-    clearBtn.addEventListener("click", () => {
-      delete store[getPath()];
-      persistWfParams(paramsKey, store);
+    btn.addEventListener("click", async () => {
+      wfModal.hidden = false;
+      wfModalOwner = "img";
+      wfModalCtl = {
+        clear() {
+          delete store[getPath()];
+          persistWfParams(paramsKey, store);
+          paint();
+          toast("已清除本工作流参数覆写");
+        },
+      };
+      await render();
       paint();
     });
 
@@ -3763,19 +3792,26 @@
     }
 
     function paint() {
-      const wasOpen = !!(sheet.querySelector(".wp-all") || {}).open; // 重绘前记展开态（画布同款）
-      sheet.replaceChildren();
-      if (!getPath()) { note.textContent = ""; return; }
-      // 分组开关 + 以连线为准 排在参数区最前（画布同款顺序），即使该流没有可改标量参数也显示。
+      if (!ownsModal()) return; // 弹层没开（或已归 03）＝不抢 #wfBody
+      const sheet = el("div", "wf-sheet");
+      if (!getPath()) { paintBody(el("span", "hint", "先选工作流。")); return; }
+      const tr = tplRow();
+      if (tr) sheet.appendChild(tr);
+      sheet.appendChild(concRow());
+      // 顺序照 03：模板行 / 并发 / 分组开关 / 以连线为准 / 计数 / 常用 / 全部。
       const grow = groupRow();
       if (grow) sheet.appendChild(grow);
       const arow = authRow();
       if (arow) sheet.appendChild(arow);
       const hit0 = cfg.tplHit ? cfg.tplHit() : null;
-      if (!fields.length) { note.textContent = hit0 ? "模板参数白名单未选项：面板不露参数，生成按工作流原值（去模板页 ☆ 收进要改的项）" : (curOff.length ? `已关 ${curOff.length} 组` : ""); return; }
-      note.textContent = `共 ${fields.length} 项（清空即${hit0 ? "模板默认" : "工作流原值"}）`
+      if (!fields.length) {
+        sheet.appendChild(el("span", "hint", loadErr || (hit0 ? "模板参数白名单未选项：面板不露参数，生成按工作流原值（去模板页 ☆ 收进要改的项）" : (curOff.length ? `已关 ${curOff.length} 组` : "该工作流没有可覆写的参数"))));
+        paintBody(sheet);
+        return;
+      }
+      sheet.appendChild(el("div", "wf-params-note", `共 ${fields.length} 项（清空即${hit0 ? "模板默认" : "工作流原值"}）`
         + (curOff.length ? `，已关 ${curOff.length} 组` : "")
-        + (tplMissing.length ? `；白名单 ${tplMissing.length} 项当前不可见` : "");
+        + (tplMissing.length ? `；白名单 ${tplMissing.length} 项当前不可见` : "")));
       const ids = pins();
       const pinned = ids.map((id) => fields.find((f) => f.id === id)).filter(Boolean);
       if (pinned.length) {
@@ -3788,28 +3824,28 @@
         dg.addEventListener("toggle", () => { pinsOpen = dg.open; });
         sheet.appendChild(dg);
       } else {
-        sheet.appendChild(el("div", "task-hint", "在「全部参数」点 ☆，把常用参数置顶到这里。"));
+        sheet.appendChild(el("div", "hint", "在「全部参数」点 ☆，把常用参数置顶到这里。"));
       }
       const det = el("details", "wp-all");
       det.appendChild(el("summary", null, `全部参数（${fields.length}）`));
       const body = el("div", "wp-row");
       fields.forEach((f) => body.appendChild(cellWrap(f, null, ids.includes(f.id))));
       det.append(body);
-      if (wasOpen) det.open = true;
+      det.open = true; // 弹层里全部参数默认展开（03 同款）
       sheet.appendChild(det);
+      paintBody(sheet);
     }
 
     async function render() {
       const path = getPath();
-      if (!path) { fields = []; groups = []; curOff = []; note.textContent = ""; sheet.replaceChildren(); return; }
+      if (!path) { fields = []; groups = []; curOff = []; loadErr = ""; return; }
       let off;
       try { off = await resolveOffGroups(path, cfg.offStore, cfg.offKey, cfg.tplHit ? cfg.tplHit() : null); }
-      catch (error) { note.textContent = "读分组失败：" + (error?.message || error); sheet.replaceChildren(); return; }
+      catch (error) { fields = []; groups = []; loadErr = "读分组失败：" + (error?.message || error); paint(); return; }
       curOff = off;
       const offSig = JSON.stringify(off);
       const pathChanged = loadedPath !== path;
       if (pathChanged || loadedOffSig !== offSig) {
-        note.textContent = "读取参数…";
         try {
           const [fs, gm] = await Promise.all([api.comfyWorkflowFields(path, off), api.comfyWorkflowGroups(path)]);
           // 模板命中＝白名单收窄（def 同步改基线），同 motion/workshop 口径；getPath 已是解析后真实 path
@@ -3819,18 +3855,19 @@
           tplMissing = filt.missing;
           fields = filt.list; groups = gm.groups;
           loadedPath = path; loadedOffSig = offSig;
+          loadErr = "";
           if (pathChanged) pinsOpen = false; // 换工作流：常用区回落折叠（仅切组开关不重置）
         } catch (error) {
           fields = []; groups = [];
-          note.textContent = "读参数失败：" + (error?.message || error);
-          sheet.replaceChildren();
+          loadErr = "读参数失败：" + (error?.message || error);
+          paint();
           return;
         }
       }
       paint();
     }
-    wrap.reload = () => { paintConcNote(); return render(); };
-    return wrap;
+    btn.reload = () => (ownsModal() ? render() : Promise.resolve()); // 仅弹层开着时刷新（换模式经 setToken→onChange 走这条）
+    return btn;
   }
 
   // 手动添加的自定义卡片（不走 IMG- 条目）持久化在 剧集/<EP>/手动资产.md，
@@ -4516,14 +4553,26 @@
     wfRow.appendChild(el("span", "task-label", "ComfyUI 工作流"));
     const wfCombo = comboSelect([]);
     wfCombo.el.classList.add("confirm-wf-combo");
+    const wfNote = el("span", "task-hint confirm-wf-note", "");
+    // 工作流参数覆写＝「工作流参数…」钮开 #wfModal（照 03）；getPath 交解析后真实 path →
+    // 覆写/关组/置顶按 path 分桶；cfg.tplHit 供白名单收窄，cfg.setToken 供弹层内切模式回写（读参错误回显在弹层内）。
+    const imgWfParams = comfyParamsRow(IMG, wfParamsImage, WF_IMAGE_PARAMS_KEY, () => wfSelPath(confirmComfyWorkflow), {
+      offStore: wfOffImage, offKey: WF_IMAGE_OFF_KEY,
+      authGet: () => confirmComfyAuth, authSet: (v) => { confirmComfyAuth = v; persistComfyAuth(CONFIRM_AUTH_KEY, v); },
+      tplHit: () => wfSelHit(confirmComfyWorkflow),
+      setToken: (tok) => {
+        if (wfCombo.hasOption(tok)) { wfCombo.value = tok; return; } // 经 onChange 落选＋重播种＋重取字段
+        persistConfirmComfyWorkflow(tok);
+        applyTplOnSelChange(tok, wfOffImage, WF_IMAGE_OFF_KEY, (v) => { confirmComfyAuth = v; persistComfyAuth(CONFIRM_AUTH_KEY, v); });
+        void imgWfParams.reload();
+      },
+    });
     wfCombo.onChange((p) => {
       persistConfirmComfyWorkflow(p);
       applyTplOnSelChange(p, wfOffImage, WF_IMAGE_OFF_KEY, (v) => { confirmComfyAuth = v; persistComfyAuth(CONFIRM_AUTH_KEY, v); });
       imgWfParams.reload();
     });
-    wfRow.appendChild(wfCombo.el);
-    const wfNote = el("span", "task-hint confirm-wf-note", "");
-    wfRow.appendChild(wfNote);
+    wfRow.append(wfCombo.el, imgWfParams, wfNote);
     // 存后删除原件：图落盘成功后直接删 ComfyUI 输出目录原件（项目已存一份），防双份。样式同 03 卡：独占一行靠左。
     const toLabel = el("label", "video-takeover-box");
     const toChk = el("input", "wp-check"); toChk.type = "checkbox"; toChk.checked = comfyTakeoverImage;
@@ -4554,13 +4603,6 @@
       [["1K", "1K"], ["2K", "2K"], ["4K", "4K"]],
       () => confirmImageSize, (v) => { confirmImageSize = v; persistConfirmImageParams(); });
     batch.appendChild(imgParamRow);
-
-    // ComfyUI 工作流参数覆写，仅 comfy 后端 + 选了工作流时显示。confirmComfyWorkflow＝token（tpl:… 或裸 path），
-    // getPath 交解析后真实 path → 覆写/关组/置顶按 path 分桶；cfg.tplHit 供白名单收窄。
-    const imgWfParams = comfyParamsRow(IMG, wfParamsImage, WF_IMAGE_PARAMS_KEY, () => wfSelPath(confirmComfyWorkflow),
-      { offStore: wfOffImage, offKey: WF_IMAGE_OFF_KEY, authGet: () => confirmComfyAuth, authSet: (v) => { confirmComfyAuth = v; persistComfyAuth(CONFIRM_AUTH_KEY, v); }, tplHit: () => wfSelHit(confirmComfyWorkflow) });
-    if (confirmBackend === "comfy") imgWfParams.classList.remove("is-hidden");
-    batch.appendChild(imgWfParams);
 
     // 加载已建图片 API 中转清单 + 该中转的模型清单（默认选中当前启用中转 + 其自动模型）。
     function loadApiTransits() {
@@ -4755,7 +4797,7 @@
       wfRow.classList.add("is-hidden");
       apiRow.classList.remove("is-hidden");
       imgParamRow.classList.remove("is-hidden");
-      imgWfParams.classList.add("is-hidden");
+      if (wfModalOwner === "img") wfModal.hidden = true; // 参数弹层跟 comfy 后端走
       if (!apiRow._loaded) loadApiTransits();
     });
     comfyBtn.addEventListener("click", () => {
@@ -4766,7 +4808,6 @@
       wfRow.classList.remove("is-hidden");
       apiRow.classList.add("is-hidden");
       imgParamRow.classList.add("is-hidden");
-      imgWfParams.classList.remove("is-hidden");
       imgWfParams.reload();
       loadComfyWorkflows();
     });
@@ -5510,11 +5551,11 @@
   const MANUAL_BOARD_FILE = "手动分镜.md";
   const MANUAL_UNIT_PREFIX = "H3-UNIT-M-"; // 手动单元 ID 前缀：-M- 段规避 videos 正则「前缀吞并」串片
   let videoAbort = null;
-  let videoWfModalCtl = null; // 03 工作流参数弹层当前渲染的「清除覆写」闭包（模块级，按钮只绑一次）
   if (wfCloseBtn) wfCloseBtn.addEventListener("click", () => { if (wfModal) wfModal.hidden = true; });
   if (wfModal) wfModal.addEventListener("click", (e) => { if (e.target === wfModal) wfModal.hidden = true; });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && wfModal && !wfModal.hidden) wfModal.hidden = true; });
-  if (wfClearBtn) wfClearBtn.addEventListener("click", () => { try { videoWfModalCtl?.clear?.(); } catch (_) {} });
+  // 「清除覆写」只绑一次，按当前 owner（02/03）路由到各自闭包。
+  if (wfClearBtn) wfClearBtn.addEventListener("click", () => { try { wfModalCtl?.clear?.(); } catch (_) {} });
 
   const VIDEO_BACKEND_KEY = "manshiguang:story:video-backend";
   let videoBackend = "api";
@@ -6345,7 +6386,7 @@
     }
 
     function paintVideoWfSheet() {
-      if (!wfBody) return;
+      if (!wfBody || wfModalOwner !== "video") return; // 弹层归 02 时别抢 #wfBody
       wfBody.replaceChildren();
       const path = wfSelPath(videoComfyWorkflow);
       if (!path) {
@@ -6478,26 +6519,26 @@
           if (!silent && wfNote) wfNote.textContent = "读参数失败：" + (error?.message || error);
         }
       }
-      if (wfModal && !wfModal.hidden) paintVideoWfSheet();
+      if (wfModal && !wfModal.hidden && wfModalOwner === "video") paintVideoWfSheet();
     }
 
     async function openVideoWfModal() {
       if (!wfModal) return;
       wfModal.hidden = false;
+      wfModalOwner = "video";
+      wfModalCtl = {
+        clear() {
+          const path = wfSelPath(videoComfyWorkflow);
+          if (!path) return;
+          delete wfParamsVideo[path];
+          persistWfParams(WF_VIDEO_PARAMS_KEY, wfParamsVideo);
+          paintVideoWfSheet();
+          toast("已清除本工作流参数覆写");
+        },
+      };
       await reloadVideoWfFields();
       paintVideoWfSheet();
     }
-    // 弹层按钮只绑一次（模块级）；每次渲染把当前闭包登记进来，重渲后仍是新闭包。
-    videoWfModalCtl = {
-      clear() {
-        const path = wfSelPath(videoComfyWorkflow);
-        if (!path) return;
-        delete wfParamsVideo[path];
-        persistWfParams(WF_VIDEO_PARAMS_KEY, wfParamsVideo);
-        paintVideoWfSheet();
-        toast("已清除本工作流参数覆写");
-      },
-    };
 
     function loadVideoTransits() {
       const transits = VID.videoTransits();
