@@ -392,6 +392,12 @@
       : ["builtin-lipsync-mv", "builtin-lipsync-presenter", "builtin-lipsync-standup"]);
     return (GEN ? GEN.templates() : []).filter((x) => !x.builtin || allow.has(x.id));
   }
+  // 内置骨架下拉带场景关键词（口播/固定机位等 skill 分支别名）：取 scene「·」后首词（去括号、截到首个「/」）；自定义卡名自明不加
+  function skelLabel(t) {
+    if (!t.builtin) return t.name;
+    const tail = String(t.scene || "").split("·").pop().replace(/（.*$/, "").split("/")[0].trim();
+    return t.name + (tail && !t.name.includes(tail) ? `（${tail}）` : "");
+  }
   // 出词结果前后带 ```text … ``` 围栏（模型照模板的代码块写）：剥掉最外层围栏，只留正文。
   // 围栏外若还有寒暄句一并丢弃；内含多个围栏（不是单一整块）时原样不动，免得误删。
   function stripOuterFence(text) {
@@ -2442,7 +2448,7 @@
     const skSel = document.createElement("select");
     skSel.appendChild(el("option", null, "（不用骨架，素材包自己出词）"));
     for (const t of skelTemplates()) {
-      const o = el("option", null, t.name + (t.builtin ? "" : "（自定义）"));
+      const o = el("option", null, skelLabel(t) + (t.builtin ? "" : "（自定义）"));
       o.value = t.id;
       if (t.id === state.skeletonId) o.selected = true;
       skSel.appendChild(o);
@@ -2992,7 +2998,7 @@
     const skOpt = (txt, val) => { const o = el("option", null, txt); o.value = val; return o; };
     skSel.appendChild(skOpt("骨架：跟随上方", ""));
     skSel.appendChild(skOpt("骨架：不用", "__none"));
-    for (const t of skelTemplates()) skSel.appendChild(skOpt("骨架：" + t.name, t.id));
+    for (const t of skelTemplates()) skSel.appendChild(skOpt("骨架：" + skelLabel(t), t.id));
     skSel.value = seg.skeleton || "";
     if (skSel.value !== (seg.skeleton || "")) skSel.value = "";
     skSel.title = "本段「骨架出词」「复制素材包」用哪个骨架；跟随上方＝顶栏全局骨架，段选了就用段自己的";
