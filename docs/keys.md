@@ -50,6 +50,7 @@
 | `story:video-*` | `story.js` | 视频链路参数：`backend`/`api`/`resolution`/`params`/`unit-duration`/`unit-takeover`（逐镜「存后删」覆写）/`comfy-workflow`（选择 token）/`comfy-params`/`comfy-offgroups`/`comfy-authoritative`/`comfy-takeover`（新卡默认值）/`skeleton`（提示词骨架） |
 | `story:manual-assets` | `story.js` | 手加资产（带前缀，按项目扩展） |
 | `motion:wf` · `offgroups` · `wfparams` · `wf-pins` · `auth` · `skeleton` · `bgtier` · `project` · `proj` · `grid` · `recent` | `motion.js` | 工作流参数；`wf`＝选择器 token（`tpl:<id>@<模式序>` 或裸路径，模板表 `data/wf-templates.json`）；`project`＝存储 token，`proj`＝项目层名，`grid`＝网格档；`bgtier`＝动作迁移背景档；`recent`＝{项目名:ts} 排序 |
+| `motion:backend` · `api` · `api-params` | `motion.js` | 出片后端 `comfy`/`api`（仅对口型可切，动作迁移恒 comfy）；`api`＝中转+模型 `{transitId,model}`；`api-params`＝固定档 `{ratio,resolution,duration}`（同 story video-* 口径） |
 | `motion:comfy-takeover` · `seg-takeover` | `motion.js` | 「存后删」全局默认（新段缺省）/ 逐段覆写 `{[segId]:0|1}`（段卡勾选） |
 | 其余 motion 键 | `motion.js` | `offgroups`/`wfparams` 按解析后真实路径分桶；`auth`＝「以传入素材为准」；`skeleton`＝骨架模板。`offgroups`/`auth` 模板页同步读写 |
 

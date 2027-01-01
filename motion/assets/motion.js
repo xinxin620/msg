@@ -42,6 +42,9 @@
     bgtier: "manshiguang:motion:bgtier", // 动作迁移背景档（B00/B20/B50/B70/B100，默认 B50）
     takeover: "manshiguang:motion:comfy-takeover", // 「存后删」全局默认（新段缺省；同 02/03 全局键）
     segTakeover: "manshiguang:motion:seg-takeover", // 逐段「存后删」覆写 { [segId]: 0|1 }，缺省跟全局默认
+    backend: "manshiguang:motion:backend", // 出片后端 comfy|api（仅对口型；动作迁移恒 comfy，同 story video-backend 口径）
+    api: "manshiguang:motion:api",         // 视频 API 中转+模型 {transitId,model}
+    apiParams: "manshiguang:motion:api-params", // 视频 API 固定档 {ratio,resolution,duration}
   };
 
   // 动作迁移 `<Subject 2>` 背景五档（口径以 liang-skills mode-motion-transfer.md 为准：
@@ -168,6 +171,12 @@
     wfFields: [],
     wfErr: "",
     auth: true,             // authoritative：以连线为准清烧死模板（story 同款，默认开）
+    backend: "comfy",       // 出片后端 comfy|api（仅对口型可切；动作迁移恒 comfy）
+    apiTransit: "",         // 视频 API 中转 id
+    apiModel: "",           // 视频 API 模型
+    apiRatio: "",           // 比例覆写（""＝16:9；对齐作品画幅见 applyApiRatioFromMeta）
+    apiResolution: "720P",  // 分辨率档（480P/720P/1080P/4K）
+    apiDuration: "",        // 时长档（""＝跟本段秒数；固定值原样喂接口）
     skeletonId: "",
     bgTier: BG_TIER_DEFAULT,  // 动作迁移背景档（骨架 {{BG_TIER}} 注入用）
     gridSize: "standard",   // 项目网格档（导演台同款：compact|standard|large）
@@ -183,6 +192,18 @@
     if (g && GRID_SIZES.some((s) => s.id === g)) state.gridSize = g;
   } catch (_) { /* 隐私模式读不到用默认 */ }
   try { const a = localStorage.getItem(LS.auth); if (a != null) state.auth = a !== "0"; } catch (_) {}
+  // 出片后端 + 视频 API 参数（全局记忆，同 story video-backend/api/params；动作迁移在渲染/出片处强制 comfy）
+  try { const b = localStorage.getItem(LS.backend); if (b === "comfy" || b === "api") state.backend = b; } catch (_) {}
+  try { const o = JSON.parse(localStorage.getItem(LS.api) || "{}"); state.apiTransit = String(o.transitId || ""); state.apiModel = String(o.model || ""); } catch (_) {}
+  try {
+    const p = JSON.parse(localStorage.getItem(LS.apiParams) || "{}");
+    state.apiRatio = String(p.ratio || "");
+    if (["480P", "720P", "1080P", "4K"].includes(p.resolution)) state.apiResolution = p.resolution;
+    state.apiDuration = String(p.duration || "");
+  } catch (_) {}
+  const persistApi = () => { try { localStorage.setItem(LS.api, JSON.stringify({ transitId: state.apiTransit, model: state.apiModel })); } catch (_) {} };
+  const persistApiParams = () => { try { localStorage.setItem(LS.apiParams, JSON.stringify({ ratio: state.apiRatio, resolution: state.apiResolution, duration: state.apiDuration })); } catch (_) {} };
+  const persistBackend = () => { try { localStorage.setItem(LS.backend, state.backend); } catch (_) {} };
   // 「存后删除原文件」逐段覆写（同 02/03 卡）：{ [segId]: 0|1 }，缺省＝全局默认（开）。清理失败静默，宁留双份不误伤。
   let motionTakeoverDefault = true;
   try { motionTakeoverDefault = localStorage.getItem(LS.takeover) !== "0"; } catch (_) {}
@@ -1218,7 +1239,7 @@
     if (cur.meta["镜头策略"]) metaRow.appendChild(el("span", "badge kind-strategy", cur.meta["镜头策略"]));
     if (state.T != null) metaRow.appendChild(el("span", "badge", "T " + MAP.fmtSec(state.T) + "s"));
     metaRow.appendChild(el("span", "badge", currentSegs().length + " 段"));
-    metaRow.appendChild(el("span", "badge", "ComfyUI 出片"));
+    metaRow.appendChild(el("span", "badge", isTransfer() || state.backend !== "api" ? "ComfyUI 出片" : "视频 API 出片"));
     if (state.dirty) metaRow.appendChild(el("span", "warn", "● 有未保存改动"));
     metaRow.appendChild(btn("btn-danger btn-mini", "删除作品", async () => {
       if (!window.confirm(`删除整个「${baseName(cur.name)}」目录（含音频/字幕/成片）？不可恢复。`)) return;
@@ -2377,20 +2398,54 @@
     wrap.appendChild(sec(tr_ ? "03" : "04", "出片设置", "工作流 / 分组（参考图在每段段卡里设）"));
     const box = el("div", "panel");
 
+    const backend = tr_ ? "comfy" : state.backend; // 动作迁移恒 comfy（驱动视频无 API 入参）
     const lock = el("div", "backend-lock");
     const p = el("p");
-    p.appendChild(el("b", null, "只走 ComfyUI。"));
-    p.appendChild(document.createTextNode(tr_
-      ? "动作迁移要把本段驱动视频喂进工作流的视频槽（VHS_LoadVideo / LoadVideo / DT_MediaLoader）；"
+    if (tr_) {
+      p.appendChild(el("b", null, "只走 ComfyUI。"));
+      p.appendChild(document.createTextNode(
+        "动作迁移要把本段驱动视频喂进工作流的视频槽（VHS_LoadVideo / LoadVideo / DT_MediaLoader）；"
         + "视频 API 后端既没有视频入参也没有音频入参，走 API 出的是「跟驱动动作无关」的片子。"
-        + "提交前 motion 会先验工作流有没有视频槽，没有就拦下报错，不假装在迁移动作。"
-      : "对口型要把本段音频切片喂进工作流的音频槽（LoadAudio / DT_MediaLoader）；"
-        + "视频 API 后端没有音频入参，走 API 只会出「画面在动、嘴不对」的片子。"
+        + "提交前 motion 会先验工作流有没有视频槽，没有就拦下报错，不假装在迁移动作。"));
+    } else if (backend === "api") {
+      p.appendChild(el("b", null, "视频 API 走中转，无音频入参。"));
+      p.appendChild(document.createTextNode(
+        "视频 API 后端没有音频槽，出片不带原声、嘴不对口型——只适合先出画面、后期再配音的活儿。"
+        + "要真对口型请切回「ComfyUI」（把本段音频切片喂进工作流音频槽）。"));
+    } else {
+      p.appendChild(el("b", null, "ComfyUI 走工作流，视频 API 走中转。"));
+      p.appendChild(document.createTextNode(
+        "对口型要把本段音频切片喂进工作流的音频槽（LoadAudio / DT_MediaLoader）；"
+        + "视频 API 后端没有音频入参，切到「视频 API」只会出「画面在动、嘴不对」的片子。"
         + "提交前 motion 会先验工作流有没有音频槽，没有就拦下报错，不假装在对口型。"));
+    }
     lock.appendChild(p);
     box.appendChild(lock);
 
-    const fields = el("div", "fields");
+    // 后端切换（仅对口型；动作迁移无 API 分支不显）。切换即 render 重建，无跨行搬移。
+    if (!tr_) {
+      const backRow = el("div", "gen-backrow");
+      backRow.appendChild(el("span", "field-label", "出片后端"));
+      backRow.appendChild(btn("btn-ghost gen-back" + (backend === "api" ? " is-active" : ""), "视频 API", () => {
+        state.backend = "api"; persistBackend(); render();
+      }, "视频 API 无音频入参，出片不带原声、嘴不对口型"));
+      backRow.appendChild(btn("btn-ghost gen-back" + (backend === "comfy" ? " is-active" : ""), "ComfyUI", () => {
+        state.backend = "comfy"; persistBackend(); render();
+      }, "走 ComfyUI 工作流，可喂音频切片真对口型"));
+      box.appendChild(backRow);
+    }
+
+    // 共享操作钮（生成/全勾/全不勾）：挂到当前显隐行，别两处各建（事件/文案分叉）
+    const genBtn = btn("btn-primary", state.abort ? "停止生成" : "生成已勾段（串行）", () => {
+      if (state.abort) { state.abort.abort(); toast("正在停止…"); return; }
+      batchGen().catch((e) => { if (e && e.name !== "AbortError") toast(errText(e), true); });
+    });
+    const ops = [genBtn,
+      btn("btn-ghost btn-mini", "全勾", () => { state.pick = new Set(currentSegs().map((s) => s.id)); render(); }),
+      btn("btn-ghost btn-mini", "全不勾", () => { state.pick = new Set(); render(); })];
+
+    // ComfyUI 行：工作流下拉＋参数（api 后端隐藏）
+    const fields = el("div", "fields" + (backend === "comfy" ? "" : " is-hidden"));
     const wfF = el("div", "field");
     const wfLabel = el("label", null, "视频工作流（模板置顶）");
     wfLabel.title = "原始＝画布 ComfyUI 设置里勾选过的工作流";
@@ -2427,19 +2482,61 @@
       render();
     });
     wfF.appendChild(wfSel);
-    // 第一行：工作流栏＋参数＋生成/全勾/全不勾（底对齐下拉）；骨架/背景档在第二行
     const wfPair = el("div", "gen-actions");
     wfPair.appendChild(wfF);
     fields.appendChild(wfPair);
     // 工作流参数常驻可点（未选流时弹层内自提示「先选工作流」）
     wfPair.appendChild(btn("btn-ghost btn-mini", "工作流参数…", openWfModal, "分组开关 / 常用参数置顶 / 参数覆写（图片工坊同款）"));
-    wfPair.appendChild(btn("btn-primary", state.abort ? "停止生成" : "生成已勾段（串行）", () => {
-      if (state.abort) { state.abort.abort(); toast("正在停止…"); return; }
-      batchGen().catch((e) => { if (e && e.name !== "AbortError") toast(errText(e), true); });
-    }));
-    wfPair.appendChild(btn("btn-ghost btn-mini", "全勾", () => { state.pick = new Set(currentSegs().map((s) => s.id)); render(); }));
-    wfPair.appendChild(btn("btn-ghost btn-mini", "全不勾", () => { state.pick = new Set(); render(); }));
     box.appendChild(fields);
+
+    // 视频 API 行：中转 + 模型 + 分辨率 + 比例 + 时长（仅对口型且 api 后端；无音频入参）
+    let apiRow = null;
+    if (!tr_) {
+      apiRow = el("div", "fields" + (backend === "api" ? "" : " is-hidden"));
+      const transits = (VID && VID.videoTransits) ? VID.videoTransits() : [];
+      if (!transits.some((t) => t.id === state.apiTransit)) {
+        const act = transits.find((t) => t.active);
+        state.apiTransit = act ? act.id : (transits[0] ? transits[0].id : "");
+      }
+      const curT = transits.find((t) => t.id === state.apiTransit);
+      const mdList = (curT && curT.models) || [];
+      if (!mdList.includes(state.apiModel)) state.apiModel = (VID && VID.transitDefaultModel ? VID.transitDefaultModel(state.apiTransit) : "") || mdList[0] || "";
+      const segBtns = (opts, get, set) => {
+        const w = el("div", "seg-btns");
+        for (const [val, text] of opts) {
+          w.appendChild(btn("btn-ghost btn-mini gen-back" + (get() === val ? " is-active" : ""), text, () => { set(val); render(); }));
+        }
+        return w;
+      };
+      const trF = el("div", "field");
+      trF.appendChild(el("label", null, "视频 API 中转"));
+      const trSel = document.createElement("select");
+      if (!transits.length) { trSel.appendChild(el("option", null, "（未配置视频 API，去 设置→视频API来源设置）")); trSel.disabled = true; }
+      else transits.forEach((t) => { const o = el("option", null, t.label + (t.active ? "（启用中）" : "")); o.value = t.id; if (t.id === state.apiTransit) o.selected = true; trSel.appendChild(o); });
+      trSel.addEventListener("change", () => { state.apiTransit = trSel.value; persistApi(); render(); });
+      trF.appendChild(trSel);
+      const mdF = el("div", "field");
+      mdF.appendChild(el("label", null, "模型"));
+      const mdSel = document.createElement("select");
+      if (!mdList.length) { mdSel.appendChild(el("option", null, "（该中转没勾选视频模型）")); mdSel.disabled = true; }
+      else mdList.forEach((m) => { const o = el("option", null, m); o.value = m; if (m === state.apiModel) o.selected = true; mdSel.appendChild(o); });
+      mdSel.addEventListener("change", () => { state.apiModel = mdSel.value; persistApi(); });
+      mdF.appendChild(mdSel);
+      apiRow.append(trF, mdF);
+      const resF = el("div", "field");
+      resF.appendChild(el("label", null, "分辨率"));
+      resF.appendChild(segBtns([["480P", "480P"], ["720P", "720P"], ["1080P", "1080P"], ["4K", "4K"]], () => state.apiResolution, (v) => { state.apiResolution = v; persistApiParams(); }));
+      const ratioF = el("div", "field");
+      ratioF.appendChild(el("label", null, "比例"));
+      ratioF.appendChild(segBtns([["", "16:9"], ["9:16", "9:16"], ["1:1", "1:1"], ["3:4", "3:4"], ["4:3", "4:3"], ["21:9", "21:9"]], () => state.apiRatio, (v) => { state.apiRatio = v; persistApiParams(); }));
+      const durF = el("div", "field");
+      durF.appendChild(el("label", null, "时长"));
+      durF.appendChild(segBtns([["", "跟本段"], ["3", "3s"], ["5", "5s"], ["6", "6s"], ["8", "8s"], ["10", "10s"], ["12", "12s"], ["15", "15s"]], () => state.apiDuration, (v) => { state.apiDuration = v; persistApiParams(); }));
+      apiRow.append(resF, ratioF, durF);
+      box.appendChild(apiRow);
+      if (backend === "api") ops.forEach((b) => apiRow.appendChild(b)); // 操作钮只挂当前显隐行（同 story moveActions）
+    }
+    if (tr_ || backend === "comfy") ops.forEach((b) => wfPair.appendChild(b));
 
     // 提示词骨架＋背景档独立一行（与操作行分开，不再被工作流栏挤到同行）
     const fields2 = el("div", "fields");
@@ -3171,7 +3268,8 @@
     });
     if (st === "缺提示词") { genB.disabled = true; genB.title = "先把提示词正文填上"; }
     if (tr_ && !seg.drive) { genB.disabled = true; genB.title = "本段没挂驱动视频——那不是动作迁移"; }
-    if (!tr_ && !cur.meta["音频"]) { genB.disabled = true; genB.title = "先导音轨"; }
+    // 视频 API 后端不切音频（嘴不对），无音轨也能出画面 → 不拦；ComfyUI 对口型必须有音轨才谈口型
+    if (!tr_ && state.backend !== "api" && !cur.meta["音频"]) { genB.disabled = true; genB.title = "先导音轨"; }
     if (!cur.meta["分支"]) { genB.disabled = true; genB.title = "先选分支（决定切段口径与喂什么素材）"; }
     g.appendChild(genB);
     if (state.busy.has(seg.id) && genB.title) {
@@ -3647,7 +3745,7 @@
     }
   }
 
-  /* ---- 出片（ComfyUI：对口型验音频槽、动作迁移验视频槽，缺槽一律硬拦不假出片） ---- */
+  /* ---- 出片（ComfyUI：对口型验音频槽、动作迁移验视频槽，缺槽一律硬拦不假出片；对口型可切视频 API＝无音频入参只出画面） ---- */
   async function generateSeg(seg, signal) {
     // 登记先行：预检失败（未就绪/没挂驱动/切片越界）也是要看原因的失败
     const jobId = jobFor(seg);
@@ -3658,12 +3756,18 @@
       JOBS.beat(jobId);
     }
     if (!IMG || !VID) throw new Error("story-img / story-video 未加载，刷新页面");
-    const cfg = IMG.comfyConfig();
-    if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。到画布「设置 · API设置」补全。`);
-    if (!state.wf) throw new Error("先选一个 ComfyUI 视频工作流");
-    if (!String(seg.prompt || "").trim()) throw new Error("本段提示词正文为空");
     const tr_ = isTransfer();
-    if (!tr_ && !state.cur.meta["音频"]) throw new Error("先导入音轨——对口型没原音频就没口型");
+    const useApi = !tr_ && state.backend === "api"; // 动作迁移恒 comfy；对口型可切视频 API（无音频入参）
+    const cfg = IMG.comfyConfig();
+    if (!useApi) {
+      if (!cfg.ready) throw new Error(`ComfyUI 未就绪（缺：${cfg.missing.join("、")}）。到画布「设置 · API设置」补全。`);
+      if (!state.wf) throw new Error("先选一个 ComfyUI 视频工作流");
+    } else {
+      const vc = VID.resolveVideoConfig(state.apiTransit || "", "");
+      if (!vc.ready) throw new Error(`视频 API 未就绪（缺：${vc.missing.join("、")}）。到「设置 · 视频API来源设置」补全，或切回 ComfyUI。`);
+    }
+    if (!String(seg.prompt || "").trim()) throw new Error("本段提示词正文为空");
+    if (!tr_ && !useApi && !state.cur.meta["音频"]) throw new Error("先导入音轨——对口型没原音频就没口型");
 
     state.busy.add(seg.id);
     render();
@@ -3681,8 +3785,29 @@
       if (el2) el2.textContent = JOBS ? JOBS.fmtDur(Date.now() - t0) : "";
     }, 2000);
     try {
-      if (JOBS && jobId) JOBS.setMeta(jobId, { work: state.cur.name, wf: state.wf });
+      if (JOBS && jobId) JOBS.setMeta(jobId, { work: state.cur.name, wf: useApi ? "" : state.wf, backend: useApi ? "api" : "comfy" });
       stageJob(seg, "read", "本地准备");
+      let result;
+      let blob;
+      if (useApi) {
+        // 视频 API：无音频入参（嘴不对），参考图截前 3 张发 dataURL，时长/比例/分辨率走固定档。
+        const dataUrls = [];
+        for (const r of segRefItems(seg)) {
+          if (dataUrls.length >= 3) break;
+          try { dataUrls.push(compressDataUrl(await blobToDataUrl(await FS.readBlob(state.token, r.path)))); } catch (_) { toast(`参考图 ${r.name} 读不到，本段不带它`, true); }
+        }
+        const segSec = seg.sec != null ? MAP.roundSec(seg.sec) : MAP.roundSec(seg.to - seg.from);
+        const durFixed = Number(state.apiDuration) || 0;
+        stageJob(seg, "submit", "提交视频 API…");
+        result = await VID.generateVideo({
+          prompt: seg.prompt, images: dataUrls,
+          duration: durFixed || segSec,
+          aspectRatio: state.apiRatio || "16:9", resolution: state.apiResolution,
+          profileId: state.apiTransit || undefined, model: state.apiModel || undefined, signal,
+        });
+        stageJob(seg, "fetch", "取回成片…");
+        blob = await VID.resultToBlob(result, signal);
+      } else {
       const offGroups = await resolveOffGroups(state.wf);
       const probe = await IMG.comfyReadWorkflow(cfg.base, cfg.key, state.wf, { offGroups });
       let wav = null;
@@ -3750,9 +3875,10 @@
         stageJob(seg, "upload", `${images.length} 图 + 音频切片`);
         args.audios = [{ blob: wav, fileName: AUD.sliceFileName(seg.id, seg.from, seg.to) }];
       }
-      const result = await VID.generateVideoComfy(args);
+      result = await VID.generateVideoComfy(args);
+      blob = await VID.resultToBlob(result, signal);
+      }
       stageJob(seg, "save");
-      const blob = await VID.resultToBlob(result, signal);
       // 扩展名跟 ComfyUI 输出真实文件名（result.comfySource.name），拿不到再按 mp4 落
       const ext = (/\.(mp4|webm|mov|m4v|mkv)$/i.exec(String(result.comfySource?.name || blob.name || "")) || [])[1]?.toLowerCase() || "mp4";
       const nxt = await DATA.nextSegVideoName(FS, state.token, state.cur.name, seg.id, ext);

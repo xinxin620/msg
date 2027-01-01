@@ -406,6 +406,14 @@ details summary:hover { color: var(--text); }
 }
 .backend-lock b { color: var(--gold); font-weight: 600; }
 
+/* ===== 出片后端切换（对口型可切视频 API；同 story confirm-back 口径） ===== */
+.gen-backrow { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.gen-backrow .field-label { color: var(--muted); font-size: 13px; margin-right: 2px; }
+.gen-back { padding: 6px 16px; border-radius: 999px; }
+.gen-back.is-active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.seg-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg-btns .gen-back { padding: 5px 12px; }
+
 /* ===== 参考图（只在各段段卡里挂；refs/ 为各段共用存放目录） ===== */
 .ref-strip { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ref-strip > .hint { flex: 0 0 auto; }
