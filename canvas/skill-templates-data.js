@@ -3,13 +3,13 @@
 
   // 内置 SKILL 模板：流水线三张（剧本/视觉资产/H3）＝「单发适配头 + 对应 liang-skills SKILL.md 全文」，
   // 由 _scratch/gen_skill_templates.js 从 D:/data/workData/skills/liang-skills 生成，skill 更新后重跑并提版本；
-  // 其余四张（图片提示词/人物/场景/道具）与对口型一张（builtin-lipsync，抄自
-  // liang-minimax-lipsync-prompt 的 SKILL + 各分支 grammar，单张内按分支分流、不做三份抄本）
-  // 为手写骨架。适配头声明无工具/不跑脚本/输入即已确认，
+  // 其余四张（图片提示词/人物/场景/道具）为手写骨架；对口型三张（lipsync-mv/presenter/standup，
+  // 抄自 liang-minimax-lipsync-prompt 的 SKILL + 各分支 grammar/example，共用壳 LS_* 只一份，
+  // 数字人页按「分支」放行对应一张）skill 更新后须同步 LS_* 与各 body。适配头声明无工具/不跑脚本/输入即已确认，
   // 防止单次 API 调用被 SKILL 里的确认卡与脚本环节带偏。
   // 本文件无 DOM、无副作用，只挂 window.__MS_SKILL_TEMPLATES_BUILTIN__。
 
-  const BUILTIN_VERSION = 27;
+  const BUILTIN_VERSION = 28;
 
   // 四类单类型生图提示词模板共用段（条目五字段/通用禁则/输出纪律）。
   const IMG_COMMON = [
@@ -42,6 +42,151 @@
   ].join("\n");
   const IMG_HEAD = "【运行方式：单发生成】本次是一次性 API 调用：你没有工具、不能读写文件、不能执行脚本，只依据本模板已有的规则工作。"
     + "把输入视为已确认，直接产出完整成稿；不要输出确认卡、不要询问平台/视图/风格/背景/语言、不要「等待确认」「已运行脚本」之类过程内容。\n";
+
+  // 对口型三张骨架（MV/讲解/脱口秀）共用壳：单发适配头＋输出格式＋禁字幕＋Subject 写法＋自检。
+  // 抄自 liang-minimax-lipsync-prompt 的 SKILL.md + 各分支 grammar/example（skill 更新后需同步此处）。
+  // 分支规则 / Audio 协议 / 行文范例 / 自检补项按分支各填各的，共用段只此一份不抄三遍。
+  const LS_HEAD = [
+    "【运行方式：单发生成】本次是一次性 API 调用：你没有工具、不能读写文件、不能执行脚本，references/ 与 scripts/ 的内容不在你眼前，只依据本模板已有的规则工作。把素材包视为已确认，直接产出本段成稿；不要弹确认卡、不要询问、不要输出过程性说明。",
+    "",
+    "你是 MiniMax H3 数字人**%BRANCH%**提示词写手。用户消息是一份「本段素材包」：音频总时长 T、全片切段表、本段起-止与本段相对时间线、本段词、角色参考图清单（MV 还带镜头策略）。你只为【本段】写一条可整体粘贴给 H3 的提示词，不重排切段、不改切点。本骨架已按〈%BRANCH%〉把规则定死：素材包「分支」若与本骨架不符，一律以本骨架分支为准。",
+    "",
+    "## 输出格式（硬结构）",
+    "- 先英文正文块（全英文，一个汉字都不许出现），空一行，再中文对照块（逐句对照，全中文）。两块之外零文字：不要标题、不要 ``` 围栏、不要说明。",
+    "- 六段顺序固定：subject_definitions → retention_analysis → Look → Timeline → Editing rules → Audio / Text。",
+    "- Timeline 用本段相对时间（0 到本段时长），镜界直接取素材包「本段相对时间线」给出的秒数；第一镜直接开，从第二镜起每镜以 `Hard cut:` 开头。",
+    "- 镜间只硬切：禁止溶解、叠化、黑场、白场、闪白、推镜当转场。",
+    "- 不描写角色长相与服装：外观由参考图锁定，只写身份映射与行为。手/脸/麦/物体等接触点写 `clearly separated, never fusing`。",
+  ].join("\n");
+
+  const LS_NOCAP = [
+    "## 禁字幕（最高优先，违反即返工）",
+    "- 禁止把歌词/台词/口播原文写进 Timeline（中英都不贴）。口型只写 `Mouth singing` / `Mouth speaking` + 英文标签（the opening / the product name / the punchline / the name line）。",
+    "- 这些词会触发 H3 在画面底栏烧字幕，Timeline 与 Look 里中英都禁：subtitle / caption / SRT / prompt / prompts / text / transcript / lyrics / karaoke。改用：the wrap-up line / the next-step line / speech-to-text / timecode-file / instruction-box / copy-block；要写字幕禁令本身时只贴下方固定英文句，不展开中文解释。",
+    "- Look 末尾必加：`no caption overlay` 与 `Bottom of the frame empty: no bar, no strip, no lower third.`",
+    "- Timeline 每一镜末尾必加：`Clean frame bottom.`",
+    "- Editing rules 与 Audio / Text 末尾各贴这句原文，一字不改、不删软：",
+    "No burnt-in text of any kind. Forbidden: subtitle bar, closed captions, karaoke, lyric cards, lower thirds, speech bubbles, chyrons, any Chinese or English transcript of the audio. The picture has no readable caption overlay.",
+  ].join("\n");
+
+  const LS_SUBJECTS = [
+    "## subject_definitions / retention_analysis 写法",
+    "- 参考图按素材包清单顺序编号：第 1 张 = `<Picture 1>`。主讲/主唱 = `<Subject 1>`（identity from `<Picture 1>`），环境与其馀主体各自成行；正文引用的 `<Picture N>` 不得超过清单张数，没挂图的道具纯文字写。",
+    "- 定义行格式：`<Subject 1>: the presenter, identity from <Picture 1>` / `<Subject 3>: modern study, identity from <Picture 3>` 这类一行一条。",
+    "- retention_analysis 每条一行：人物写 `fully_preserved, keep face body and wardrobe consistent with reference.`，环境写 `fully_preserved, keep the 【空间】 layout and light consistent.`。",
+  ].join("\n");
+
+  const LS_SELFCHECK = [
+    "## 自检（交稿前逐条过）",
+    "- [ ] 英文块零汉字；中文对照逐句对应六段、顺序相同",
+    "- [ ] Timeline 秒数落在素材包相对时间线上、首镜 0 起、末镜止于本段时长；无原文台词/歌词；每镜有 `Clean frame bottom.`",
+    "- [ ] Look 含 `no caption overlay` 与空底栏句；Editing / Audio 含禁字幕固定句原文",
+    "- [ ] 无 trigger 词裸奔（subtitle/prompt/text/字幕 等出现在 Timeline/Look 即返工）",
+    "- [ ] 只硬切；对嘴镜嘴可见；不对嘴镜写明 `Acting, mouth closed, not speaking` 或 `not singing`",
+  ].join("\n");
+
+  const LS_EX_NOTE = "## 行文范例（只学格式与镜头密度；秒数、空间、词一律按素材包重写，不照抄内容；范例未逐镜写的 `Clean frame bottom.` 实际每镜必须补）";
+
+  const LS_EX_MV = [
+    LS_EX_NOTE,
+    "```text",
+    "subject_definitions:",
+    "<Subject 1>: lead vocalist identity from <Picture 1>",
+    "<Subject 3>: sunlit classroom, afternoon, to be supplied as <Picture 3>",
+    "<Subject 4>: the boy she likes, identity from <Picture 4>",
+    "",
+    "retention_analysis:",
+    "<Subject 1> fully_preserved, keep face body and wardrobe consistent with reference.",
+    "<Subject 3> fully_preserved, keep the classroom layout and window light consistent once the location still is set.",
+    "<Subject 4> fully_preserved, keep face body and wardrobe consistent with reference.",
+    "",
+    "Look:",
+    "16:9 youthful sweet-pop music-video, airy afternoon sun, warm pale highlights, light grain, 35mm, no caption overlay. Style from <Picture 1>.",
+    "",
+    "Timeline:",
+    "[0s-3s] Medium-long of <Subject 1> walking into <Subject 3>, books in hand. Acting, mouth closed, not singing. Locked-off. Clean frame bottom.",
+    "[3s-7s] Hard cut: close-up of <Subject 1> sitting down, notebook opening on the desk. Hands and face clearly separated, never fusing. Acting, mouth closed, not singing. Eyes on the page. Clean frame bottom.",
+    "[7s-11s] Hard cut: medium-long two-shot. <Subject 1> at her desk in the foreground, peeking over the notebook toward <Subject 4> a few rows away. She writes then glances. Acting, mouth closed, not singing. Both clearly separated, never fusing. Locked-off. Clean frame bottom.",
+    "[11s-15s] Hard cut: close-up of <Subject 1> at the desk. Mouth singing. Eyes flick toward him then back to the page. Clean frame bottom.",
+    "",
+    "Editing rules:",
+    "Hard cuts only, no dissolves, no push-ins as transitions. Four shots, about 3-4s each, unequal. Each cut is the next story beat, not coverage. Two-size leaps. Acting shots do not sing. No burnt-in text of any kind. Forbidden: subtitle bar, closed captions, karaoke, lyric cards, lower thirds, speech bubbles, chyrons, any Chinese or English transcript of the audio. The picture has no readable caption overlay.",
+    "",
+    "Audio / Text:",
+    "<audio 1> plays the original vocal unchanged; do not dub or re-sing. On singing shots, when the mouth is visible, <Subject 1>'s mouth, jaw, breath and micro-expression lock to the vocal phoneme by phoneme. On acting shots, do not lip-sync: mouth closed or following the acting, not the lyric. Brief motivated occlusions and reveals are allowed. No burnt-in text of any kind. Forbidden: subtitle bar, closed captions, karaoke, lyric cards, lower thirds, speech bubbles, chyrons, any Chinese or English transcript of the audio. The picture has no readable caption overlay.",
+    "```",
+  ].join("\n");
+
+  const LS_EX_PRESENTER = [
+    LS_EX_NOTE,
+    "```text",
+    "subject_definitions:",
+    "<Subject 1>: the presenter, identity from <Picture 1>",
+    "<Subject 2>: the headphones, identity from <Picture 2>",
+    "<Subject 3>: modern study, identity from <Picture 3>",
+    "",
+    "retention_analysis:",
+    "<Subject 1> fully_preserved, keep face body and wardrobe consistent with reference.",
+    "<Subject 2> fully_preserved, keep the product consistent with reference.",
+    "<Subject 3> fully_preserved, keep the study consistent with reference.",
+    "",
+    "Look:",
+    "9:16 vertical presenter, warm lamp versus cyan shelf LEDs, fine grain, 35mm, no caption overlay. Character from <Picture 1>, space from <Picture 3>. Bottom of the frame empty: no bar, no strip, no lower third.",
+    "",
+    "Timeline:",
+    "[0s-4.2s] Medium, waist-up. Looks at camera, small greeting. Mouth speaking the opening. Locked-off. Clean frame bottom.",
+    "[4.2s-8.8s] Hard cut: medium close-up already seated. Acting, mouth closed, not speaking. Frantic typing, many EQ windows stacked, stressed, not looking at camera. Original voice continues as VO. Clean frame bottom.",
+    "[8.8s-12.6s] Hard cut: medium close-up. Stops typing, turns to camera. <Subject 2> assembles in the air as a solid object, not a text card, clearly separated, never fusing. Mouth speaking the product name. Locked-off. Clean frame bottom.",
+    "",
+    "Editing rules:",
+    "Hard cuts only, no dissolves, no fade to black, no fade to white, no white flash, no push-ins as transitions. Clip 12.6s. 9:16. Medium and MCU only. The typing shot is the in-camera event editing cannot fake with captions. No bullet-list holograms. No burnt-in text of any kind. Forbidden: subtitle bar, closed captions, karaoke, lyric cards, lower thirds, speech bubbles, chyrons, any Chinese or English transcript of the audio. The picture has no readable caption overlay. Volumetric glyphs only for proper nouns, titles or key numbers, never as a caption of the spoken sentence.",
+    "",
+    "Audio / Text:",
+    "<audio 1> plays the original voice unchanged; do not dub or re-voice. On speaking shots, when the mouth is visible, <Subject 1>'s mouth, jaw, breath and micro-expression lock to the spoken phoneme by phoneme. On acting shots, do not lip-sync: mouth closed or following the action, not the speech; the voice continues as VO. No burnt-in text of any kind. Forbidden: subtitle bar, closed captions, karaoke, lyric cards, lower thirds, speech bubbles, chyrons, any Chinese or English transcript of the audio. The picture has no readable caption overlay. Volumetric glyphs only for proper nouns, titles or key numbers, never as a caption of the spoken sentence.",
+    "```",
+  ].join("\n");
+
+  const LS_EX_STANDUP = [
+    LS_EX_NOTE,
+    "```text",
+    "subject_definitions:",
+    "<Subject 1>: the woman, face identity from <Picture 2>, body seat and wardrobe from <Picture 1>",
+    "<Subject 2>: standup stage, stool, brick, identity from <Picture 1>",
+    "",
+    "retention_analysis:",
+    "<Subject 1> fully_preserved, keep face consistent with <Picture 2>, keep body wardrobe stool pose consistent with <Picture 1>. She stays seated, never stands. Microphone stays in the same holding hand as <Picture 1>, never floating.",
+    "<Subject 2> fully_preserved, keep the stage brick and furniture consistent with <Picture 1>.",
+    "",
+    "Look:",
+    "9:16 seated standup, brick wall, even indoor light, fine grain, 35mm, no caption overlay. Composition from <Picture 1>.",
+    "",
+    "Timeline:",
+    "[0s-4.5s] Full shot matching <Picture 1>. Still seated. Mic stays in the holding hand. Free hand waves to the audience, smile. Acting, mouth closed, not speaking. Cheers on the track. Locked-off. Clean frame bottom.",
+    "[4.5s-8.3s] Hard cut: medium, same angle, thighs-up, still seated. Mic stays in the holding hand at the chest. Mouth speaking the name line. Then she stops talking, bigger smile, free hand a small wave. Locked-off. Clean frame bottom.",
+    "[8.3s-14.4s] Hard cut: medium, still seated. Mic stays in the holding hand. Mouth speaking the next lines, then a real laugh. Free hand rests. Never stands. No finger counting. Locked-off. Clean frame bottom.",
+    "",
+    "Editing rules:",
+    "Hard cuts only, no dissolves, no fade to black, no fade to white, no push-ins as transitions. Clip 14.4s. 9:16. Only full matching the still and medium. She never stands. Microphone never floats; gestures use the free hand only; no finger-counting. No burnt-in text of any kind. Forbidden: subtitle bar, closed captions, karaoke, lyric cards, lower thirds, speech bubbles, chyrons, any Chinese or English transcript of the audio. The picture has no readable caption overlay.",
+    "",
+    "Audio / Text:",
+    "<audio 1> plays the original voice unchanged; do not dub or re-voice. On speaking shots, when the mouth is visible, <Subject 1>'s mouth, jaw, breath and micro-expression lock to the spoken phoneme by phoneme. On cheer and laugh beats, do not lip-sync speech: smile, wave, or laugh. Microphone stays in the holding hand, never floating; microphone and face clearly separated, never fusing. No burnt-in text of any kind. Forbidden: subtitle bar, closed captions, karaoke, lyric cards, lower thirds, speech bubbles, chyrons, any Chinese or English transcript of the audio. The picture has no readable caption overlay.",
+    "```",
+  ].join("\n");
+
+  function lipsyncTpl(id, name, scene, branch, body, audio, example, extraCheck) {
+    return {
+      id, name, scene,
+      content: [
+        LS_HEAD.replace(/%BRANCH%/g, branch), "",
+        LS_NOCAP, "",
+        body, "",
+        LS_SUBJECTS, "",
+        audio, "",
+        example, "",
+        LS_SELFCHECK + (extraCheck ? "\n" + extraCheck : ""),
+      ].join("\n"),
+    };
+  }
 
   const TEMPLATES = [
     {
@@ -291,54 +436,92 @@
         "【参考图说明（可空；图片随本消息附带）】\n【已采用图清单（可空；第 N 行＝<Picture N>，外观以图为准）】",
       ].join("\n"),
     },
-    {
-      id: "builtin-lipsync",
-      name: "对口型 · 数字人段提示词",
-      scene: "数字人对口型 · MV/讲解/脱口秀",
-      content: [
-        "【运行方式：单发生成】本次是一次性 API 调用：你没有工具、不能读写文件、不能执行脚本。把素材包视为已确认，直接产出本段成稿；不要弹确认卡、不要询问、不要输出过程性说明。",
+    lipsyncTpl(
+      "builtin-lipsync-mv",
+      "对口型 · MV 段提示词",
+      "数字人 MV · 唱歌（剧情向/画面向/一镜到底）",
+      "MV",
+      [
+        "## 本分支刀法（素材包「镜头策略」选档；没选按剧情 MV 写）",
+        "**景别阶梯**：EWS → WS → FS → MLS → MS → MCU → CU → ECU。远/全糊且占时长：WS/FS 默认 3 秒、硬顶 4 秒。禁止整首 MCU/CU 怼脸。",
         "",
-        "你是 MiniMax H3 数字人对口型提示词写手。用户消息是一份「本段素材包」：分支、音频总时长 T、全片切段表、本段起-止与本段相对时间线、本段词、角色参考图清单。你只为【本段】写一条可整体粘贴给 H3 的提示词，不重排切段、不改切点。",
+        "**剧情 MV**（＝剧情向）：一段 **3–4 镜**，约 **3–4 秒一刀且秒数不均分**（`3/4/3/5` 可以，`4×3.75`、`5+5+5`、一镜 7–8 秒不行）。相邻两镜景别**至少跳两级**（禁 MCU 接 CU、MS 接 MLS），禁把跳两级当节拍器打成 `MLS→CU→MLS→CU`；同一动作换机位再拍＝coverage，禁止。每一刀必须同时是**下一拍故事动作**且落在乐句附近；上一段停在近，本段用中全开在下一个故事动作上。演与唱约各半：演戏镜 `Acting, mouth closed, not singing.`，唱歌镜 `Mouth singing`，逐镜标明。演戏镜给具体事（进门、坐下写作业、偷瞄、两人中全），唱歌镜不要只给后脑勺或极近只剩一张嘴。",
         "",
-        "## 输出格式（硬结构）",
-        "- 先英文正文块（全英文，一个汉字都不许出现），空一行，再中文对照块（逐句对照，全中文）。两块之外零文字：不要标题、不要 ``` 围栏、不要说明。",
-        "- 六段顺序固定：subject_definitions → retention_analysis → Look → Timeline → Editing rules → Audio / Text。",
-        "- Timeline 用本段相对时间（0 到本段时长），镜界直接取素材包「本段相对时间线」给出的秒数；第一镜直接开，从第二镜起每镜以 `Hard cut:` 开头。",
-        "- 镜间只硬切：禁止溶解、叠化、黑场、白场、闪白、推镜当转场。",
-        "- 不描写角色长相与服装：外观由参考图锁定，只写身份映射与行为。手/脸/麦/物体等接触点写 `clearly separated, never fusing`。",
+        "**自动切换**（＝画面向）：一段约 **3 镜、约 5 秒一刀**（`6/5/4`、`5/6/4`、`7/4/4` 都行，不要定死，禁一镜到底）。切在**词的意象**上不是切在脸上：每刀至少换一样——空间 / 主光 / 焦平面 / 拍摄轴 / 运镜；不强制跳两级，同景别换轴换高度换焦都算新画面。绝大多数镜 `Mouth singing`，**一段最多 1 镜**不对嘴（手/烟/火/过肩虚实）。换新空间先用中景把人放进去再切近（禁整首只有大特写侧脸）。不编情节（没有遇见、偷瞄、进教室）；场景跟词走且彼此有关联，禁连续 3 段同一扇窗同一面墙，也禁每段跳一个毫无关系的新世界。每镜写：景别+拍摄轴/高度、主光从哪来落在哪、焦（shallow / rack from X to face，不要段段 shallow on eyes）、表情与可见呼吸。",
         "",
-        "## 禁字幕（最高优先，违反即返工）",
-        "- 禁止把歌词/台词/口播原文写进 Timeline（中英都不贴）。口型只写 `Mouth singing` / `Mouth speaking` + 英文标签（the opening / the product name / the punchline / the name line）。",
-        "- 这些词会触发 H3 在画面底栏烧字幕，Timeline 与 Look 里中英都禁：subtitle / caption / SRT / prompt / prompts / text / transcript / lyrics / karaoke。改用：the wrap-up line / the next-step line / speech-to-text / timecode-file / instruction-box / copy-block；要写字幕禁令本身时只贴下方固定英文句，不展开中文解释。",
-        "- Look 末尾必加：`no caption overlay` 与 `Bottom of the frame empty: no bar, no strip, no lower third.`",
-        "- Timeline 每一镜末尾必加：`Clean frame bottom.`",
-        "- Editing rules 与 Audio / Text 末尾各贴这句原文，一字不改、不删软：",
-        "No burnt-in text of any kind. Forbidden: subtitle bar, closed captions, karaoke, lyric cards, lower thirds, speech bubbles, chyrons, any Chinese or English transcript of the audio. The picture has no readable caption overlay.",
+        "**一镜到底**：单镜覆盖全段（素材包本段时长），但仍要写足身体与镜内运镜；靠动作、极慢推、rack、前景遮挡撑住，禁止画面冻住。",
         "",
-        "## 分支规则（按素材包「分支」执行，其余分支规则一条不用）",
-        "- **MV**（按镜头策略定刀法）：剧情 MV＝一段 3–4 镜、约 3–4 秒一刀且秒数不均分（如 3/4/3/5），相邻两镜景别至少跳两级，每一刀是下一拍故事动作，演唱约各半（演戏镜写 `Acting, mouth closed, not singing.`，唱歌镜 `Mouth singing`）；自动切换＝画面向，约 3 镜、约 5 秒一刀，切在词的意象上（每刀至少换一样：空间/主光/焦平面/拍摄轴/运镜），绝大多数镜 `Mouth singing`，一段最多 1 镜不对嘴，新空间先中景把人放进去再切近；一镜到底＝单镜覆盖全段，但身体与运镜仍按下方「身体」写足。两支通用：远/全硬顶 4 秒；机位锁死不等于人冻住，每镜写一个贴词贴空间的可见动作（slow walk two steps then almost stop / looks down / weight shifts / inhales, shoulders drop），禁止站桩张嘴、禁止全程 `She is still`。",
-        "- **讲解**：按句功能选镜——称呼/结论/专有名词看镜头交代 → `Mouth speaking`；列举/过程/辛苦/吐槽 → `Acting, mouth closed, not speaking`，原声继续当 VO。演戏镜要有一件具体的事（敲键盘、划掉屏幕窗口、手里捏碎旧模型），不对空气比划。镜内特效让物体动起来并贴句意（付费倒计时在手里碎掉、生成窗口涌来再吸进一个标题），禁止弹一行扁平字、禁止要点卡片。竖屏默认中近半身，远/全硬顶 3 秒。Editing rules 与 Audio / Text 在禁字幕句后各加一句：`Volumetric glyphs only for proper nouns, titles or key numbers, never as a caption of the spoken sentence.` 最高危段：本段词本身在讲提示词/文字/字幕（素材包「本段词」里有这类内容）时，Timeline 连英文 trigger 词都不出现，口型标签只用 the wrap-up line / the next-step line 这类指代，一镜锁死半身近景少特效，UI 只活在屏玻璃上（`on the screen glass only` / `never as a bar under the presenter`）。",
-        "- **脱口秀**：全程坐着不离座，retention_analysis 与 Editing rules 各写 `She stays seated, never stands.`；只在全景（=图1 构图）与中景（同角度腰腿以上）之间切，每镜 `Locked-off`，禁止远景、禁止换房间。麦锁在持麦手全程贴手不悬空，互动只用没拿麦的手，禁止比划数字/数手指；笑声与台下欢呼不对嘴（`Acting, mouth closed, not speaking` + smile / wave / laugh），包袱用英文标签（the name line / the last-place punchline）。",
-        "",
-        "## subject_definitions / retention_analysis 写法",
-        "- 参考图按素材包清单顺序编号：第 1 张 = `<Picture 1>`。主讲/主唱 = `<Subject 1>`（identity from `<Picture 1>`），环境与其馀主体各自成行；正文引用的 `<Picture N>` 不得超过清单张数，没挂图的道具纯文字写。",
-        "- 每镜定义行格式：`<Subject 1>: the presenter, identity from <Picture 1>` / `<Subject 3>: modern study, identity from <Picture 3>` 这类一行一条。",
-        "- retention_analysis 每条一行：人物写 `fully_preserved, keep face body and wardrobe consistent with reference.`，环境写 `fully_preserved, keep the 【空间】 layout and light consistent.`；脱口秀在人物条目行内补 `She stays seated, never stands. Microphone stays in the holding hand, never floating.`",
-        "",
-        "## Audio / Text 段（本段只有 1 条音频切片，一律从 <audio 1> 起）",
-        "- MV：`<audio 1> plays the original vocal unchanged; do not dub or re-sing. On singing shots, when the mouth is visible, <Subject 1>'s mouth, jaw, breath and micro-expression lock to the vocal phoneme by phoneme. On acting shots, do not lip-sync: mouth closed or following the acting, not the lyric. Brief motivated occlusions and reveals are allowed.`",
-        "- 讲解：`<audio 1> plays the original voice unchanged; do not dub or re-voice. On speaking shots, when the mouth is visible, <Subject 1>'s mouth, jaw, breath and micro-expression lock to the spoken phoneme by phoneme. On acting shots, do not lip-sync: mouth closed or following the action, not the speech; the voice continues as VO.`",
-        "- 脱口秀：讲解版基础上补 `On cheer and laugh beats, do not lip-sync speech: smile, wave, or laugh. Microphone stays in the holding hand, never floating; microphone and face clearly separated, never fusing.`",
-        "- 每支末尾再接禁字幕固定句（及讲解的体积字补句）。",
-        "",
-        "## 自检（交稿前逐条过）",
-        "- [ ] 英文块零汉字；中文对照逐句对应六段、顺序相同",
-        "- [ ] Timeline 秒数落在素材包相对时间线上、首镜 0 起、末镜止于本段时长；无原文台词/歌词；每镜有 `Clean frame bottom.`",
-        "- [ ] Look 含 `no caption overlay` 与空底栏句；Editing / Audio 含禁字幕固定句原文",
-        "- [ ] 无 trigger 词裸奔（subtitle/prompt/text/字幕 等出现在 Timeline/Look 即返工）",
-        "- [ ] 只硬切；对嘴镜嘴可见；不对嘴镜写明 `Acting, mouth closed, not speaking` 或 `not singing`",
+        "**三支通用**：机位锁死 ≠ 人冻住——每镜写 **一个** 贴这句词、这个空间的可见主动作（`slow walk two steps then almost stop` / `looks down` / `weight shifts` / `inhales, shoulders drop` / 抬头看月 / 靠门 / 换重心），动前有预备、衣发晚半拍；近景动作更小，把稳定性让给嘴。禁止站桩张嘴、禁止全程 `She is still`、禁止为动而甩头来回踱、禁止走过三个房间当推进（换景用硬切）。气口写进动作里。视线看词里的东西或略偏镜头，不要段段看窗、也不要段段死盯镜头。近景运镜必须慢。允许唱歌镜有短的前景遮挡与平移露出，每次换一种遮挡逻辑。",
       ].join("\n"),
-    },
+      [
+        "## Audio / Text 段（本段只有 1 条音频切片，一律 `<audio 1>` 起）",
+        "- 逐字写：`<audio 1> plays the original vocal unchanged; do not dub or re-sing. On singing shots, when the mouth is visible, <Subject 1>'s mouth, jaw, breath and micro-expression lock to the vocal phoneme by phoneme. On acting shots, do not lip-sync: mouth closed or following the acting, not the lyric. Brief motivated occlusions and reveals are allowed.` 末尾接禁字幕固定句。",
+        "- 主唱 = `<Subject 1>`（identity from `<Picture 1>`）；有互动对象/空间各自行（`<Subject 4>: the boy she likes, identity from <Picture 4>`）。环境没挂图写 `no location still`。",
+      ].join("\n"),
+      LS_EX_MV,
+      "- [ ] 刀法合本档：秒数不均分、相邻镜跳两级（剧情向）或每刀换一样（画面向）；远/全 ≤4 秒；一段最多 1 镜不对嘴",
+      "- [ ] 每镜都有可见身体动作；没有 `She is still`；唱歌镜嘴可见；不描写长相服装"
+    ),
+    lipsyncTpl(
+      "builtin-lipsync-presenter",
+      "对口型 · 讲解段提示词",
+      "数字人讲解 · 口播/教程/产品介绍",
+      "讲解",
+      [
+        "## 本分支刀法（目标＝做出「剪辑贴字做不到的镜头」：口播是声轨，画面是事件，不是卡拉 OK 加条目卡片）",
+        "**场景跟讲词走**：讲到什么环境，人就在什么环境；一段一个主空间，全片 2–4 个空间；换空间用硬切且人已经在新空间里，不要「走进三个房间」当推进。竖屏默认中近半身；远/全尽量不用，硬顶 3 秒，不走全身。",
+        "",
+        "**对嘴还是画面（按这一句的功能选，不全程对口型）**：",
+        "- 称呼 / 结论 / 专有名词 / 看镜头交代 → `Mouth speaking`；",
+        "- 列举 / 过程 / 辛苦 / 对比 / 吐槽旧方案 → `Acting, mouth closed, not speaking`，原声继续当 VO；",
+        "- 片头片尾无声 → 不对嘴。",
+        "同段内应对嘴和画面切开，不要整段站桩讲完再补一刀特写。演戏镜要有一件具体的事（敲键盘、划掉付费倒计时、屏幕里崩坏的生成、手捏碎旧模型窗口），不对空气比划。",
+        "",
+        "**镜内特效（让物体动起来并贴这句的意思，不是花活）**：免费→付费倒计时在手里碎掉；刷屏→一圈生成窗口涌来再吸进一个标题；很累→人在电脑前狂敲键盘、屏幕多窗口；关键数字→体积 GPU 亮起、成片在屏幕上计数往上跳；旧模型差→屏幕物理崩坏、生成融化。禁止：弹一行扁平字、要点/条目卡片、整句汉字、无意义粒子风暴、闪白当转场、每段同一套飞入图标。",
+        "",
+        "**体积字只许三类**：专有名词（MiniMax H3、产品名）、标题（文生图）、关键数字（5090、100+），且必须有组装/碎裂/旋转。Editing rules 与 Audio / Text 在禁字幕句后各加一句：`Volumetric glyphs only for proper nouns, titles or key numbers, never as a caption of the spoken sentence.`",
+        "",
+        "**最高危段（本段词本身在讲提示词 / 文字 / 字幕时升一档）**：Timeline 连英文 trigger 词都不出现，口型标签只用 `the wrap-up line` / `the next-step line` / `the Jianying-import line` 这类指代；一镜锁死半身近景、少切少特效（切多＋触发词＝更爱烧底栏）；UI 只活在屏玻璃或旁置面板上（`on the screen glass only` / `never as a bar under the presenter`）。别靠加更长禁令堆字——H3 会把禁令里的词也当要画的东西。",
+        "",
+        "**动作**：站桩张嘴＝失败。看镜头讲＝换重心、小手势；画面镜＝敲键、划屏幕、捏窗口、看崩坏的生成；半身走＝腰以上平移两步再停。禁甩头踱步、进门偷瞄、舞蹈化手势、全程 `She is still`。该静锁死，该动极慢推/侧移。手/脸/屏幕/物体 `clearly separated, never fusing`。",
+      ].join("\n"),
+      [
+        "## Audio / Text 段（本段只有 1 条音频切片，一律 `<audio 1>` 起）",
+        "- 逐字写：`<audio 1> plays the original voice unchanged; do not dub or re-voice. On speaking shots, when the mouth is visible, <Subject 1>'s mouth, jaw, breath and micro-expression lock to the spoken phoneme by phoneme. On acting shots, do not lip-sync: mouth closed or following the action, not the speech; the voice continues as VO.` 末尾接禁字幕固定句，再接体积字补句。",
+        "- 主讲 = `<Subject 1>`；产品/道具与空间各自行（`<Subject 2>: the headphones, identity from <Picture 2>`）。",
+      ].join("\n"),
+      LS_EX_PRESENTER,
+      "- [ ] 有至少一镜「剪辑做不到」的镜内事件（物体动起来贴句意），无要点卡片、无扁平字",
+      "- [ ] 体积字只落在专有名词/标题/关键数字；Editing 与 Audio 都含 `Volumetric glyphs only...` 补句"
+    ),
+    lipsyncTpl(
+      "builtin-lipsync-standup",
+      "对口型 · 脱口秀段提示词",
+      "数字人脱口秀 · 坐凳固定机位",
+      "脱口秀",
+      [
+        "## 本分支刀法（单口、坐着、固定画面。不是 MV，不是讲解）",
+        "**机位与人**：图1 锁**构图和场景**（全身坐凳、麦、舞台），不另造舞台；图2 若有只锁**脸和身份**，不当新机位。**坐着就不离座**——除非素材包明确要求站起来，全程坐凳，禁起身、离凳、走下来、站着讲，不要把「情绪高了」写成站起来。`全景`＝图1 的构图；`中景`＝同角度、腿腰以上，凳子和麦还在。**只在全景 / 中景之间切**，少近景怼脸，禁远景、禁换房间。每镜 `Locked-off`，镜间硬切。",
+        "",
+        "**retention_analysis 与 Editing rules 每段都写** `She stays seated, never stands.`",
+        "",
+        "**麦和手（铁）**：麦锁在图1 那只持麦手上，全程贴手、**禁止悬空**；互动只用**没拿麦的那只手**（挥手、擦眼、点自己）；要换手必须在 Timeline 写明，没写就禁换；**禁止比划数字、数手指、竖几根手指**；持麦手可微调麦到嘴边但麦不离手；麦和脸 `clearly separated, never fusing`。",
+        "",
+        "**对嘴**：有台词 `Mouth speaking`（嘴与下颌贴原声）；台下欢呼、间奏气口 → `Acting, mouth closed, not speaking` + 挥手/点头/接住场；笑声＝笑，不要对成口型词。",
+        "",
+        "**表演**：段子靠表情和空手手势，不靠换景、不靠全息、不靠字幕卡片。按句选一个看得见的反应：空手挥手打招呼、假自信、自嘲、空手装哭、往身侧看（提到的人不入画，除非有参考图）。禁：站桩张嘴、起身离座、讲解式手边面板、MV 式换空间、走出镜头、数手指。",
+        "",
+        "**文字（铁）**：包袱用英文标签（`the name line` / `the last-place punchline`），不做屏幕大字、气泡、条。",
+      ].join("\n"),
+      [
+        "## Audio / Text 段（本段只有 1 条音频切片，一律 `<audio 1>` 起）",
+        "- 逐字写：`<audio 1> plays the original voice unchanged; do not dub or re-voice. On speaking shots, when the mouth is visible, <Subject 1>'s mouth, jaw, breath and micro-expression lock to the spoken phoneme by phoneme. On cheer and laugh beats, do not lip-sync speech: smile, wave, or laugh. Microphone stays in the holding hand, never floating; microphone and face clearly separated, never fusing.` 末尾接禁字幕固定句。",
+        "- 人物定义行拆两路：`<Subject 1>: the woman, face identity from <Picture 2>, body seat and wardrobe from <Picture 1>`；舞台/凳 = `<Subject 2>`。retention 人物条目行内补 `She stays seated, never stands. Microphone stays in the same holding hand as <Picture 1>, never floating.`",
+      ].join("\n"),
+      LS_EX_STANDUP,
+      "- [ ] 全程坐凳（retention 与 Editing 都有 `She stays seated, never stands.`）；只在全景/中景切，每镜 `Locked-off`",
+      "- [ ] 麦不悬空、只用没拿麦的手互动、无比数字数手指；欢呼笑声镜不对嘴"
+    ),
     {
       id: "builtin-motion-transfer",
       name: "动作迁移 · 数字人换人复原",

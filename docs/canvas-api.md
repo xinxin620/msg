@@ -88,4 +88,5 @@
 - 内置 SKILL 模板数据，无 DOM 无副作用，只挂 `window.__MS_SKILL_TEMPLATES_BUILTIN__`；canvas/index、canvas/settings、story/index 三页加载，画布侧由 `text-template-patch.js` 消费。
 - 流水线三张（剧本/视觉资产/H3）＝单发适配头 + `liang-skills` 对应 SKILL.md 全文（去 frontmatter）+ 输入槽，由 `_scratch/gen_skill_templates.js` 生成；适配头声明无工具/不跑脚本/输入即已确认，防单次 API 调用被 SKILL 的确认卡与脚本环节带偏。
 - skill 更新后重跑生成脚本并提版本号；别手改全文段（重生成会覆盖）。references/ 深读与 scripts/ 校验单次调用拿不到＝已知上限。
+- 对口型三张（`lipsync-mv/presenter/standup`）手写：共用壳常量 `LS_*` 一份，分支语法/行文范例各进各的 body（抄自 `liang-minimax-lipsync-prompt` 的 SKILL+grammar/example，skill 改后同步此处并提版本）；motion 页 `skelTemplates()` 按分支放行（迁移＝motion-transfer，否则三张全放行）。
 - 内置卡不落盘、不进导出件（导出只导自定义）→ 不存在旧副本复活。模板管理 UI 见 `docs/canvas-settings.md`。

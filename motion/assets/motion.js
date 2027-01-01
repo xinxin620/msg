@@ -384,9 +384,12 @@
   }
   // 本段背景档：段选了合法档＝覆写，空/失效＝回落顶栏全局（injectBgTier 内做回落）。
   function bgTierFor(seg) { return (seg && BG_TIERS[seg.bgTier]) ? seg.bgTier : ""; }
-  // 骨架下拉选项集：内置按分支放行（剧本/图片骨架在这没意义）+ 自定义（同 story H3_TPL_IDS 口径）
+  // 骨架下拉选项集：内置按分支放行（剧本/图片骨架在这没意义）+ 自定义（同 story H3_TPL_IDS 口径）。
+  // 对口型拆三张（mv/讲解/脱口秀各带本分支完整语法），全部放行让用户自选——素材包「分支」与本骨架不符时模板内已声明以骨架分支为准。
   function skelTemplates() {
-    const allow = new Set([isTransfer() ? "builtin-motion-transfer" : "builtin-lipsync"]);
+    const allow = new Set(isTransfer()
+      ? ["builtin-motion-transfer"]
+      : ["builtin-lipsync-mv", "builtin-lipsync-presenter", "builtin-lipsync-standup"]);
     return (GEN ? GEN.templates() : []).filter((x) => !x.builtin || allow.has(x.id));
   }
   // 出词结果前后带 ```text … ``` 围栏（模型照模板的代码块写）：剥掉最外层围栏，只留正文。
