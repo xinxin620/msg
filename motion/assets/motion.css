@@ -389,6 +389,14 @@ details summary:hover { color: var(--text); }
 .gen-live { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--text-soft); }
 .gen-live .gen-stage { color: var(--secondary); font-weight: 600; }
 .gen-live .gen-timer { font-variant-numeric: tabular-nums; color: var(--muted); }
+/* 逐段「存后删除原文件」勾选（story.css .video-takeover-box 同口径；motion 页不加载 story.css） */
+.video-takeover-box {
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  font-size: 12px; color: var(--muted); padding: 2px 4px;
+}
+.video-takeover-box input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--primary); cursor: pointer; }
+.video-takeover-name { white-space: nowrap; }
+.video-takeover-hint { color: var(--muted); opacity: 0.75; }
 
 /* ===== 后端约束说明（不做假功能的关键可见位） ===== */
 .backend-lock {

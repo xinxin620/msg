@@ -40,6 +40,8 @@
     grid: "manshiguang:motion:grid", // 项目网格尺寸档（导演台同款三档）
     recent: "manshiguang:motion:recent", // 项目最近碰过时间戳 {项目名:ts}（进项目/开作品/保存/钉版都记；FSA 读不到文件夹 mtime，靠它排「最近编辑在前」）
     bgtier: "manshiguang:motion:bgtier", // 动作迁移背景档（B00/B20/B50/B70/B100，默认 B50）
+    takeover: "manshiguang:motion:comfy-takeover", // 「存后删」全局默认（新段缺省；同 02/03 全局键）
+    segTakeover: "manshiguang:motion:seg-takeover", // 逐段「存后删」覆写 { [segId]: 0|1 }，缺省跟全局默认
   };
 
   // 动作迁移 `<Subject 2>` 背景五档（口径以 liang-skills mode-motion-transfer.md 为准：
@@ -181,6 +183,13 @@
     if (g && GRID_SIZES.some((s) => s.id === g)) state.gridSize = g;
   } catch (_) { /* 隐私模式读不到用默认 */ }
   try { const a = localStorage.getItem(LS.auth); if (a != null) state.auth = a !== "0"; } catch (_) {}
+  // 「存后删除原文件」逐段覆写（同 02/03 卡）：{ [segId]: 0|1 }，缺省＝全局默认（开）。清理失败静默，宁留双份不误伤。
+  let motionTakeoverDefault = true;
+  try { motionTakeoverDefault = localStorage.getItem(LS.takeover) !== "0"; } catch (_) {}
+  let segTakeover = {};
+  try { segTakeover = JSON.parse(localStorage.getItem(LS.segTakeover) || "{}") || {}; } catch (_) { segTakeover = {}; }
+  const takeoverOnForSeg = (id) => segTakeover[id] ?? motionTakeoverDefault;
+  const persistSegTakeover = () => { try { localStorage.setItem(LS.segTakeover, JSON.stringify(segTakeover)); } catch (_) {} };
 
   let toastTimer = null;
   function toast(msg, bad) {
@@ -3179,6 +3188,18 @@
     }
     right.appendChild(g);
 
+    // 逐段「存后删除原文件」（同 02/03 卡）：默认开（跟全局默认），改了就记进逐段覆写表；回到默认＝删覆写。
+    const toLabel = el("label", "video-takeover-box");
+    const toChk = el("input"); toChk.type = "checkbox"; toChk.checked = takeoverOnForSeg(seg.id);
+    toChk.addEventListener("change", () => {
+      if (toChk.checked === motionTakeoverDefault) delete segTakeover[seg.id];
+      else segTakeover[seg.id] = toChk.checked ? 1 : 0;
+      persistSegTakeover();
+    });
+    toLabel.append(toChk, el("span", "video-takeover-name", "存后删除原文件"), el("span", "video-takeover-hint", "（删 ComfyUI 原件）"));
+    toLabel.title = "开：本段视频成功存进项目后，直接删除 ComfyUI 输出目录里的原文件（项目已存一份，不再留双份；删除不可还原）。关：两边都留。";
+    right.appendChild(toLabel);
+
     // 本段参考图：动作迁移只认本组池（group.pool），未归组段回落 refs/ 全量。
     // 两行分开：上＝已挂（每张必带 ×，含盘上已不存在的悬空名，否则那条引用再也摘不掉）；下＝可选（点一下挂上）。
     const rw = el("div", "seg-refs");
@@ -3730,7 +3751,7 @@
       // resultToBlob 返回裸 Blob，comfySource 挂在 result 上（story 同款口径）；清 ComfyUI 原件失败不伤已落盘成片
       // 必须不 await：server 端清理要问 /system_stats+/api/assets（各 60s 超时），ComfyUI 忙时这个请求能挂两分钟，
       // await 它＝按钮卡在「生成中…」出不来（成片其实早落盘了）。辅助操作，静默放后台。
-      if (result.comfySource) {
+      if (result.comfySource && takeoverOnForSeg(seg.id)) {
         fetch("/__comfy_cleanup/", {
           method: "POST", headers: { "Content-Type": "application/json" }, mode: "same-origin",
           body: JSON.stringify({ base: result.comfySource.base, files: [result.comfySource] }),
